@@ -32,6 +32,9 @@ add_compile_options("SHELL:-idirafter ${SMS_VITA_DIR}/include")
 set(CMAKE_DL_LIBS "")
 set(SMS_GX_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 add_subdirectory(sms-port ${CMAKE_BINARY_DIR}/port)
+# vita-elf-create cannot convert position-independent code (its GOT
+# relocations, R_ARM_BASE_PREL), which sms_gx asks for on desktop hosts.
+set_target_properties(sms_gx PROPERTIES POSITION_INDEPENDENT_CODE OFF)
 
 target_sources(sms PRIVATE
   ${SMS_VITA_DIR}/src/null_gl.cpp
