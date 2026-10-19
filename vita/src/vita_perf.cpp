@@ -16,6 +16,16 @@
 #include <malloc.h>
 
 extern "C" uint32_t GXPC_FrameCount(void);
+// The graphics layer's own timers (sms-port platform/gx, gx_pc.h).
+struct GXPCTimes {
+	double gx, vertices, draws, textures, copies, peeks, gpuWait, present, swap, idle;
+};
+struct GXPCStats {
+	uint32_t draws, vertices, shaderCompiles, textureUploads, efbCopies;
+};
+extern "C" void GXPC_GetTimes(GXPCTimes* out);
+extern "C" void GXPC_SetDetailedTimers(int on);
+extern "C" void GXPC_GetStats(GXPCStats* out);
 
 namespace {
 
@@ -58,8 +68,13 @@ std::atomic<int> g_started{0};
 
 int report_thread(SceSize, void*)
 {
+	GXPC_SetDetailedTimers(1);
 	uint64_t last = sceKernelGetProcessTimeWide();
 	uint32_t lastFrames = GXPC_FrameCount();
+	GXPCTimes lastT;
+	GXPC_GetTimes(&lastT);
+	GXPCStats lastS;
+	GXPC_GetStats(&lastS);
 	for (;;) {
 		sceKernelDelayThread(5 * 1000 * 1000);
 		const uint64_t now = sceKernelGetProcessTimeWide();
@@ -96,6 +111,24 @@ int report_thread(SceSize, void*)
 			snprintf(line + used, sizeof line - used, "; heap %.1f MB used; free user %.1f MB, cdram %.1f MB",
 			         mi.uordblks / 1048576.0, fm.size_user / 1048576.0, fm.size_cdram / 1048576.0);
 		fprintf(stderr, "%s\n", line);
+		// Where the game thread's time went inside the graphics layer, as a
+		// share of the interval, and the work per frame.
+		GXPCTimes t;
+		GXPC_GetTimes(&t);
+		GXPCStats st;
+		GXPC_GetStats(&st);
+		const double wall = seconds > 0 ? seconds : 1;
+		const uint32_t nf = frames - lastFrames ? frames - lastFrames : 1;
+		fprintf(stderr,
+		        "[vita] gx %.0f%% (vertices %.0f%%, draws %.0f%%, textures %.0f%%, copies %.0f%%, peeks %.0f%%); "
+		        "per frame: %u draws, %u vertices, %u texture uploads, %u shader compiles\n",
+		        100 * (t.gx - lastT.gx) / wall, 100 * (t.vertices - lastT.vertices) / wall,
+		        100 * (t.draws - lastT.draws) / wall, 100 * (t.textures - lastT.textures) / wall,
+		        100 * (t.copies - lastT.copies) / wall, 100 * (t.peeks - lastT.peeks) / wall,
+		        (st.draws - lastS.draws) / nf, (st.vertices - lastS.vertices) / nf,
+		        (st.textureUploads - lastS.textureUploads) / nf, (st.shaderCompiles - lastS.shaderCompiles) / nf);
+		lastT = t;
+		lastS = st;
 		last = now;
 		lastFrames = frames;
 	}

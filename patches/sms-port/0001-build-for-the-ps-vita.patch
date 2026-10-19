@@ -10,6 +10,8 @@ Build the PC port for the PS Vita (VitaSDK, __vita__).
 - no signal crash handlers (the Vita writes its own crash dumps), no
   process_vm_readv, no tm_gmtoff (the console's time zone instead), no
   clock_nanosleep
+- the Gekko's single-rounding fused multiply-add (port_fmas_soft) in the
+  MTX/VEC library and MSL's maths on 32-bit ARM, which has no FMA instruction
 - multiplayer sockets: the IPv6 names the Vita's headers lack
 - sms_gx: GXPC_InitAuto takes the Vita build's GL entry points
   (sms_vita_gl_get_proc), VitaSDK's SDL2 and EGL are not used (they would
@@ -275,6 +277,22 @@ index 86098b1..233f964 100644
  #endif
      (void)headless;
      logmsg("no OpenGL context could be created; rendering is disabled");
+diff --git a/platform/misc/msl_math.c b/platform/misc/msl_math.c
+index c52d1de..bcf5435 100644
+--- a/platform/misc/msl_math.c
++++ b/platform/misc/msl_math.c
+@@ -86,7 +86,10 @@ static inline double u2d(uint64_t u)
+  * fmaf elsewhere (an instruction on arm64; tools/mslmath checks that path on
+  * x86 with MSL_MATH_TEST_FMA and -mfma). The negated forms negate the
+  * rounded result, as the Gekko does: fnmsubs gives -0 where a * c == b. */
+-#if (defined(__x86_64__) || defined(__i386__)) && !defined(MSL_MATH_TEST_FMA)
++#if ((defined(__x86_64__) || defined(__i386__)) || (defined(__arm__) && !defined(__ARM_FEATURE_FMA))) && \
++    !defined(MSL_MATH_TEST_FMA)
++/* (32-bit ARM without VFPv4, the PS Vita's Cortex-A9: no FMA instruction, and
++ * VitaSDK's fmaf rounds twice.) */
+ #define FMAS(a, c, b) port_fmas_soft(a, c, b)
+ #else
+ #define FMAS(a, c, b) fmaf(a, c, b)
 diff --git a/platform/mods/modhooks.cpp b/platform/mods/modhooks.cpp
 index 2dbb913..d19c47c 100644
 --- a/platform/mods/modhooks.cpp
@@ -299,6 +317,29 @@ index 2dbb913..d19c47c 100644
  	memcpy(low, DVDGetCurrentDiskID(), 0x20);
  	const uint32_t words[][2] = {
  		{0x28, 0x01800000u},               // physical memory size
+diff --git a/platform/mtx/mtx.cpp b/platform/mtx/mtx.cpp
+index 5aed54d..648fbcd 100644
+--- a/platform/mtx/mtx.cpp
++++ b/platform/mtx/mtx.cpp
+@@ -141,6 +141,18 @@ static inline bool mtx_have_fma()
+ 	return __builtin_expect(v >= 0, 1) ? v : mtx_init_fma();
+ }
+ #define CALL(fn, args) (mtx_have_fma() ? mtx_fma::fn args : mtx_soft::fn args)
++#elif defined(__arm__) && !defined(__ARM_FEATURE_FMA) && !defined(MTX_TEST_QEMU)
++// 32-bit ARM without VFPv4 (the PS Vita's Cortex-A9) has no FMA instruction;
++// VitaSDK's fmaf is a double multiply-add rounded twice, which is not always
++// the Gekko's single rounding. port_fmas_soft is that rounding, inline, from
++// the same few double operations.
++namespace mtx_host {
++#define FMA(a, c, b) port_fmas_soft(a, c, b)
++#include "mtx_ps.inc"
++#include "jsys_ps.inc"
++#undef FMA
++} // namespace mtx_host
++#define CALL(fn, args) (mtx_host::fn args)
+ #else
+ // Other hosts (on arm64 fmaf is an instruction), and the qemu test build.
+ namespace mtx_host {
 diff --git a/platform/os/crash_info.cpp b/platform/os/crash_info.cpp
 index 56ff7cc..3f30df5 100644
 --- a/platform/os/crash_info.cpp
