@@ -1,0 +1,63 @@
+cmake_minimum_required(VERSION 3.20)
+
+# Super Mario Sunshine for the PS Vita: the PC port (sms-port/, unchanged
+# apart from patches/sms-port/*.patch, applied by build.sh) built with VitaSDK,
+# plus the Vita runtime in vita/.
+#
+#   cmake -B build -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake
+#   cmake --build build          (or just ./build.sh)
+if(NOT DEFINED CMAKE_TOOLCHAIN_FILE AND DEFINED ENV{VITASDK})
+  set(CMAKE_TOOLCHAIN_FILE "$ENV{VITASDK}/share/vita.toolchain.cmake" CACHE PATH "VitaSDK toolchain")
+endif()
+project(sms_vita VERSION 0.1.0 LANGUAGES C CXX)
+
+if(NOT VITA)
+  message(FATAL_ERROR "Configure with VitaSDK: -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake (or use ./build.sh)")
+endif()
+if(EXISTS "$ENV{VITASDK}/share/vita.cmake")
+  include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
+endif()
+
+set(SMS_VITA_DIR ${CMAKE_CURRENT_SOURCE_DIR}/vita)
+set(SMS_VITA_TITLEID "SMSV00001" CACHE STRING "The VPK's title ID (9 characters)")
+
+# The game assumes 32-bit pointers, which the Vita has.
+set(SMS_ARCH 32 CACHE STRING "" FORCE)
+# The GameCube compiler's char is signed; ARM's is not.
+add_compile_options(-fsigned-char)
+# Host headers newlib does not have (dlfcn.h, execinfo.h, sys/mman.h), searched
+# after the system's, so the port's own wrappers' #include_next reaches them.
+add_compile_options("SHELL:-idirafter ${SMS_VITA_DIR}/include")
+# No libdl: dlopen/dlsym are vita/src/posix_shims.cpp.
+set(CMAKE_DL_LIBS "")
+set(SMS_GX_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+add_subdirectory(sms-port ${CMAKE_BINARY_DIR}/port)
+
+target_sources(sms PRIVATE
+  ${SMS_VITA_DIR}/src/null_gl.cpp
+  ${SMS_VITA_DIR}/src/posix_shims.cpp
+  ${SMS_VITA_DIR}/src/vita_main.cpp
+  ${SMS_VITA_DIR}/src/vita_perf.cpp)
+set_source_files_properties(${SMS_VITA_DIR}/src/null_gl.cpp TARGET_DIRECTORY sms PROPERTIES
+  INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/sms-port/platform/gx/third_party")
+# Per-thread CPU in the log (vita/src/vita_perf.cpp).
+target_link_options(sms PRIVATE -Wl,--wrap=pthread_create -Wl,-q)
+target_link_libraries(sms PRIVATE
+  pthread
+  SceRtc_stub
+  ScePower_stub
+  SceNet_stub
+  SceNetCtl_stub
+  SceAppUtil_stub
+  SceSysmodule_stub
+  SceKernelDmacMgr_stub
+  m)
+
+if(COMMAND vita_create_self)
+  # Extended memory (ATTRIBUTE2=12): more RAM for the game and, later, the GPU.
+  set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d PARENTAL_LEVEL=1 -d ATTRIBUTE2=12")
+  vita_create_self(eboot.bin sms UNSAFE)
+  vita_create_vpk(sms.vpk ${SMS_VITA_TITLEID} eboot.bin
+    VERSION 01.00
+    NAME "Super Mario Sunshine")
+endif()

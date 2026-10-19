@@ -1,0 +1,169 @@
+// PS Vita start-up around the PC port's own main() (sms-port src/port_main.cpp).
+//
+// Everything lives in ux0:data/sms/:
+//   *.iso / *.gcm / *.ciso   the disc image (GMSE01, also accepted in rom/)
+//   env.txt                  NAME=value lines: the PC port's switches
+//                            (SMS_SKIP_MOVIES=1, ...), as environment variables
+//   settings.txt, bindings.txt
+//   save/                    memory card files
+//   sms.log                  the log of the last run
+//
+// After sms-switch's switch/src/switch_main.cpp (MIT licence).
+#include <psp2/io/stat.h>
+#include <psp2/kernel/processmgr.h>
+#include <psp2/power.h>
+#include <psp2/rtc.h>
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include <string>
+
+// Memory. The game's MEM1 (24 MiB), its ARAM, the platform layer's buffers and
+// the graphics layer's copies all come from the newlib heap. The app is built
+// with extended memory (ATTRIBUTE2=12 in the VPK's param.sfo), which leaves
+// room for this and, later, the GPU's own memory.
+extern "C" {
+unsigned int _newlib_heap_size_user = 192u * 1024u * 1024u;
+// The 32-bit port runs the game on the main thread (port_main.cpp), and the
+// game keeps large structures on its stack: 8 MiB, as the 64-bit builds give
+// their game thread.
+unsigned int sceUserMainThreadStackSize = 8u * 1024u * 1024u;
+}
+
+#define SMS_VITA_DIR "ux0:data/sms"
+
+namespace {
+
+bool is_disc_image(const char* name)
+{
+	const char* dot = strrchr(name, '.');
+	return dot && (!strcasecmp(dot, ".iso") || !strcasecmp(dot, ".gcm") || !strcasecmp(dot, ".ciso"));
+}
+
+std::string find_disc_image()
+{
+	for (const std::string& dir : {std::string(SMS_VITA_DIR), std::string(SMS_VITA_DIR "/rom")}) {
+		DIR* d = opendir(dir.c_str());
+		if (!d)
+			continue;
+		std::string found;
+		while (dirent* e = readdir(d)) {
+			if (is_disc_image(e->d_name)) {
+				found = dir + "/" + e->d_name;
+				break;
+			}
+		}
+		closedir(d);
+		if (!found.empty())
+			return found;
+	}
+	return std::string();
+}
+
+// env.txt: NAME=value lines become environment variables, as a shell would
+// set them. # starts a comment.
+void load_env_file(const char* path)
+{
+	FILE* f = fopen(path, "r");
+	if (!f) {
+		fprintf(stderr, "[vita] no %s (optional)\n", path);
+		return;
+	}
+	char line[2048];
+	while (fgets(line, sizeof line, f)) {
+		char* s = line;
+		while (*s == ' ' || *s == '\t')
+			s++;
+		if (*s == '#' || *s == '\n' || *s == '\r' || !*s)
+			continue;
+		char* eq = strchr(s, '=');
+		if (!eq)
+			continue;
+		*eq = 0;
+		char* value = eq + 1;
+		for (size_t n = strlen(value); n && (value[n - 1] == '\n' || value[n - 1] == '\r' || value[n - 1] == ' ');)
+			value[--n] = 0;
+		for (size_t n = strlen(s); n && (s[n - 1] == ' ' || s[n - 1] == '\t');)
+			s[--n] = 0;
+		setenv(s, value, 1);
+		fprintf(stderr, "[vita] env.txt: %s=%s\n", s, value);
+	}
+	fclose(f);
+}
+
+// A default for one of the port's switches, unless env.txt set it.
+void set_default(const char* name, const char* value)
+{
+	if (!getenv(name))
+		setenv(name, value, 1);
+}
+
+void raise_clocks()
+{
+	scePowerSetArmClockFrequency(444);
+	scePowerSetBusClockFrequency(222);
+	scePowerSetGpuClockFrequency(222);
+	scePowerSetGpuXbarClockFrequency(166);
+	fprintf(stderr, "[vita] clocks: cpu %d MHz, bus %d MHz, gpu %d MHz, xbar %d MHz\n",
+	        scePowerGetArmClockFrequency(), scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency(),
+	        scePowerGetGpuXbarClockFrequency());
+}
+
+} // namespace
+
+// The console's time zone offset from UTC at `t`, in seconds (newlib's
+// struct tm has no tm_gmtoff); platform/os/os_core.cpp asks for it.
+extern "C" long sms_vita_utc_offset(time_t t)
+{
+	(void)t;
+	SceRtcTick utc, local;
+	if (sceRtcGetCurrentTick(&utc) < 0 || sceRtcConvertUtcToLocalTime(&utc, &local) < 0)
+		return 0;
+	return (long)(((long long)local.tick - (long long)utc.tick) / 1000000LL);
+}
+
+// Before the game's constructors and main(): the log, the clocks, env.txt and
+// the paths the port reads.
+__attribute__((constructor(101))) static void vita_start(void)
+{
+	sceIoMkdir(SMS_VITA_DIR, 0777); // fails harmlessly if it exists
+	// stdout and stderr both go to sms.log, written at once (no buffering), so
+	// the log survives a crash or the app being closed from the home screen.
+	if (FILE* fresh = fopen(SMS_VITA_DIR "/sms.log", "w"))
+		fclose(fresh);
+	if (freopen(SMS_VITA_DIR "/sms.log", "a", stdout))
+		setvbuf(stdout, NULL, _IONBF, 0);
+	if (freopen(SMS_VITA_DIR "/sms.log", "a", stderr))
+		setvbuf(stderr, NULL, _IONBF, 0);
+	fprintf(stderr, "=== Super Mario Sunshine for PS Vita (" SMS_VITA_DIR "/sms.log) ===\n");
+	raise_clocks();
+
+	load_env_file(SMS_VITA_DIR "/env.txt");
+	setenv("HOME", SMS_VITA_DIR, 0);
+	setenv("XDG_DATA_HOME", SMS_VITA_DIR "/save", 0);
+	setenv("XDG_CACHE_HOME", SMS_VITA_DIR "/cache", 0);
+	set_default("SMS_SAVE_DIR", SMS_VITA_DIR "/save");
+	set_default("SMS_SETTINGS", SMS_VITA_DIR "/settings.txt");
+	set_default("SMS_BINDINGS", SMS_VITA_DIR "/bindings.txt");
+	// Gameplay at the GameCube's 30 fps (the PC port's default is 60: twice
+	// the work per second).
+	set_default("SMS_FRAME_RATE", "30");
+	// No HD texture packs: they are far larger than the Vita's memory.
+	set_default("SMS_TEXTURE_PACKS", "0");
+	// OpenGL calls on the game's own thread (no separate GL thread yet).
+	set_default("SMS_GX_GL_THREAD", "0");
+	set_default("SMS_QUIET_STUBS", "1");
+	if (!getenv("SMS_DISC_IMAGE") && !getenv("SMS_DISC_ROOT")) {
+		const std::string disc = find_disc_image();
+		if (!disc.empty()) {
+			setenv("SMS_DISC_IMAGE", disc.c_str(), 1);
+			fprintf(stderr, "[vita] disc image: %s\n", disc.c_str());
+		} else {
+			fprintf(stderr, "[vita] no disc image (.iso, .gcm, .ciso) in " SMS_VITA_DIR " or " SMS_VITA_DIR
+			                "/rom\n");
+		}
+	}
+}

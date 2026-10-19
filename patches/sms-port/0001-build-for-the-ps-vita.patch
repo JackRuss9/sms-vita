@@ -1,0 +1,437 @@
+Build the PC port for the PS Vita (VitaSDK, __vita__).
+
+- CMake: no -m32 (ARM compilers have none; the Vita is always 32-bit), the
+  cross toolchain's objcopy, no Linux tracer, lbl_80004600 as a plain symbol
+  (the Vita's loader relocates the program), the Khronos GL headers for sms_gx
+- MEM1 is an aligned heap block (no fixed addresses on the Vita); the SDK's
+  address translations and J3D/draw-sync code follow it: decomp-patches
+  vita-02..05, the Android branch's android-02..05 extended to __vita__, and
+  its Clang data-export fix
+- no signal crash handlers (the Vita writes its own crash dumps), no
+  process_vm_readv, no tm_gmtoff (the console's time zone instead), no
+  clock_nanosleep
+- multiplayer sockets: the IPv6 names the Vita's headers lack
+- sms_gx: GXPC_InitAuto takes the Vita build's GL entry points
+  (sms_vita_gl_get_proc); GXPC_GameInputBlocked without SDL2
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 862550c..fdbdd97 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -30,6 +30,9 @@ set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O2 -g" CACHE STRING "" FORCE)
+ # resource structs). Build -m32 when the host has multilib; otherwise fall back
+ # to -m64 so compile work can proceed.
+ set(SMS_ARCH "auto" CACHE STRING "auto, 32 or 64")
++if(VITA)
++  set(SMS_ARCH 32)
++endif()
+ if(SMS_ARCH STREQUAL "auto")
+   include(CheckCXXSourceCompiles)
+   set(CMAKE_REQUIRED_FLAGS "-m32")
+@@ -44,8 +47,11 @@ if(SMS_ARCH STREQUAL "auto")
+     message(WARNING "-m32 does not link here (install gcc-multilib g++-multilib); building -m64")
+   endif()
+ endif()
+-add_compile_options(-m${SMS_ARCH})
+-add_link_options(-m${SMS_ARCH})
++if(NOT VITA)
++  # ARM compilers have no -m32: the Vita build is always 32-bit.
++  add_compile_options(-m${SMS_ARCH})
++  add_link_options(-m${SMS_ARCH})
++endif()
+ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+   # RUNPATH, not RPATH: a toolchain's library directory (the launcher's conda
+   # tools add one to every link) then finds only the game's own libraries.
+@@ -305,7 +311,12 @@ elseif(WIN32)
+   set(SMS_OBJCOPY objcopy)
+ else()
+   set(_object_prefix "")
+-  set(SMS_OBJCOPY objcopy)
++  # A cross toolchain's own objcopy (the host's cannot rewrite ARM objects).
++  if(CMAKE_CROSSCOMPILING AND CMAKE_OBJCOPY)
++    set(SMS_OBJCOPY ${CMAKE_OBJCOPY})
++  else()
++    set(SMS_OBJCOPY objcopy)
++  endif()
+ endif()
+ file(WRITE ${CMAKE_BINARY_DIR}/game_new_syms.txt
+   "${_object_prefix}_Znw${_sz} __sms_game_new\n${_object_prefix}_Zna${_sz} __sms_game_new_array\n${_object_prefix}_ZdlPv __sms_game_delete\n${_object_prefix}_ZdaPv __sms_game_delete_array\n")
+@@ -324,7 +335,7 @@ list(FILTER SMS_PLATFORM_SOURCES EXCLUDE REGEX "/platform/gx/")
+ # platform/mods/eclipse is built by cmake/eclipse.cmake, and only with SMS_ECLIPSE.
+ list(FILTER SMS_PLATFORM_SOURCES EXCLUDE REGEX "/platform/mods/eclipse/")
+ list(FILTER SMS_PLATFORM_SOURCES EXCLUDE REGEX "/tests/")
+-if(WIN32 OR APPLE)
++if(WIN32 OR APPLE OR VITA)
+   list(FILTER SMS_PLATFORM_SOURCES EXCLUDE REGEX "/platform/trace/trace\\.cpp$")
+ endif()
+ add_executable(sms ${SMS_PORT_SRC}/port_main.cpp ${SMS_PLATFORM_SOURCES})
+@@ -376,8 +387,9 @@ if(WIN32)
+     # data. Keep the image below 4 GiB, as on the Linux non-PIE build.
+     target_link_options(sms PRIVATE -Wl,--image-base,0x400000 -Wl,--disable-dynamicbase -Wl,--disable-high-entropy-va)
+   endif()
+-elseif(APPLE)
++elseif(APPLE OR VITA)
+   # Apple ld has no --defsym; provide a normal symbol (DSP HLE does not need the GC address).
++  # The Vita's loader relocates the program, which an absolute symbol would not survive.
+   target_sources(sms PRIVATE ${SMS_PORT_SRC}/lbl_80004600_darwin.c)
+ else()
+   target_link_options(sms PRIVATE -Wl,--defsym=lbl_80004600=0x80004600)
+diff --git a/decomp-patches/modhook-zzz-vita-data-exports.patch b/decomp-patches/modhook-zzz-vita-data-exports.patch
+new file mode 100644
+index 0000000..a89f052
+--- /dev/null
++++ b/decomp-patches/modhook-zzz-vita-data-exports.patch
+@@ -0,0 +1,16 @@
++Reason: port: Clang requires an explicit bound on array alias definitions; keep the same ELF names and storage as the retail table exports
++--- a/src/MoveBG/MapObjInit.cpp
+++++ b/src/MoveBG/MapObjInit.cpp
++@@ -10820,1 +10820,1 @@
++-extern TMapObjData* portExport_sObjDataTable[] __asm__("sObjDataTable") __attribute__((alias("_ZL13sObjDataTable")));
+++extern TMapObjData* portExport_sObjDataTable[sizeof(sObjDataTable) / sizeof(sObjDataTable[0])] __asm__("sObjDataTable") __attribute__((alias("_ZL13sObjDataTable")));
++--- a/src/Player/MarioDraw.cpp
+++++ b/src/Player/MarioDraw.cpp
++@@ -41,1 +41,1 @@
++-extern unkTMarioAnimeFilesStruct portExport_marioAnimeFiles[] __asm__("marioAnimeFiles") __attribute__((alias("_ZL15marioAnimeFiles")));
+++extern unkTMarioAnimeFilesStruct portExport_marioAnimeFiles[sizeof(marioAnimeFiles) / sizeof(marioAnimeFiles[0])] __asm__("marioAnimeFiles") __attribute__((alias("_ZL15marioAnimeFiles")));
++--- a/src/Player/Yoshi.cpp
+++++ b/src/Player/Yoshi.cpp
++@@ -65,1 +65,1 @@
++-extern GXColor portExport_bodyColor[] __asm__("bodyColor") __attribute__((alias("_ZL9bodyColor")));
+++extern GXColor portExport_bodyColor[sizeof(bodyColor) / sizeof(bodyColor[0])] __asm__("bodyColor") __attribute__((alias("_ZL9bodyColor")));
+diff --git a/decomp-patches/vita-02-mem1-addresses.patch b/decomp-patches/vita-02-mem1-addresses.patch
+new file mode 100644
+index 0000000..a7b2676
+--- /dev/null
++++ b/decomp-patches/vita-02-mem1-addresses.patch
+@@ -0,0 +1,17 @@
++Reason: Android MEM1 relocation must keep SDK physical/cached aliases consistent with the arena and renderer, without truncating high heap pointers.
++--- a/libs/dolphin/include/dolphin/os.h
+++++ b/libs/dolphin/include/dolphin/os.h
++@@ -174 +174,12 @@
++-#if !DEBUG
+++#if defined(TARGET_PC) && (defined(__ANDROID__) || defined(__vita__))
+++// Android can occupy the usual GameCube address range. The port reserves
+++// another arena that fits raw u32 pointer slots; CPU cached/uncached aliases
+++// share that mapping, and physical addresses are relative to its base.
+++extern u8* port_mem1_base;
+++#define OSPhysicalToCached(paddr) ((void*)((u64)port_mem1_base + (u32)(paddr)))
+++#define OSPhysicalToUncached(paddr) OSPhysicalToCached(paddr)
+++#define OSCachedToPhysical(caddr) ((u32)((u64)(caddr) - (u64)port_mem1_base))
+++#define OSUncachedToPhysical(ucaddr) OSCachedToPhysical(ucaddr)
+++#define OSCachedToUncached(caddr) ((void*)(caddr))
+++#define OSUncachedToCached(ucaddr) ((void*)(ucaddr))
+++#elif !DEBUG
+diff --git a/decomp-patches/vita-03-j3d-texture-addresses.patch b/decomp-patches/vita-03-j3d-texture-addresses.patch
+new file mode 100644
+index 0000000..390507c
+--- /dev/null
++++ b/decomp-patches/vita-03-j3d-texture-addresses.patch
+@@ -0,0 +1,17 @@
++Reason: J3D texture and palette commands must encode MEM1-relative addresses when Android relocates the arena.
++--- a/libs/JSystem/src/JRenderer.cpp
+++++ b/libs/JSystem/src/JRenderer.cpp
++@@ -282,0 +283,4 @@
+++#if defined(TARGET_PC) && (defined(__ANDROID__) || defined(__vita__))
+++		// The command needs an arena offset, not a cached CPU pointer.
+++		(u32) (OSCachedToPhysical(image) >> 5) |
+++#else
++@@ -283,0 +288 @@
+++#endif
++@@ -318,0 +324,4 @@
+++#if defined(TARGET_PC) && (defined(__ANDROID__) || defined(__vita__))
+++		// The command needs an arena offset, not a cached CPU pointer.
+++		(u32) (OSCachedToPhysical(tlut) >> 5) |
+++#else
++@@ -319,0 +329 @@
+++#endif
+diff --git a/decomp-patches/vita-04-j3d-array-addresses.patch b/decomp-patches/vita-04-j3d-array-addresses.patch
+new file mode 100644
+index 0000000..a2d04ea
+--- /dev/null
++++ b/decomp-patches/vita-04-j3d-array-addresses.patch
+@@ -0,0 +1,14 @@
++Reason: J3D vertex array commands must encode MEM1-relative addresses when Android relocates the arena.
++--- a/libs/JSystem/src/J3D/J3DGraphBase/J3DTevs.cpp
+++++ b/libs/JSystem/src/J3D/J3DGraphBase/J3DTevs.cpp
++@@ -10,0 +11,3 @@
+++#if defined(TARGET_PC) && (defined(__ANDROID__) || defined(__vita__))
+++#include <dolphin/os.h>
+++#endif
++@@ -58,0 +62,4 @@
+++#if defined(TARGET_PC) && (defined(__ANDROID__) || defined(__vita__))
+++	// The command needs an arena offset, not a cached CPU pointer.
+++	GXCmd1u32(ptr ? OSCachedToPhysical(ptr) : 0);
+++#else
++@@ -59,0 +67 @@
+++#endif
+diff --git a/decomp-patches/vita-05-draw-sync-pointers.patch b/decomp-patches/vita-05-draw-sync-pointers.patch
+new file mode 100644
+index 0000000..906be3d
+--- /dev/null
++++ b/decomp-patches/vita-05-draw-sync-pointers.patch
+@@ -0,0 +1,11 @@
++Reason: the draw sync thread must recognize FIFO pointers when Android relocates MEM1 below 0x80000000, or it exits and the game thread blocks.
++--- a/src/System/DrawSyncManager.cpp
+++++ b/src/System/DrawSyncManager.cpp
++@@ -95,0 +96,5 @@
+++#if defined(TARGET_PC) && (defined(__ANDROID__) || defined(__vita__))
+++		// MEM1 can be relocated below 0x80000000. Tokens are u16 and 0x10000
+++		// stops the thread, so anything above that is a FIFO pointer.
+++		if ((size_t)msg > 0x10000) {
+++#else
++@@ -96,0 +102 @@
+++#endif
+diff --git a/ext/multiplayer/net/mp_socket.cpp b/ext/multiplayer/net/mp_socket.cpp
+index 92fc44f..24d98c5 100644
+--- a/ext/multiplayer/net/mp_socket.cpp
++++ b/ext/multiplayer/net/mp_socket.cpp
+@@ -1,4 +1,15 @@
+ // UDP sockets for the multiplayer extension (mp_socket.h).
++#ifdef __vita__
++#include <netinet/in.h>
++// The Vita's netinet/in.h has the IPv6 types but not these names.
++static const struct in6_addr vita_in6addr_any = {};
++static const struct in6_addr vita_in6addr_loopback = {{{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}}};
++#define in6addr_any vita_in6addr_any
++#define in6addr_loopback vita_in6addr_loopback
++#ifndef IN6_IS_ADDR_LOOPBACK
++#define IN6_IS_ADDR_LOOPBACK(a) (memcmp((a), &vita_in6addr_loopback, sizeof(struct in6_addr)) == 0)
++#endif
++#endif
+ #include "mp_socket.h"
+ 
+ #include <stdio.h>
+diff --git a/platform/gx/CMakeLists.txt b/platform/gx/CMakeLists.txt
+index 1cc2e06..cc25299 100644
+--- a/platform/gx/CMakeLists.txt
++++ b/platform/gx/CMakeLists.txt
+@@ -55,6 +55,10 @@ target_include_directories(sms_gx
+     ${CMAKE_CURRENT_SOURCE_DIR}/../../src)
+ # macOS has no system GL/glcorearb.h; ship Khronos headers under third_party/.
+ # The GL thread's waits run the main run loop there (CoreFoundation).
++if(VITA)
++    # The Vita has no desktop GL headers: the same Khronos headers as macOS.
++    target_include_directories(sms_gx PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
++endif()
+ if(APPLE)
+     target_include_directories(sms_gx PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
+     target_link_libraries(sms_gx PUBLIC "-framework CoreFoundation")
+diff --git a/platform/gx/src/gx_platform.cpp b/platform/gx/src/gx_platform.cpp
+index 86098b1..233f964 100644
+--- a/platform/gx/src/gx_platform.cpp
++++ b/platform/gx/src/gx_platform.cpp
+@@ -664,6 +664,10 @@ void onDisplayCopy(const void* xfb) {
+ }
+ }  // namespace
+ 
++#ifdef __vita__
++extern "C" void* sms_vita_gl_get_proc(const char* name);
++#endif
++
+ namespace gx {
+ // GXPC_Shutdown: the GL thread ends and the context is current on the
+ // calling thread again, so the caller may destroy it.
+@@ -740,7 +744,7 @@ int GXPC_MouseCaptured(void) {
+     return 0;
+ #endif
+ }
+-int GXPC_GameInputBlocked(void) { return menuVisible(); }
++int GXPC_GameInputBlocked(void) { return cheatMenuVisible() || warpMenuVisible() || quitPromptVisible(); }
+ int GXPC_RequestQuit(void) {
+ #ifdef SMS_GX_HAVE_SDL2
+     if (s_mode != MODE_WINDOW || !s_window) return 0;
+@@ -796,6 +800,14 @@ int GXPC_InitAuto(float efbScale) {
+         logmsg("headless OpenGL context ready");
+         return 1;
+     }
++#endif
++#ifdef __vita__
++    // The Vita build supplies its own GL entry points (sms-vita, vita/src).
++    if (GXPC_Init(sms_vita_gl_get_proc, efbScale)) {
++        s_mode = MODE_HEADLESS;
++        logmsg("Vita renderer ready");
++        return 1;
++    }
+ #endif
+     (void)headless;
+     logmsg("no OpenGL context could be created; rendering is disabled");
+diff --git a/platform/mods/modhooks.cpp b/platform/mods/modhooks.cpp
+index 2dbb913..d19c47c 100644
+--- a/platform/mods/modhooks.cpp
++++ b/platform/mods/modhooks.cpp
+@@ -248,6 +248,9 @@ extern "C" void sms_mod_activate(void)
+ 
+ extern "C" uint32_t __OSBusClock;
+ extern "C" uint32_t __OSCoreClock;
++#ifdef __vita__
++extern "C" uint8_t* port_mem1_base;
++#endif
+ extern "C" unsigned long OSGetConsoleType(void);
+ extern "C" void* DVDGetCurrentDiskID(void);
+ 
+@@ -259,6 +262,9 @@ namespace {
+ void fill_boot_info()
+ {
+ 	uint8_t* low = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(0x80000000u));
++#ifdef __vita__
++	low = port_mem1_base; // MEM1 is a heap block on the Vita (port_runtime.cpp)
++#endif
+ 	memcpy(low, DVDGetCurrentDiskID(), 0x20);
+ 	const uint32_t words[][2] = {
+ 		{0x28, 0x01800000u},               // physical memory size
+diff --git a/platform/os/crash_info.cpp b/platform/os/crash_info.cpp
+index 56ff7cc..3f30df5 100644
+--- a/platform/os/crash_info.cpp
++++ b/platform/os/crash_info.cpp
+@@ -17,7 +17,7 @@
+ #ifdef __APPLE__
+ #include <mach/mach.h>
+ #include <mach-o/dyld.h>
+-#else
++#elif !defined(__vita__)
+ #include <sys/uio.h>
+ #endif
+ #endif
+@@ -94,6 +94,10 @@ bool port_crash_read(void* to, uintptr_t from, size_t size)
+ 	vm_size_t copied = 0;
+ 	return vm_read_overwrite(mach_task_self(), (vm_address_t)from, size, (vm_address_t)to, &copied) == KERN_SUCCESS &&
+ 	       copied == size;
++#elif defined(__vita__)
++	// No safe way to probe memory here: report nothing rather than fault.
++	(void)to; (void)from; (void)size;
++	return false;
+ #else
+ 	// The kernel checks the source and fails with EFAULT instead of faulting.
+ 	struct iovec local = {to, size}, remote = {(void*)from, size};
+diff --git a/platform/os/os_core.cpp b/platform/os/os_core.cpp
+index b3a27d9..2ffd5fe 100644
+--- a/platform/os/os_core.cpp
++++ b/platform/os/os_core.cpp
+@@ -22,6 +22,10 @@ static void* s_arena_hi;
+ static s64 s_time_base;      // OSTime at port start
+ static struct timespec s_t0; // host monotonic time at port start
+ 
++#ifdef __vita__
++extern "C" long sms_vita_utc_offset(time_t t); // the Vita runtime (vita/src)
++#endif
++
+ extern "C" void port_os_init(void)
+ {
+ 	__OSBusClock        = 162000000;
+@@ -39,6 +43,10 @@ extern "C" void port_os_init(void)
+ #ifdef _WIN32
+ 	localtime_s(&lt, &now);
+ 	s64 local = (s64)_mkgmtime(&lt) - 946684800LL;
++#elif defined(__vita__)
++	// newlib has no tm_gmtoff; the console's own time zone gives it (vita/).
++	(void)lt;
++	s64 local = (s64)now + sms_vita_utc_offset(now) - 946684800LL;
+ #else
+ 	localtime_r(&now, &lt);
+ 	s64 local = (s64)now + lt.tm_gmtoff - 946684800LL;
+diff --git a/platform/port_runtime.cpp b/platform/port_runtime.cpp
+index cf7b14a..bee138d 100644
+--- a/platform/port_runtime.cpp
++++ b/platform/port_runtime.cpp
+@@ -11,6 +11,9 @@
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
++#ifdef __vita__
++#include <malloc.h> // memalign
++#endif
+ #include <signal.h>
+ #include <execinfo.h>
+ #include "port_host.h"
+@@ -31,7 +34,7 @@
+ #include <link.h>
+ #include <sys/syscall.h>
+ #endif
+-#ifndef __APPLE__
++#if !defined(__APPLE__) && !defined(__vita__)
+ #include <ucontext.h>
+ #endif
+ #ifdef __APPLE__
+@@ -141,7 +144,9 @@ extern "C" void port_stub_report(void)
+ // atos on macOS) so a crash report names functions and source lines without
+ // the exact binary at hand. Not async-signal-safe: it runs last, after the
+ // rest of the report is written.
+-#ifndef _WIN32
++// The Vita delivers no signals: its crashes are reported by the system
++// (crash dumps), so none of this is built there.
++#if !defined(_WIN32) && !defined(__vita__)
+ static void crash_symbolise(void** bt, int n)
+ {
+ 	char exe[512];
+@@ -348,7 +353,7 @@ static void crash_handler(int sig)
+ 	signal(sig, SIG_DFL);
+ 	raise(sig);
+ }
+-#else
++#elif !defined(__vita__)
+ static void crash_handler(int sig, siginfo_t* si, void* uc)
+ {
+ 	// A fault while reporting ends the process with the original signal;
+@@ -445,7 +450,7 @@ static void crash_handler(int sig, siginfo_t* si, void* uc)
+ 
+ void port_crash_thread_init()
+ {
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(__vita__)
+ 	// A separate stack allows the first diagnostic to survive stack exhaustion.
+ 	alignas(16) static thread_local unsigned char crash_stack[64 * 1024];
+ 	stack_t stack = {};
+@@ -464,7 +469,7 @@ void port_install_crash_handlers()
+ 	// Native hardware exceptions keep their Windows status. Translating them
+ 	// through a CRT signal handler would replace it with a generic abort code.
+ 	signal(SIGABRT, crash_handler);
+-#else
++#elif !defined(__vita__)
+ 	// The first backtrace() loads the unwinder, which allocates: do it now.
+ 	void* warm[1];
+ 	backtrace(warm, 1);
+@@ -482,6 +487,9 @@ void port_install_crash_handlers()
+ // few raw low-memory reads (e.g. *(OSModuleInfo**)0x800030C8) work unchanged.
+ u8* port_mem1_base;
+ u32 port_mem1_size;
++#ifdef __vita__
++extern "C" void GXPC_SetMemoryWindow(void* base, uint32_t size);
++#endif
+ 
+ #ifndef _WIN32
+ // mmap exactly at `want` without replacing an existing mapping. Linux has
+@@ -553,6 +561,18 @@ static void map_mem1()
+ 			VirtualFree(p, 0, MEM_RELEASE);
+ 		exit(1);
+ 	}
++#elif defined(__vita__)
++	// The Vita gives no fixed addresses: MEM1 is an aligned heap block, and the
++	// SDK's address translations (decomp-patches/vita-02..05) and the renderer
++	// follow it. Pointers are 32-bit, so every game pointer fits its u32 slot.
++	(void)want;
++	void* p = memalign(1u << 16, port_mem1_size);
++	if (!p) {
++		port_log("[port] out of memory for MEM1 (%u MiB)\n", mb);
++		exit(1);
++	}
++	memset(p, 0, port_mem1_size);
++	GXPC_SetMemoryWindow(p, port_mem1_size);
+ #else
+ 	void* p = map_exact(want, port_mem1_size);
+ 	if (p != want) {
+diff --git a/src/port_host.h b/src/port_host.h
+index f71ddd5..5aeb5cc 100644
+--- a/src/port_host.h
++++ b/src/port_host.h
+@@ -33,8 +33,9 @@ static inline int port_mkdir(const char* path, int mode)
+ }
+ static inline void port_sleep_until(const struct timespec* deadline)
+ {
+-#ifdef __APPLE__
+-	// macOS has no clock_nanosleep; sleep the remaining monotonic interval.
++#if defined(__APPLE__) || defined(__vita__)
++	// macOS and the Vita's newlib have no clock_nanosleep; sleep the
++	// remaining monotonic interval.
+ 	struct timespec now, rem;
+ 	if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
+ 		return;
