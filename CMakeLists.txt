@@ -25,6 +25,11 @@ set(SMS_VITA_TITLEID "SMSV00001" CACHE STRING "The VPK's title ID (9 characters)
 set(SMS_ARCH 32 CACHE STRING "" FORCE)
 # The GameCube compiler's char is signed; ARM's is not.
 add_compile_options(-fsigned-char)
+# VitaSDK's compiler makes enums as small as their values (ABI tag
+# enum_size: Packed); the GameCube compiler's are 4 bytes, and the game lays
+# structures holding enums over its files (vertex formats, ...). The port is
+# built with 4-byte enums; vita/src keeps VitaSDK's (system interfaces).
+add_compile_options(-fno-short-enums)
 # Host headers newlib does not have (dlfcn.h, execinfo.h, sys/mman.h), searched
 # after the system's, so the port's own wrappers' #include_next reaches them.
 add_compile_options("SHELL:-idirafter ${SMS_VITA_DIR}/include")
@@ -43,6 +48,10 @@ target_sources(sms PRIVATE
   ${SMS_VITA_DIR}/src/text_pad.c
   ${SMS_VITA_DIR}/src/vita_main.cpp
   ${SMS_VITA_DIR}/src/vita_perf.cpp)
+set_source_files_properties(
+  ${SMS_VITA_DIR}/src/posix_shims.cpp ${SMS_VITA_DIR}/src/printf_c99.cpp ${SMS_VITA_DIR}/src/vita_main.cpp
+  ${SMS_VITA_DIR}/src/vita_perf.cpp
+  TARGET_DIRECTORY sms PROPERTIES COMPILE_OPTIONS -fshort-enums)
 set_source_files_properties(${SMS_VITA_DIR}/src/null_gl.cpp TARGET_DIRECTORY sms PROPERTIES
   INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/sms-port/platform/gx/third_party")
 # Padding at the end of the code segment, when vita-elf-create needs the room
@@ -52,6 +61,9 @@ set_source_files_properties(${SMS_VITA_DIR}/src/text_pad.c TARGET_DIRECTORY sms 
   COMPILE_DEFINITIONS "SMS_VITA_TEXT_PAD=${SMS_VITA_TEXT_PAD}")
 # Per-thread CPU in the log (vita/src/vita_perf.cpp).
 target_link_options(sms PRIVATE -Wl,--wrap=pthread_create -Wl,-q)
+# Objects with 4-byte enums and VitaSDK's libraries (packed enums) meet at the
+# link; nothing passes enum-sized fields between them.
+target_link_options(sms PRIVATE -Wl,--no-enum-size-warning)
 # newlib here has no C99 printf formats (%zu): the printf family is wrapped
 # to rewrite them (vita/src/printf_c99.cpp).
 foreach(fn printf fprintf sprintf snprintf vprintf vfprintf vsprintf vsnprintf)
