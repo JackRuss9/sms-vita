@@ -1,0 +1,118 @@
+// The Vita's controls as the GameCube controller in port 1 (sms-port
+// platform/pad/pad.cpp calls sms_vita_pad_read on every PADRead, after the
+// port's own sources, so scripted input (SMS_AUTOPRESS) still works):
+//
+//   left stick   control stick        right stick  C stick
+//   Cross        A                    Square       B
+//   Circle       X                    Triangle     Y
+//   R            R (full press)       L            L (full press)
+//   Start        Start                Select       Z
+//   D-pad        D-pad
+//
+// SMS_VITA_SOFT_R=1 makes R a light press (FLUDD sprays while Mario runs);
+// L + R together then press it fully.
+#include <psp2/ctrl.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+namespace {
+
+// dolphin/pad.h
+struct PADStatus {
+	uint16_t button;
+	int8_t stickX, stickY, substickX, substickY;
+	uint8_t triggerLeft, triggerRight, analogA, analogB;
+	int8_t err;
+};
+enum : uint16_t {
+	PAD_BUTTON_LEFT = 0x0001,
+	PAD_BUTTON_RIGHT = 0x0002,
+	PAD_BUTTON_DOWN = 0x0004,
+	PAD_BUTTON_UP = 0x0008,
+	PAD_TRIGGER_Z = 0x0010,
+	PAD_TRIGGER_R = 0x0020,
+	PAD_TRIGGER_L = 0x0040,
+	PAD_BUTTON_A = 0x0100,
+	PAD_BUTTON_B = 0x0200,
+	PAD_BUTTON_X = 0x0400,
+	PAD_BUTTON_Y = 0x0800,
+	PAD_BUTTON_START = 0x1000,
+};
+
+// A Vita stick (0..255, 128 at rest) as a GameCube one (about -100..100 at
+// the rim), with a small dead zone for the stick's rest drift.
+int8_t axis(uint8_t v, bool invert)
+{
+	int d = int(v) - 128;
+	if (invert)
+		d = -d;
+	const int dead = 12;
+	if (d > -dead && d < dead)
+		return 0;
+	d = d > 0 ? (d - dead) * 110 / (127 - dead) : (d + dead) * 110 / (128 - dead);
+	if (d > 110)
+		d = 110;
+	if (d < -110)
+		d = -110;
+	return (int8_t)d;
+}
+
+bool g_init, g_softR;
+
+} // namespace
+
+extern "C" void sms_vita_pad_read(void* status)
+{
+	if (!g_init) {
+		g_init = true;
+		sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
+		const char* e = getenv("SMS_VITA_SOFT_R");
+		g_softR = e && *e && strcmp(e, "0") != 0;
+	}
+	SceCtrlData c;
+	memset(&c, 0, sizeof c);
+	if (sceCtrlPeekBufferPositive(0, &c, 1) < 0)
+		return;
+	PADStatus& s = *(PADStatus*)status;
+	static const struct {
+		uint32_t vita;
+		uint16_t gc;
+	} kMap[] = {
+		{SCE_CTRL_CROSS, PAD_BUTTON_A},    {SCE_CTRL_SQUARE, PAD_BUTTON_B},  {SCE_CTRL_CIRCLE, PAD_BUTTON_X},
+		{SCE_CTRL_TRIANGLE, PAD_BUTTON_Y}, {SCE_CTRL_START, PAD_BUTTON_START}, {SCE_CTRL_SELECT, PAD_TRIGGER_Z},
+		{SCE_CTRL_UP, PAD_BUTTON_UP},      {SCE_CTRL_DOWN, PAD_BUTTON_DOWN}, {SCE_CTRL_LEFT, PAD_BUTTON_LEFT},
+		{SCE_CTRL_RIGHT, PAD_BUTTON_RIGHT},
+	};
+	for (const auto& m : kMap)
+		if (c.buttons & m.vita)
+			s.button |= m.gc;
+	if (s.button & PAD_BUTTON_A)
+		s.analogA = 255;
+	if (s.button & PAD_BUTTON_B)
+		s.analogB = 255;
+	const bool l = c.buttons & SCE_CTRL_LTRIGGER, r = c.buttons & SCE_CTRL_RTRIGGER;
+	if (l && !(g_softR && r)) {
+		s.button |= PAD_TRIGGER_L;
+		s.triggerLeft = 255;
+	}
+	if (r) {
+		if (g_softR && !l) {
+			if (s.triggerRight < 150)
+				s.triggerRight = 150;
+		} else {
+			s.button |= PAD_TRIGGER_R;
+			s.triggerRight = 255;
+		}
+	}
+	const int8_t lx = axis(c.lx, false), ly = axis(c.ly, true);
+	const int8_t rx = axis(c.rx, false), ry = axis(c.ry, true);
+	if (lx || ly) {
+		s.stickX = lx;
+		s.stickY = ly;
+	}
+	if (rx || ry) {
+		s.substickX = rx;
+		s.substickY = ry;
+	}
+}

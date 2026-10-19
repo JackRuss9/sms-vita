@@ -1,0 +1,15 @@
+diff --git a/source/custom_shaders.c b/source/custom_shaders.c
+index 34a39ff..6b3bac8 100644
+--- a/source/custom_shaders.c
++++ b/source/custom_shaders.c
+@@ -41,8 +41,8 @@ char vgl_file_cache_path[256];
+ #endif
+ #endif
+ 
+-#define MAX_CUSTOM_SHADERS 2048 // Maximum number of linkable custom shaders
+-#define MAX_CUSTOM_PROGRAMS 1024 // Maximum number of linkable custom programs
++#define MAX_CUSTOM_SHADERS 4096 // Maximum number of linkable custom shaders
++#define MAX_CUSTOM_PROGRAMS 2048 // Maximum number of linkable custom programs
+ 
+ #define set_default_attrib_binding() \
+ 	uint32_t cnt = sceGxmProgramGetParameterCount(p->vshader->prog); \

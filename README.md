@@ -4,9 +4,26 @@ A PS Vita build of the [Super Mario Sunshine PC port](https://github.com/chasem-
 (a native port of the decompiled game). No game data is included: it reads your
 own disc image (GMSE01, North America, Rev 0; `.iso`, `.gcm` or Dolphin `.ciso`).
 
-**Status: test 1.** The game runs with a "null" renderer (nothing is drawn, the
-screen stays black) to measure how fast the game logic, the graphics command
-processing and the sound mixing run on the Vita's CPU.
+**Status: first renderer.** The game draws through vitaGL (OpenGL on the Vita's
+GPU) with shaders generated in Cg; no sound output yet. `SMS_VITA_NULL_GL=1`
+in `env.txt` goes back to drawing nothing, to measure the CPU alone.
+
+**Needed on the Vita:** `ur0:data/libshacccg.suprx`, the system's shader
+compiler, which homebrew may not ship: install it once with
+[ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D). Compiled shaders
+are kept in `ux0:data/sms/shader_cache/`, so the first visit to a place is the
+slow one.
+
+## Controls
+
+| Vita | GameCube |
+| --- | --- |
+| left stick / right stick | control stick / C stick |
+| Cross / Square | A / B |
+| Circle / Triangle | X / Y |
+| R / L | R / L (full press) |
+| Start / Select | Start / Z |
+| D-pad | D-pad |
 
 ## Layout
 
@@ -14,7 +31,9 @@ processing and the sound mixing run on the Vita's CPU.
 | --- | --- |
 | `sms-port/` | the PC port, downloaded by `build.sh` at a pinned version (not in this repository) |
 | `patches/sms-port/` | our changes to it, applied by `build.sh` |
-| `vita/src/` | the Vita runtime: start-up and paths, POSIX shims, the null OpenGL, the performance report |
+| `vita/src/` | the Vita runtime: start-up and paths, POSIX shims, vitaGL set-up and stand-ins, the controls, the null OpenGL, the performance report |
+| `vita/deps.sh` | builds vitaGL, vitaShaRK, SceShaccCgExt and math-neon at pinned versions into `deps/` (run by `build.sh`) |
+| `vita/vitagl-patches/` | our changes to vitaGL |
 | `vita/include/` | headers newlib lacks (dlfcn.h, execinfo.h, sys/mman.h) |
 | `vita/data/` | files for `ux0:data/sms/` (test settings) |
 
@@ -23,7 +42,8 @@ The structure and parts of `vita/` follow [sms-switch](https://github.com/chasem
 
 ## Build
 
-With VitaSDK installed and `VITASDK` set: `./build.sh` makes `build/sms.vpk`.
+With VitaSDK installed and `VITASDK` set: `./build.sh` makes `build/sms.vpk`
+(the first run also downloads and builds the graphics libraries).
 
 ## On the Vita
 

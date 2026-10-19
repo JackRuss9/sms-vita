@@ -41,17 +41,28 @@ add_subdirectory(sms-port ${CMAKE_BINARY_DIR}/port)
 # relocations, R_ARM_BASE_PREL), which sms_gx asks for on desktop hosts.
 set_target_properties(sms_gx PROPERTIES POSITION_INDEPENDENT_CODE OFF)
 
+# The graphics libraries (vita/deps.sh, run by build.sh): vitaGL and what it needs.
+set(SMS_VITA_DEPS "${CMAKE_CURRENT_SOURCE_DIR}/deps/prefix" CACHE PATH "Where vita/deps.sh built vitaGL")
+if(NOT EXISTS "${SMS_VITA_DEPS}/lib/libvitaGL.a")
+  message(FATAL_ERROR "vitaGL is missing from ${SMS_VITA_DEPS}: run ./build.sh (it builds it first)")
+endif()
+
 target_sources(sms PRIVATE
   ${SMS_VITA_DIR}/src/null_gl.cpp
   ${SMS_VITA_DIR}/src/posix_shims.cpp
   ${SMS_VITA_DIR}/src/printf_c99.cpp
   ${SMS_VITA_DIR}/src/text_pad.c
+  ${SMS_VITA_DIR}/src/vita_gl.cpp
   ${SMS_VITA_DIR}/src/vita_main.cpp
+  ${SMS_VITA_DIR}/src/vita_pad.cpp
   ${SMS_VITA_DIR}/src/vita_perf.cpp)
 set_source_files_properties(
   ${SMS_VITA_DIR}/src/posix_shims.cpp ${SMS_VITA_DIR}/src/printf_c99.cpp ${SMS_VITA_DIR}/src/vita_main.cpp
-  ${SMS_VITA_DIR}/src/vita_perf.cpp
+  ${SMS_VITA_DIR}/src/vita_perf.cpp ${SMS_VITA_DIR}/src/vita_pad.cpp
   TARGET_DIRECTORY sms PROPERTIES COMPILE_OPTIONS -fshort-enums)
+# vitaGL's header (and its GL types) only here; the graphics layer has its own.
+set_source_files_properties(${SMS_VITA_DIR}/src/vita_gl.cpp TARGET_DIRECTORY sms PROPERTIES
+  COMPILE_OPTIONS -fshort-enums INCLUDE_DIRECTORIES "${SMS_VITA_DEPS}/include")
 set_source_files_properties(${SMS_VITA_DIR}/src/null_gl.cpp TARGET_DIRECTORY sms PROPERTIES
   INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/sms-port/platform/gx/third_party")
 # The profiling build (SMS_VITA_PROFILE=1 ./build.sh, in build-profile/): every
@@ -70,7 +81,8 @@ if(SMS_VITA_PROFILE)
   target_sources(sms PRIVATE ${SMS_VITA_DIR}/src/vita_prof.cpp)
   set_source_files_properties(
     ${SMS_VITA_DIR}/src/vita_prof.cpp ${SMS_VITA_DIR}/src/vita_perf.cpp ${SMS_VITA_DIR}/src/posix_shims.cpp
-    ${SMS_VITA_DIR}/src/printf_c99.cpp ${SMS_VITA_DIR}/src/vita_main.cpp
+    ${SMS_VITA_DIR}/src/printf_c99.cpp ${SMS_VITA_DIR}/src/vita_main.cpp ${SMS_VITA_DIR}/src/vita_pad.cpp
+    ${SMS_VITA_DIR}/src/vita_gl.cpp
     TARGET_DIRECTORY sms PROPERTIES COMPILE_OPTIONS "-fshort-enums;$<$<CXX_COMPILER_ID:GNU>:-fno-instrument-functions>")
 endif()
 # Padding at the end of the code segment, when vita-elf-create needs the room
@@ -88,7 +100,27 @@ target_link_options(sms PRIVATE -Wl,--no-enum-size-warning)
 foreach(fn printf fprintf sprintf snprintf vprintf vfprintf vsprintf vsnprintf)
   target_link_options(sms PRIVATE -Wl,--wrap=${fn})
 endforeach()
+# SceShaccCgExt reads module information (sceKernelGetModuleInfo), whose stub
+# library is named differently across VitaSDK versions.
+find_library(SMS_VITA_MODULEMGR NAMES SceKernelModulemgr_stub SceKernelModuleMgr_stub SceModulemgr_stub
+  PATHS "$ENV{VITASDK}/arm-vita-eabi/lib" NO_DEFAULT_PATH)
+if(NOT SMS_VITA_MODULEMGR)
+  set(SMS_VITA_MODULEMGR "")
+endif()
 target_link_libraries(sms PRIVATE
+  ${SMS_VITA_DEPS}/lib/libvitaGL.a
+  ${SMS_VITA_DEPS}/lib/libvitashark.a
+  ${SMS_VITA_DEPS}/lib/libSceShaccCgExt.a
+  ${SMS_VITA_DEPS}/lib/libmathneon.a
+  taihen_stub
+  SceShaccCg_stub
+  SceGxm_stub
+  SceDisplay_stub
+  SceCommonDialog_stub
+  SceAppMgr_stub
+  SceCtrl_stub
+  SceLibKernel_stub
+  ${SMS_VITA_MODULEMGR}
   pthread
   SceRtc_stub
   ScePower_stub

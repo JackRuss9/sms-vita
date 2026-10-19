@@ -1,0 +1,9 @@
+# Playing with the real renderer. Copy to ux0:data/sms/env.txt (or delete
+# env.txt: these are the defaults anyway, apart from the movies).
+#
+# The opening movies are skipped for now (their decoding is slow).
+SMS_SKIP_MOVIES=1
+# Uncomment to measure without drawing (the old black-screen test):
+# SMS_VITA_NULL_GL=1
+# R as a light press (FLUDD sprays while Mario runs; L+R presses fully):
+# SMS_VITA_SOFT_R=1

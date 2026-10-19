@@ -27,7 +27,7 @@ else
 fi
 
 [[ -n "${VITASDK:-}" ]] || { echo "ERROR: VITASDK is not set."; exit 1; }
-for tool in git cmake python3 patch; do
+for tool in git cmake python3 patch make; do
   command -v "$tool" >/dev/null || { echo "ERROR: $tool is not installed (sudo apt install $tool)."; exit 1; }
 done
 
@@ -55,6 +55,9 @@ if [[ "$want" != "$have" ]]; then
   done
   echo "$want" > sms-port/.sms-vita-patches
 fi
+
+# vitaGL and the libraries it needs (built once, into deps/prefix)
+bash vita/deps.sh
 
 mkdir -p "$B"
 pad=$(cat "$B/text_pad" 2>/dev/null || echo 0)

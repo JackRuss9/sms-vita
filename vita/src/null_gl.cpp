@@ -1,4 +1,4 @@
-// A "null" OpenGL for the first PS Vita measurement: every entry point the
+// A "null" OpenGL (SMS_VITA_NULL_GL=1) for measuring the CPU alone: every entry point the
 // graphics layer (sms-port platform/gx) asks for exists and accepts its call,
 // but nothing is drawn. The game, the GX command processing (display lists,
 // vertex loading, texture decoding, shader generation) and the sound all run
@@ -197,10 +197,11 @@ const Entry kSpecial[] = {
 
 } // namespace
 
-// The get-proc function handed to GXPC_Init. Optional entry points newer than
-// GL 3.3 (glBufferStorage, program binaries, ...) are reported missing, so the
+// The get-proc function for the null renderer (vita_gl.cpp hands it to
+// GXPC_Init with SMS_VITA_NULL_GL=1). Optional entry points newer than GL 3.3
+// (glBufferStorage, program binaries, ...) are reported missing, so the
 // graphics layer takes its plain GL 3.3 paths.
-extern "C" void* sms_vita_gl_get_proc(const char* name)
+extern "C" void* sms_vita_null_gl_get_proc(const char* name)
 {
 	for (const Entry& e : kSpecial)
 		if (!strcmp(e.name, name))
