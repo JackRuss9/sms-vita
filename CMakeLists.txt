@@ -39,6 +39,7 @@ set_target_properties(sms_gx PROPERTIES POSITION_INDEPENDENT_CODE OFF)
 target_sources(sms PRIVATE
   ${SMS_VITA_DIR}/src/null_gl.cpp
   ${SMS_VITA_DIR}/src/posix_shims.cpp
+  ${SMS_VITA_DIR}/src/printf_c99.cpp
   ${SMS_VITA_DIR}/src/text_pad.c
   ${SMS_VITA_DIR}/src/vita_main.cpp
   ${SMS_VITA_DIR}/src/vita_perf.cpp)
@@ -51,6 +52,11 @@ set_source_files_properties(${SMS_VITA_DIR}/src/text_pad.c TARGET_DIRECTORY sms 
   COMPILE_DEFINITIONS "SMS_VITA_TEXT_PAD=${SMS_VITA_TEXT_PAD}")
 # Per-thread CPU in the log (vita/src/vita_perf.cpp).
 target_link_options(sms PRIVATE -Wl,--wrap=pthread_create -Wl,-q)
+# newlib here has no C99 printf formats (%zu): the printf family is wrapped
+# to rewrite them (vita/src/printf_c99.cpp).
+foreach(fn printf fprintf sprintf snprintf vprintf vfprintf vsprintf vsnprintf)
+  target_link_options(sms PRIVATE -Wl,--wrap=${fn})
+endforeach()
 target_link_libraries(sms PRIVATE
   pthread
   SceRtc_stub
