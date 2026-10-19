@@ -54,6 +54,21 @@ set_source_files_properties(
   TARGET_DIRECTORY sms PROPERTIES COMPILE_OPTIONS -fshort-enums)
 set_source_files_properties(${SMS_VITA_DIR}/src/null_gl.cpp TARGET_DIRECTORY sms PROPERTIES
   INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/sms-port/platform/gx/third_party")
+# The profiling build (SMS_VITA_PROFILE=1 ./build.sh, in build-profile/): every
+# function of the port reports entry and exit to vita/src/vita_prof.cpp, whose
+# sampler logs the busiest functions. The C++ library's headers are left out.
+option(SMS_VITA_PROFILE "Build with the sampling profiler (slower)" OFF)
+if(SMS_VITA_PROFILE)
+  foreach(t sms_game sms_gx sms)
+    target_compile_options(${t} PRIVATE -finstrument-functions
+      "$<$<CXX_COMPILER_ID:GNU>:-finstrument-functions-exclude-file-list=include/c++,/bits/>")
+  endforeach()
+  target_sources(sms PRIVATE ${SMS_VITA_DIR}/src/vita_prof.cpp)
+  set_source_files_properties(
+    ${SMS_VITA_DIR}/src/vita_prof.cpp ${SMS_VITA_DIR}/src/vita_perf.cpp ${SMS_VITA_DIR}/src/posix_shims.cpp
+    ${SMS_VITA_DIR}/src/printf_c99.cpp ${SMS_VITA_DIR}/src/vita_main.cpp
+    TARGET_DIRECTORY sms PROPERTIES COMPILE_OPTIONS "-fshort-enums;$<$<CXX_COMPILER_ID:GNU>:-fno-instrument-functions>")
+endif()
 # Padding at the end of the code segment, when vita-elf-create needs the room
 # (vita/src/text_pad.c; build.sh measures and sets it).
 set(SMS_VITA_TEXT_PAD 0 CACHE STRING "Bytes of read-only padding (set by build.sh)")

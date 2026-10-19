@@ -9,12 +9,22 @@
 #   ./build.sh            build (only what changed)
 #   ./build.sh --clean    delete build/ first
 #   JOBS=2 ./build.sh     fewer parallel compiler jobs
+#   SMS_VITA_PROFILE=1 ./build.sh   the profiling build, in build-profile/
+#                                   (build-profile/sms.vpk; slower, logs the
+#                                   busiest functions)
 set -euo pipefail
 cd "$(dirname "$0")"
 
 SMS_PORT_URL=https://github.com/chasem-dev/sms-pc-port.git
 SMS_PORT_COMMIT=fb2a93ba014cd5888c85c00a5e32412328d81fa0
 JOBS=${JOBS:-$(nproc)}
+if [[ "${SMS_VITA_PROFILE:-0}" == "1" ]]; then
+  B=build-profile
+  PROFILE=ON
+else
+  B=build
+  PROFILE=OFF
+fi
 
 [[ -n "${VITASDK:-}" ]] || { echo "ERROR: VITASDK is not set."; exit 1; }
 for tool in git cmake python3 patch; do
@@ -22,7 +32,7 @@ for tool in git cmake python3 patch; do
 done
 
 if [[ "${1:-}" == "--clean" ]]; then
-  rm -rf build
+  rm -rf "$B"
 fi
 
 if [[ ! -d sms-port/.git ]]; then
@@ -46,36 +56,36 @@ if [[ "$want" != "$have" ]]; then
   echo "$want" > sms-port/.sms-vita-patches
 fi
 
-mkdir -p build
-pad=$(cat build/text_pad 2>/dev/null || echo 0)
+mkdir -p "$B"
+pad=$(cat "$B/text_pad" 2>/dev/null || echo 0)
 for attempt in 1 2 3; do
   echo "== Configuring (code segment padding: $pad bytes)"
-  cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" \
-    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMS_VITA_TEXT_PAD="$pad"
+  cmake -S . -B "$B" -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" \
+    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMS_VITA_TEXT_PAD="$pad" -DSMS_VITA_PROFILE="$PROFILE"
   echo "== Building with $JOBS jobs"
   set +e
-  cmake --build build -j "$JOBS" 2>&1 | tee build/last-build.log
+  cmake --build "$B" -j "$JOBS" 2>&1 | tee "$B/last-build.log"
   status=${PIPESTATUS[0]}
   set -e
   if [[ $status -eq 0 ]]; then
     break
   fi
-  if ! grep -q 'for SCE data at end of segment 0' build/last-build.log; then
+  if ! grep -q 'for SCE data at end of segment 0' "$B/last-build.log"; then
     echo "ERROR: the build failed (see above)."
     exit 1
   fi
   # vita-elf-create wants room at the end of the code segment: pad it past
   # the 64 KiB boundary where the data segment starts (vita/src/text_pad.c).
-  gap=$("$VITASDK/bin/arm-vita-eabi-readelf" -l -W build/sms | python3 -c '
+  gap=$("$VITASDK/bin/arm-vita-eabi-readelf" -l -W "$B/sms" | python3 -c '
 import sys
 loads = [l.split() for l in sys.stdin if l.split()[:1] == ["LOAD"]]
 end0 = int(loads[0][2], 16) + int(loads[0][5], 16)
 print(int(loads[1][2], 16) - end0)')
   pad=$((pad + gap + 256))
-  echo "$pad" > build/text_pad
+  echo "$pad" > "$B/text_pad"
   echo "== The code segment ends $gap bytes before the data segment; padding it by $pad bytes and linking again"
 done
 [[ $status -eq 0 ]] || { echo "ERROR: still no room for the Vita's module information."; exit 1; }
 echo
-ls -la build/sms.vpk
-echo "SUCCESS: build/sms.vpk"
+ls -la "$B/sms.vpk"
+echo "SUCCESS: $B/sms.vpk"
