@@ -25,9 +25,17 @@ struct GXPCStats {
 };
 extern "C" void GXPC_GetTimes(GXPCTimes* out);
 extern "C" void GXPC_SetDetailedTimers(int on);
-extern "C" void GXPC_GetStats(GXPCStats* out);
+extern "C" void GXPC_GetLastFrameStats(GXPCStats* out);
 
 namespace {
+
+// Time per stage of the game's frame (TMarDirector::direct, decomp-patches
+// zzzzzzz-vita-90-director-timers), in microseconds since the last report.
+const char* const kStages[] = {"hits",   "move",   "unk30", "movement", "anim", "last tick",
+                               "unk40",  "unk38",  "unk3C", "gx list",  "silhouette", "gx post"};
+constexpr int kStageCount = sizeof kStages / sizeof kStages[0];
+std::atomic<uint64_t> g_stage[kStageCount];
+std::atomic<uint32_t> g_stageCalls[kStageCount];
 
 struct Thread {
 	std::atomic<SceUID> uid{-1};
@@ -73,8 +81,7 @@ int report_thread(SceSize, void*)
 	uint32_t lastFrames = GXPC_FrameCount();
 	GXPCTimes lastT;
 	GXPC_GetTimes(&lastT);
-	GXPCStats lastS;
-	GXPC_GetStats(&lastS);
+
 	for (;;) {
 		sceKernelDelayThread(5 * 1000 * 1000);
 		const uint64_t now = sceKernelGetProcessTimeWide();
@@ -112,23 +119,38 @@ int report_thread(SceSize, void*)
 			         mi.uordblks / 1048576.0, fm.size_user / 1048576.0, fm.size_cdram / 1048576.0);
 		fprintf(stderr, "%s\n", line);
 		// Where the game thread's time went inside the graphics layer, as a
-		// share of the interval, and the work per frame.
+		// share of the interval (the layer resets its switch at start-up, so
+		// it is set again each time), and the last frame's work.
+		GXPC_SetDetailedTimers(1);
 		GXPCTimes t;
 		GXPC_GetTimes(&t);
 		GXPCStats st;
-		GXPC_GetStats(&st);
+		GXPC_GetLastFrameStats(&st);
 		const double wall = seconds > 0 ? seconds : 1;
-		const uint32_t nf = frames - lastFrames ? frames - lastFrames : 1;
 		fprintf(stderr,
 		        "[vita] gx %.0f%% (vertices %.0f%%, draws %.0f%%, textures %.0f%%, copies %.0f%%, peeks %.0f%%); "
-		        "per frame: %u draws, %u vertices, %u texture uploads, %u shader compiles\n",
+		        "last frame: %u draws, %u vertices, %u texture uploads, %u shader compiles\n",
 		        100 * (t.gx - lastT.gx) / wall, 100 * (t.vertices - lastT.vertices) / wall,
 		        100 * (t.draws - lastT.draws) / wall, 100 * (t.textures - lastT.textures) / wall,
-		        100 * (t.copies - lastT.copies) / wall, 100 * (t.peeks - lastT.peeks) / wall,
-		        (st.draws - lastS.draws) / nf, (st.vertices - lastS.vertices) / nf,
-		        (st.textureUploads - lastS.textureUploads) / nf, (st.shaderCompiles - lastS.shaderCompiles) / nf);
+		        100 * (t.copies - lastT.copies) / wall, 100 * (t.peeks - lastT.peeks) / wall, st.draws,
+		        st.vertices, st.textureUploads, st.shaderCompiles);
 		lastT = t;
-		lastS = st;
+		// The frame's stages, in milliseconds per displayed frame.
+		const uint32_t nf = frames - lastFrames ? frames - lastFrames : 1;
+		char stages[512];
+		int su = snprintf(stages, sizeof stages, "[vita] ms per frame:");
+		double sum = 0;
+		for (int i = 0; i < kStageCount && su < (int)sizeof stages; i++) {
+			const uint64_t us = g_stage[i].exchange(0);
+			const uint32_t calls = g_stageCalls[i].exchange(0);
+			const double ms = us / 1000.0 / nf;
+			sum += ms;
+			if (calls)
+				su += snprintf(stages + su, sizeof stages - su, " %s %.1f (x%.1f)", kStages[i], ms, (double)calls / nf);
+		}
+		if (su < (int)sizeof stages)
+			snprintf(stages + su, sizeof stages - su, "; stages %.1f of %.1f ms", sum, 1000.0 * seconds / nf);
+		fprintf(stderr, "%s\n", stages);
 		last = now;
 		lastFrames = frames;
 	}
@@ -136,6 +158,15 @@ int report_thread(SceSize, void*)
 }
 
 } // namespace
+
+extern "C" unsigned long long sms_vita_prof_now(void) { return sceKernelGetProcessTimeWide(); }
+extern "C" void sms_vita_prof_add(int stage, unsigned long long since)
+{
+	if (stage >= 0 && stage < kStageCount) {
+		g_stage[stage].fetch_add(sceKernelGetProcessTimeWide() - since, std::memory_order_relaxed);
+		g_stageCalls[stage].fetch_add(1, std::memory_order_relaxed);
+	}
+}
 
 extern "C" int __real_pthread_create(pthread_t* th, const pthread_attr_t* attr, void* (*fn)(void*), void* arg);
 extern "C" int __wrap_pthread_create(pthread_t* th, const pthread_attr_t* attr, void* (*fn)(void*), void* arg)
