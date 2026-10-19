@@ -110,13 +110,16 @@ void APIENTRY bindBufferRange(GLenum target, GLuint, GLuint buffer, GLintptr, GL
 {
 	g_boundBuffer[slotOf(target)] = buffer;
 }
-// Mapped buffers get memory of their own to write into, which is then dropped.
-void* APIENTRY mapBufferRange(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield)
+// Mapped buffers get scratch memory to write into, which is then dropped. Only
+// as much as one mapping writes: the graphics layer streams vertices through a
+// 192 MiB buffer (a ring and a display-list arena), and memory for every
+// offset in it would not fit in the Vita's.
+void* APIENTRY mapBufferRange(GLenum target, GLintptr, GLsizeiptr length, GLbitfield)
 {
 	std::vector<uint8_t>& scratch = g_mapped[g_boundBuffer[slotOf(target)]];
-	if (scratch.size() < (size_t)(offset + length))
-		scratch.resize((size_t)(offset + length));
-	return scratch.data() + offset;
+	if (scratch.size() < (size_t)length)
+		scratch.resize((size_t)length);
+	return scratch.data();
 }
 GLboolean APIENTRY unmapBuffer(GLenum) { return GL_TRUE; }
 void APIENTRY deleteBuffers(GLsizei n, const GLuint* names)
