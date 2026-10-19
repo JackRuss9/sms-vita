@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <set>
 
 extern "C" SceGxmContext* gxm_context; // vitaGL's (gxm.c)
 extern "C" void* sms_vita_null_gl_get_proc(const char* name);
@@ -124,6 +125,54 @@ GLuint createShader(GLenum type)
 	                                                   : type);
 }
 
+// A shader that did not compile has no GPU program, and vitaGL would crash
+// attaching or linking it: such programs are never linked and report a failed
+// link (the graphics layer then skips their draws).
+std::set<GLuint> g_badPrograms;
+
+void attachShader(GLuint prog, GLuint sh)
+{
+	GLint ok = 0;
+	glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
+	if (!ok) {
+		g_badPrograms.insert(prog);
+		return;
+	}
+	glAttachShader(prog, sh);
+}
+void linkProgram(GLuint prog)
+{
+	if (!g_badPrograms.count(prog))
+		glLinkProgram(prog);
+}
+void getProgramiv(GLuint prog, GLenum name, GLint* v)
+{
+	if (g_badPrograms.count(prog) && name == GL_LINK_STATUS) {
+		*v = GL_FALSE;
+		return;
+	}
+	glGetProgramiv(prog, name, v);
+}
+void getProgramInfoLog(GLuint prog, GLsizei size, GLsizei* len, GLchar* log)
+{
+	if (g_badPrograms.count(prog)) {
+		snprintf(log, size, "a shader did not compile");
+		if (len)
+			*len = (GLsizei)strlen(log);
+		return;
+	}
+	glGetProgramInfoLog(prog, size, len, log);
+}
+void deleteProgram(GLuint prog)
+{
+	g_badPrograms.erase(prog);
+	glDeleteProgram(prog);
+}
+void useProgram(GLuint prog)
+{
+	glUseProgram(g_badPrograms.count(prog) ? 0 : prog);
+}
+
 // Program binaries and parallel compiles: vitaGL keeps its own shader cache
 // (ux0:data/sms/shader_cache), so the graphics layer's is left off.
 struct Entry {
@@ -145,6 +194,12 @@ const Entry kOwn[] = {
 	{"glCompressedTexSubImage2D", (void*)&compressedTexSubImage2D},
 	{"glRenderbufferStorageMultisample", (void*)&renderbufferStorageMultisample},
 	{"glCreateShader", (void*)&createShader},
+	{"glAttachShader", (void*)&attachShader},
+	{"glLinkProgram", (void*)&linkProgram},
+	{"glGetProgramiv", (void*)&getProgramiv},
+	{"glGetProgramInfoLog", (void*)&getProgramInfoLog},
+	{"glDeleteProgram", (void*)&deleteProgram},
+	{"glUseProgram", (void*)&useProgram},
 	{"glEnable", (void*)&enable},
 	{"glDisable", (void*)&disable},
 	{"glGetProgramBinary", nullptr},
@@ -152,6 +207,64 @@ const Entry kOwn[] = {
 	{"glProgramParameteri", nullptr},
 	{"glMaxShaderCompilerThreadsKHR", nullptr},
 };
+
+// SMS_VITA_SHADER_PROBE=1: compiles a few small Cg shaders, each using one
+// feature the generated ones rely on, and logs which the compiler takes.
+void probeCompiler()
+{
+	static const struct {
+		const char* what;
+		GLenum type;
+		const char* src;
+	} kProbes[] = {
+		{"vertex: minimal", GL_CG_VERTEX_SHADER_EXT,
+		 "void main(float3 a_pos, out float4 gl_Position : POSITION) { gl_Position = float4(a_pos, 1.0); }"},
+		{"vertex: uniform array, dynamic index", GL_CG_VERTEX_SHADER_EXT,
+		 "uniform float4 xf[200];\nvoid main(float3 a_pos, float4 a_mtx0, out float4 gl_Position : POSITION) {\n"
+		 "  int pm = int(a_mtx0.x + 0.5); float4 p = float4(a_pos, 1.0);\n"
+		 "  gl_Position = float4(dot(xf[pm], p), dot(xf[pm + 1], p), dot(xf[pm + 2], p), 1.0); }"},
+		{"vertex: block : BUFFER[0]", GL_CG_VERTEX_SHADER_EXT,
+		 "uniform XFBlock { float4 xf[200]; } : BUFFER[0];\nvoid main(float3 a_pos, float4 a_mtx0, out float4 gl_Position : POSITION) {\n"
+		 "  int pm = int(a_mtx0.x + 0.5); float4 p = float4(a_pos, 1.0);\n"
+		 "  gl_Position = float4(dot(xf[pm], p), dot(xf[pm + 1], p), dot(xf[pm + 2], p), 1.0); }"},
+		{"vertex: array : BUFFER[0]", GL_CG_VERTEX_SHADER_EXT,
+		 "uniform float4 xf[200] : BUFFER[0];\nvoid main(float3 a_pos, float4 a_mtx0, out float4 gl_Position : POSITION) {\n"
+		 "  int pm = int(a_mtx0.x + 0.5); float4 p = float4(a_pos, 1.0);\n"
+		 "  gl_Position = float4(dot(xf[pm], p), dot(xf[pm + 1], p), dot(xf[pm + 2], p), 1.0); }"},
+		{"vertex: struct : BUFFER[0]", GL_CG_VERTEX_SHADER_EXT,
+		 "struct XF { float4 xf[200]; };\nuniform XF xfb : BUFFER[0];\nvoid main(float3 a_pos, float4 a_mtx0, out float4 gl_Position : POSITION) {\n"
+		 "  int pm = int(a_mtx0.x + 0.5); float4 p = float4(a_pos, 1.0);\n"
+		 "  gl_Position = float4(dot(xfb.xf[pm], p), dot(xfb.xf[pm + 1], p), dot(xfb.xf[pm + 2], p), 1.0); }"},
+		{"vertex: outputs COLOR0 TEXCOORD8", GL_CG_VERTEX_SHADER_EXT,
+		 "void main(float3 a_pos, float4 a_clr0, out float4 gl_Position : POSITION, out float4 v_c0 : COLOR0,\n"
+		 "  out float3 v_tc0 : TEXCOORD0, out float2 v_z : TEXCOORD8) {\n"
+		 "  gl_Position = float4(a_pos, 1.0); v_c0 = a_clr0; v_tc0 = a_pos; v_z = a_pos.xy; }"},
+		{"fragment: minimal", GL_CG_FRAGMENT_SHADER_EXT, "float4 main() : COLOR { return float4(1.0, 0.0, 0.0, 1.0); }"},
+		{"fragment: overloads, discard, ternaries", GL_CG_FRAGMENT_SHADER_EXT,
+		 "float3 wrap256(float3 v) { return v - 256.0 * floor(v * (1.0 / 256.0)); }\n"
+		 "float wrap256(float v) { return v - 256.0 * floor(v * (1.0 / 256.0)); }\n"
+		 "uniform float4 u_tevreg[4];\nuniform float2 u_alpharef;\nuniform sampler2D u_tex0;\n"
+		 "float4 main(float4 v_c0 : COLOR0, float3 v_tc0 : TEXCOORD0, float2 v_z : TEXCOORD8) : COLOR {\n"
+		 "  float4 tex = floor(saturate(tex2D(u_tex0, v_tc0.xy / (v_tc0.z == 0.0 ? 1.0 : v_tc0.z))) * 255.0 + 0.5).rgba;\n"
+		 "  float3 r = clamp(wrap256(tex.rgb) + u_tevreg[0].rgb, 0.0, 255.0);\n"
+		 "  float a = wrap256(tex.a) > u_alpharef.x ? 1.0 : 0.0;\n"
+		 "  if (!(a > 0.5 && true)) discard;\n"
+		 "  return float4(lerp(r / 255.0, v_c0.rgb, saturate(v_z.x / v_z.y)), a); }"},
+	};
+	for (const auto& p : kProbes) {
+		GLuint sh = glCreateShader(p.type);
+		const char* src = p.src;
+		glShaderSource(sh, 1, &src, NULL);
+		glCompileShader(sh);
+		GLint ok = 0;
+		glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
+		char log[1024] = "";
+		if (!ok)
+			glGetShaderInfoLog(sh, sizeof log, NULL, log);
+		fprintf(stderr, "[vita] shader probe: %-40s %s %s\n", p.what, ok ? "ok" : "FAILED", log);
+		glDeleteShader(sh);
+	}
+}
 
 } // namespace
 
@@ -189,6 +302,9 @@ extern "C" int sms_vita_gl_init(void)
 	fprintf(stderr, "[vita] GL: vitaGL ready (%u KiB of GPU memory free)\n",
 	        (unsigned)(vglMemFree(VGL_MEM_ALL) / 1024));
 	g_ready = true;
+	const char* probe = getenv("SMS_VITA_SHADER_PROBE");
+	if (probe && *probe && strcmp(probe, "0") != 0)
+		probeCompiler();
 	return 1;
 }
 

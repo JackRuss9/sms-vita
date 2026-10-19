@@ -613,7 +613,7 @@ index 86098b1..c78aa64 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..9cfc6f5 100644
+index 0ec1bf2..65df8b1 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -143,6 +143,11 @@ struct StreamPiece {
@@ -983,7 +983,20 @@ index 0ec1bf2..9cfc6f5 100644
  
      // fog
      uint32_t f0 = g.bp[BP_FOG0], f1 = g.bp[BP_FOG1], f2 = g.bp[BP_FOG2], f3 = g.bp[BP_FOG3];
-@@ -2057,6 +2232,21 @@ void flushBatch() {
+@@ -2030,6 +2205,12 @@ void flushBatch() {
+     GxTimer tf(&g_flushSeconds);
+     s_xmap = drawXMap();
+     const ShaderProgram* sp = shaderForCurrentState(false, s_bclass == PRIM_LINES);
++#ifdef __vita__
++    if (!sp->prog) {  // its shaders did not compile (logged): nothing to draw with
++        resetBatch();
++        return;
++    }
++#endif
+     glcUseProgram(sp->prog);
+     applyGlState();
+ 
+@@ -2057,6 +2238,21 @@ void flushBatch() {
          uint8_t((matA >> 24) & 63), uint8_t(matB & 63), uint8_t((matB >> 6) & 63), uint8_t((matB >> 12) & 63),
          uint8_t((matB >> 18) & 63), 0, 0, 0,
      };
@@ -1005,7 +1018,7 @@ index 0ec1bf2..9cfc6f5 100644
      if (!(s_bfmt & VF_MTX)) {  // the batch's default matrix indices, as a constant attribute
          static uint32_t cur[3] = {~0u, ~0u, ~0u};
          uint32_t m[3];
-@@ -2066,8 +2256,13 @@ void flushBatch() {
+@@ -2066,8 +2262,13 @@ void flushBatch() {
              glVertexAttribI4ui(14, m[0], m[1], m[2], 0);
          }
      }
@@ -1019,7 +1032,7 @@ index 0ec1bf2..9cfc6f5 100644
      static size_t s_xfOffset = 0;
      StreamPiece pc[3];
      int np = 0;
-@@ -2077,10 +2272,36 @@ void flushBatch() {
+@@ -2077,10 +2278,36 @@ void flushBatch() {
      if (s_stream.wouldWrap(worst)) s_xfDirty = true;
      bool xfWritten = s_xfDirty;
      if (s_xfDirty) {
@@ -1056,7 +1069,7 @@ index 0ec1bf2..9cfc6f5 100644
          pc[np++] = {xfBlock, sizeof(xfBlock), size_t(s_uboAlign), 0};
          s_xfDirty = false;
      }
-@@ -2088,6 +2309,10 @@ void flushBatch() {
+@@ -2088,6 +2315,10 @@ void flushBatch() {
      if (streamed) {
          pc[np++] = {s_bdata.data, s_bdata.size, s_bstride, 0};
          pc[np++] = {s_bidx.data, s_bidx.size * 4, 4, 0};
@@ -1067,7 +1080,7 @@ index 0ec1bf2..9cfc6f5 100644
      }
      if (np) s_stream.appendAll(pc, np);
      if (xfWritten) s_xfOffset = pc[0].at;
-@@ -2096,9 +2321,18 @@ void flushBatch() {
+@@ -2096,9 +2327,18 @@ void flushBatch() {
          g_glc.uniformBuffer = s_stream.buf;  // the range bind also sets the generic binding
      }
      const size_t vOff = streamed ? pc[np - 2].at : 0, iOff = streamed ? pc[np - 1].at : 0;
@@ -1086,7 +1099,7 @@ index 0ec1bf2..9cfc6f5 100644
      // The batch's index ranges in order: (VAO, byte offset of the indices, count, base vertex).
      struct Range {
          GLuint vao;
-@@ -2257,7 +2491,11 @@ static bool copyWriteBackEnabled() {
+@@ -2257,7 +2497,11 @@ static bool copyWriteBackEnabled() {
      static int on = -1;
      if (on < 0) {
          const char* e = getenv("SMS_GX_COPY_WRITEBACK");
@@ -1098,7 +1111,7 @@ index 0ec1bf2..9cfc6f5 100644
      }
      return on != 0;
  }
-@@ -2415,6 +2653,26 @@ static void writeBackCopy(const void* dest, GLuint tex, int ow, int oh, int tw,
+@@ -2415,6 +2659,26 @@ static void writeBackCopy(const void* dest, GLuint tex, int ow, int oh, int tw,
      uint32_t bytes = texLevelBytes(layout, uint32_t(tw), uint32_t(th));
      if (!bytes) return;
      efbCopySetBytes(dest, bytes);
@@ -1125,7 +1138,7 @@ index 0ec1bf2..9cfc6f5 100644
      const int rows = encodeCopy(tex, ow, oh, tw, th, layout, bytes);
      const uint32_t readBytes = uint32_t(rows) * 1024;
      if (!asyncReads() || copyVerify()) {
-@@ -2797,6 +3055,13 @@ static GLuint peekSource(bool depth) {
+@@ -2797,6 +3061,13 @@ static GLuint peekSource(bool depth) {
  
  // Returns the raw texel: RGBA bytes packed little-endian, or the 32-bit depth.
  static uint32_t peekRaw(int x, int y, bool depth) {
@@ -1140,7 +1153,7 @@ index 0ec1bf2..9cfc6f5 100644
      flushBatch();
      glcInvalidate();
 diff --git a/platform/gx/src/gx_shader.cpp b/platform/gx/src/gx_shader.cpp
-index 4c90bee..4618f99 100644
+index 4c90bee..f945a7e 100644
 --- a/platform/gx/src/gx_shader.cpp
 +++ b/platform/gx/src/gx_shader.cpp
 @@ -7,6 +7,7 @@
@@ -1243,7 +1256,24 @@ index 4c90bee..4618f99 100644
  }
  
  // A linked program's fixed bindings and uniform locations (on the GL thread).
-@@ -595,9 +620,20 @@ static void setupProgram(GLuint p, ShaderProgram& sp, bool aside = false) {
+@@ -589,15 +614,37 @@ static void bindAttributes(GLuint p) {
+ static void setupProgram(GLuint p, ShaderProgram& sp, bool aside = false) {
+     sp.prog = p;
+     sp.uc.init = false;
++#ifdef __vita__
++    {  // a program that did not build draws nothing (flushBatch skips it)
++        GLint linked = 0;
++        glGetProgramiv(p, GL_LINK_STATUS, &linked);
++        if (!linked) {
++            glDeleteProgram(p);
++            sp.prog = 0;
++            return;
++        }
++    }
++#endif
+     GLint bound = 0;
+     if (aside) glGetIntegerv(GL_CURRENT_PROGRAM, &bound);
+     glUseProgram(p);
      if (!aside) g_glc.prog = p;
      GLuint blk = glGetUniformBlockIndex(p, "XFBlock");
      if (blk != GL_INVALID_INDEX) glUniformBlockBinding(p, blk, 0);
@@ -1264,7 +1294,25 @@ index 4c90bee..4618f99 100644
      sp.uTevReg = glGetUniformLocation(p, "u_tevreg");
      sp.uKonst = glGetUniformLocation(p, "u_konst");
      sp.uTexScale = glGetUniformLocation(p, "u_texscale");
-@@ -1010,7 +1046,13 @@ void shaderPrepareStage(int stage) {
+@@ -858,6 +905,17 @@ static void warmFinish(WarmJob* j) {  // GL thread
+         char log[4096];
+         glGetProgramInfoLog(j->prog, sizeof log, nullptr, log);
+         logmsg("shader warm-up: program link failed: %s", log);
++        static int told = 0;  // why, with the source, for the first few
++        GLint vok = 0, fok = 0;
++        glGetShaderiv(j->v, GL_COMPILE_STATUS, &vok);
++        glGetShaderiv(j->f, GL_COMPILE_STATUS, &fok);
++        if (!vok || !fok) {
++            char why[4096];
++            glGetShaderInfoLog(!vok ? j->v : j->f, sizeof why, nullptr, why);
++            if (++told <= 3) logmsg("shader warm-up: %s shader:\n%s\n--- source ---\n%s", !vok ? "vertex" : "fragment", why,
++                                    (!vok ? j->vs : j->fs).c_str());
++            else if (told <= 20) logmsg("shader warm-up: %s shader: %s", !vok ? "vertex" : "fragment", why);
++        }
+         glDeleteProgram(j->prog);
+     }
+     glDeleteShader(j->v);
+@@ -1010,7 +1068,13 @@ void shaderPrepareStage(int stage) {
              if (!s_programs.count(s_warmKeys[i])) warmPost(s_warmKeys[i]);
      finish();
      const uint32_t own = s_warmMade - before;
@@ -1278,7 +1326,7 @@ index 4c90bee..4618f99 100644
      const int batch = s_parallel ? 32 : 1;
      while (s_warmNext < s_warmKeys.size() && elapsed() < budget) {
          for (int n = 0; n < batch && s_warmNext < s_warmKeys.size();) {
-@@ -1117,7 +1159,11 @@ const ShaderProgram* shaderForCurrentState(bool depthOnly, bool lines) {
+@@ -1117,7 +1181,11 @@ const ShaderProgram* shaderForCurrentState(bool depthOnly, bool lines) {
      k.depthOnly = depthOnly;
      key.indScale[0] = k.numInd ? g.bp[BP_RAS1_SS0] : 0;
      key.indScale[1] = k.numInd ? g.bp[BP_RAS1_SS0 + 1] : 0;

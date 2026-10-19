@@ -7,3 +7,5 @@ SMS_SKIP_MOVIES=1
 # SMS_VITA_NULL_GL=1
 # R as a light press (FLUDD sprays while Mario runs; L+R presses fully):
 # SMS_VITA_SOFT_R=1
+# Log which shader features the Vita's compiler accepts (start-up only):
+SMS_VITA_SHADER_PROBE=1
