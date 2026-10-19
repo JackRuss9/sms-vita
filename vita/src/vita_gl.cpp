@@ -179,13 +179,11 @@ extern "C" int sms_vita_gl_init(void)
 	// The shader compiler: fast maths; full precision (the TEV's colour
 	// arithmetic is in 0..255 steps).
 	vglSetupRuntimeShaderCompiler(SHARK_OPT_FAST, GL_TRUE, GL_FALSE, GL_FALSE);
-	// Everything the game's own heap (newlib) left, less 16 MiB for threads
-	// and the system.
-	if (!vglInitExtended(0, 960, 544, 16 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE)) {
-		fprintf(stderr, "[vita] GL: vitaGL could not start; nothing is drawn\n");
-		g_null = true;
-		return 0;
-	}
+	// Everything the game's own heap (newlib) left, less 32 MiB for threads
+	// and the system. (Its result says whether the resolution had to be
+	// lowered, not whether it started.)
+	if (vglInitExtended(0, 960, 544, 32 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE))
+		fprintf(stderr, "[vita] GL: vitaGL lowered the screen resolution\n");
 	// No waiting for the screen's refresh: the game paces itself.
 	vglWaitVblankStart(GL_FALSE);
 	fprintf(stderr, "[vita] GL: vitaGL ready (%u KiB of GPU memory free)\n",
