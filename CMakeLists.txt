@@ -39,10 +39,16 @@ set_target_properties(sms_gx PROPERTIES POSITION_INDEPENDENT_CODE OFF)
 target_sources(sms PRIVATE
   ${SMS_VITA_DIR}/src/null_gl.cpp
   ${SMS_VITA_DIR}/src/posix_shims.cpp
+  ${SMS_VITA_DIR}/src/text_pad.c
   ${SMS_VITA_DIR}/src/vita_main.cpp
   ${SMS_VITA_DIR}/src/vita_perf.cpp)
 set_source_files_properties(${SMS_VITA_DIR}/src/null_gl.cpp TARGET_DIRECTORY sms PROPERTIES
   INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/sms-port/platform/gx/third_party")
+# Padding at the end of the code segment, when vita-elf-create needs the room
+# (vita/src/text_pad.c; build.sh measures and sets it).
+set(SMS_VITA_TEXT_PAD 0 CACHE STRING "Bytes of read-only padding (set by build.sh)")
+set_source_files_properties(${SMS_VITA_DIR}/src/text_pad.c TARGET_DIRECTORY sms PROPERTIES
+  COMPILE_DEFINITIONS "SMS_VITA_TEXT_PAD=${SMS_VITA_TEXT_PAD}")
 # Per-thread CPU in the log (vita/src/vita_perf.cpp).
 target_link_options(sms PRIVATE -Wl,--wrap=pthread_create -Wl,-q)
 target_link_libraries(sms PRIVATE

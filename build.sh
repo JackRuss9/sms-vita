@@ -2,7 +2,9 @@
 # Builds Super Mario Sunshine for the PS Vita: build/sms.vpk
 #
 # The first run downloads the PC port (sms-port/, at the version this project
-# was made for, with its decompilation) and applies patches/sms-port/*.patch.
+# was made for, with its decompilation) and applies patches/sms-port/*.patch;
+# when the patches change, sms-port/ is reset to that version and they are
+# applied again.
 #
 #   ./build.sh            build (only what changed)
 #   ./build.sh --clean    delete build/ first
@@ -30,19 +32,50 @@ if [[ ! -d sms-port/.git ]]; then
   git -C sms-port submodule update --init --recursive
 fi
 
-# Apply each patch once (a patch that is already applied is skipped).
-for p in patches/sms-port/*.patch; do
-  if git -C sms-port apply --reverse --check "../$p" 2>/dev/null; then
-    continue
-  fi
-  echo "== Applying $p"
-  git -C sms-port apply "../$p"
-done
+# The patches, applied to a clean sms-port whenever they change.
+want=$(cat patches/sms-port/*.patch | sha256sum | cut -d' ' -f1)
+have=$(cat sms-port/.sms-vita-patches 2>/dev/null || true)
+if [[ "$want" != "$have" ]]; then
+  echo "== Applying patches/sms-port to a clean sms-port"
+  git -C sms-port reset -q --hard "$SMS_PORT_COMMIT"
+  git -C sms-port clean -q -fd
+  for p in patches/sms-port/*.patch; do
+    echo "   $p"
+    git -C sms-port apply "../$p"
+  done
+  echo "$want" > sms-port/.sms-vita-patches
+fi
 
-echo "== Configuring"
-cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" -DCMAKE_BUILD_TYPE=RelWithDebInfo
-echo "== Building with $JOBS jobs"
-cmake --build build -j "$JOBS"
+mkdir -p build
+pad=$(cat build/text_pad 2>/dev/null || echo 0)
+for attempt in 1 2 3; do
+  echo "== Configuring (code segment padding: $pad bytes)"
+  cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" \
+    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMS_VITA_TEXT_PAD="$pad"
+  echo "== Building with $JOBS jobs"
+  set +e
+  cmake --build build -j "$JOBS" 2>&1 | tee build/last-build.log
+  status=${PIPESTATUS[0]}
+  set -e
+  if [[ $status -eq 0 ]]; then
+    break
+  fi
+  if ! grep -q 'for SCE data at end of segment 0' build/last-build.log; then
+    echo "ERROR: the build failed (see above)."
+    exit 1
+  fi
+  # vita-elf-create wants room at the end of the code segment: pad it past
+  # the 64 KiB boundary where the data segment starts (vita/src/text_pad.c).
+  gap=$("$VITASDK/bin/arm-vita-eabi-readelf" -l -W build/sms | python3 -c '
+import sys
+loads = [l.split() for l in sys.stdin if l.split()[:1] == ["LOAD"]]
+end0 = int(loads[0][2], 16) + int(loads[0][5], 16)
+print(int(loads[1][2], 16) - end0)')
+  pad=$((pad + gap + 256))
+  echo "$pad" > build/text_pad
+  echo "== The code segment ends $gap bytes before the data segment; padding it by $pad bytes and linking again"
+done
+[[ $status -eq 0 ]] || { echo "ERROR: still no room for the Vita's module information."; exit 1; }
 echo
 ls -la build/sms.vpk
 echo "SUCCESS: build/sms.vpk"

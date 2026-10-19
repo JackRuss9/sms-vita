@@ -12,7 +12,8 @@ Build the PC port for the PS Vita (VitaSDK, __vita__).
   clock_nanosleep
 - multiplayer sockets: the IPv6 names the Vita's headers lack
 - sms_gx: GXPC_InitAuto takes the Vita build's GL entry points
-  (sms_vita_gl_get_proc); GXPC_GameInputBlocked without SDL2
+  (sms_vita_gl_get_proc), VitaSDK's SDL2 and EGL are not used (they would
+  open a desktop-style window); GXPC_GameInputBlocked without SDL2
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
 index 862550c..fdbdd97 100644
@@ -202,7 +203,7 @@ index 92fc44f..24d98c5 100644
  
  #include <stdio.h>
 diff --git a/platform/gx/CMakeLists.txt b/platform/gx/CMakeLists.txt
-index 1cc2e06..cc25299 100644
+index 1cc2e06..1ade594 100644
 --- a/platform/gx/CMakeLists.txt
 +++ b/platform/gx/CMakeLists.txt
 @@ -55,6 +55,10 @@ target_include_directories(sms_gx
@@ -216,6 +217,25 @@ index 1cc2e06..cc25299 100644
  if(APPLE)
      target_include_directories(sms_gx PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
      target_link_libraries(sms_gx PUBLIC "-framework CoreFoundation")
+@@ -94,11 +98,15 @@ if(APPLE)
+     set(SMS_SDL2_FRAMEWORK_DIR "${_sms_sdl2_fw_dir}" PARENT_SCOPE)
+   endif()
+ endif()
+-if(NOT TARGET SDL2::SDL2)
++# The Vita build supplies its own GL entry points (sms-vita): VitaSDK's SDL2
++# and EGL would open a desktop-style window that the Vita cannot give.
++if(NOT TARGET SDL2::SDL2 AND NOT VITA)
+   find_package(SDL2 CONFIG QUIET)
+ endif()
+-find_library(SMS_GX_EGL_LIB EGL)
+-find_path(SMS_GX_EGL_INCLUDE EGL/egl.h)
++if(NOT VITA)
++  find_library(SMS_GX_EGL_LIB EGL)
++  find_path(SMS_GX_EGL_INCLUDE EGL/egl.h)
++endif()
+ if(TARGET SDL2::SDL2)
+     target_compile_definitions(sms_gx PRIVATE SMS_GX_HAVE_SDL2=1)
+     target_link_libraries(sms_gx PUBLIC SDL2::SDL2)
 diff --git a/platform/gx/src/gx_platform.cpp b/platform/gx/src/gx_platform.cpp
 index 86098b1..233f964 100644
 --- a/platform/gx/src/gx_platform.cpp
