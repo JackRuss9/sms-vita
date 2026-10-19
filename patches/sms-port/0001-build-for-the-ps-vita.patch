@@ -1,27 +1,3 @@
-Build the PC port for the PS Vita (VitaSDK, __vita__).
-
-- CMake: no -m32 (ARM compilers have none; the Vita is always 32-bit), the
-  cross toolchain's objcopy, no Linux tracer, lbl_80004600 as a plain symbol
-  (the Vita's loader relocates the program), the Khronos GL headers for sms_gx
-- MEM1 is an aligned heap block (no fixed addresses on the Vita); the SDK's
-  address translations and J3D/draw-sync code follow it: decomp-patches
-  vita-02..05, the Android branch's android-02..05 extended to __vita__, and
-  its Clang data-export fix
-- no signal crash handlers (the Vita writes its own crash dumps), no
-  process_vm_readv, no tm_gmtoff (the console's time zone instead), no
-  clock_nanosleep
-- MTX/VEC library and MSL maths on the Vita: a float multiply and add for the
-  Gekko's fused multiply-add (SMS_EXACT_GEKKO_MATH keeps the exact single
-  rounding, port_fmas_soft); 32-bit ARM has no FMA instruction
-- sms_gx: a hash with 32-bit multiplies on 32-bit ARM
-- the game built without a frame pointer on the Vita
-- decomp-patches/zzzzzzz-vita-90-director-timers: on the Vita, the time of
-  each stage of TMarDirector::direct, for the performance report
-- multiplayer sockets: the IPv6 names the Vita's headers lack
-- sms_gx: GXPC_InitAuto takes the Vita build's GL entry points
-  (sms_vita_gl_get_proc), VitaSDK's SDL2 and EGL are not used (they would
-  open a desktop-style window); GXPC_GameInputBlocked without SDL2
-
 diff --git a/CMakeLists.txt b/CMakeLists.txt
 index 862550c..67a21d0 100644
 --- a/CMakeLists.txt
@@ -318,6 +294,134 @@ index 92fc44f..24d98c5 100644
  #include "mp_socket.h"
  
  #include <stdio.h>
+diff --git a/platform/audio/dsp_hle.cpp b/platform/audio/dsp_hle.cpp
+index 65b07f9..d475cf1 100644
+--- a/platform/audio/dsp_hle.cpp
++++ b/platform/audio/dsp_hle.cpp
+@@ -19,7 +19,11 @@
+ 
+ #include "dsp_mixer.h"
+ 
++#include <dolphin/os/OSThread.h>
++
++#include <atomic>
+ #include <deque>
++#include <pthread.h>
+ #include <string>
+ #include <vector>
+ 
+@@ -45,8 +49,25 @@ struct Hle {
+ 	u16 master;
+ 	u64 subframesRendered;
+ 	bool traced;
++	// Worker (SMS_AUDIO_DSP_THREAD): the subframe renders on a host thread
++	// of its own while the audio thread, asleep here, gives the emulated CPU
++	// to the game, as the GameCube's CPU runs while its DSP mixes.
++	int worker; // 0 unchecked, 1 on, 2 off
++	bool renderDone;
++	OSThreadQueue waitq;
+ } g;
+ 
++struct Job {
++	pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;
++	pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
++	bool queued = false;
++	int16_t* outA;
++	int16_t* outB;
++	int n;
++	u16 master;
++	std::atomic<int> done{0};
++} job;
++
+ const uint8_t* aram_lookup(uint32_t a) { return port_aram_ptr(a); }
+ 
+ void post(u32 m) { g.fromDsp.push_back(m); }
+@@ -88,10 +109,85 @@ void maybe_dump_aram()
+ 	}
+ }
+ 
++void* worker_main(void*)
++{
++	pthread_mutex_lock(&job.m);
++	for (;;) {
++		while (!job.queued)
++			pthread_cond_wait(&job.cv, &job.m);
++		job.queued = false;
++		pthread_mutex_unlock(&job.m);
++		port_dspmix_render(job.outA, job.outB, job.n, job.master);
++		job.done.store(1, std::memory_order_release);
++		port_irq_kick();
++		pthread_mutex_lock(&job.m);
++	}
++	return NULL;
++}
++
++// Interrupt source: a finished subframe wakes the audio thread and mails
++// 0xFF00 as the DSP does (the interrupt handler runs here, in interrupt
++// context already).
++void worker_poll()
++{
++	if (!job.done.load(std::memory_order_acquire))
++		return;
++	job.done.store(0, std::memory_order_relaxed);
++	g.renderDone = true;
++	g.sub++;
++	g.subframesRendered++;
++	post(0xDCD10004u);
++	post(kPrefix | 0xFF00);
++	__DSPHandler(0, NULL);
++	OSWakeupThread(&g.waitq);
++}
++
++bool worker_on()
++{
++	if (g.worker == 0) {
++		const char* e = getenv("SMS_AUDIO_DSP_THREAD");
++#ifdef __vita__
++		const bool on = !(e && strcmp(e, "0") == 0);
++#else
++		const bool on = e && *e && strcmp(e, "0") != 0;
++#endif
++		g.worker = 2;
++		if (on) {
++			pthread_t th;
++			pthread_attr_t a;
++			pthread_attr_init(&a);
++			pthread_attr_setstacksize(&a, 256 << 10);
++			if (pthread_create(&th, &a, worker_main, NULL) == 0) {
++				pthread_detach(th);
++				g.worker = 1;
++				OSInitThreadQueue(&g.waitq);
++				port_irq_add_source(worker_poll);
++				port_log("[audio] DSP mixing on a thread of its own\n");
++			}
++			pthread_attr_destroy(&a);
++		}
++	}
++	return g.worker == 1;
++}
++
+ void render_subframe()
+ {
+ 	maybe_dump_aram();
+ 	u32 n = g.subSamples;
++	if (port_os_can_block() && worker_on()) {
++		pthread_mutex_lock(&job.m);
++		job.outA   = g.outA + g.sub * n;
++		job.outB   = g.outB + g.sub * n;
++		job.n      = (int)n;
++		job.master = g.master;
++		job.queued = true;
++		pthread_cond_signal(&job.cv);
++		pthread_mutex_unlock(&job.m);
++		g.renderDone = false;
++		while (!g.renderDone)
++			OSSleepThread(&g.waitq);
++		return;
++	}
+ 	port_dspmix_render(g.outA + g.sub * n, g.outB + g.sub * n, (int)n, g.master);
+ 	g.sub++;
+ 	g.subframesRendered++;
 diff --git a/platform/gx/CMakeLists.txt b/platform/gx/CMakeLists.txt
 index 1cc2e06..1ade594 100644
 --- a/platform/gx/CMakeLists.txt
@@ -580,6 +684,31 @@ index b3a27d9..2ffd5fe 100644
  #else
  	localtime_r(&now, &lt);
  	s64 local = (s64)now + lt.tm_gmtoff - 946684800LL;
+diff --git a/platform/os/os_thread.cpp b/platform/os/os_thread.cpp
+index 61b058a..8f58e7f 100644
+--- a/platform/os/os_thread.cpp
++++ b/platform/os/os_thread.cpp
+@@ -910,3 +910,7 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
+ extern "C" void OSSignalCond(OSCond* c) { OSWakeupThread(&c->queue); }
+ 
+ extern "C" double port_idle_seconds(void) { return g_idle_seconds; }
++
++// True when the running game thread may block here (not in interrupt context,
++// scheduler enabled): the DSP worker (audio/dsp_hle.cpp) waits this way.
++extern "C" int port_os_can_block(void) { return !g_in_irq && !g_sched_disabled && g_cur != NULL; }
+diff --git a/platform/port_os.h b/platform/port_os.h
+index 110fb23..33621ad 100644
+--- a/platform/port_os.h
++++ b/platform/port_os.h
+@@ -26,6 +26,8 @@ void port_irq_add_source(port_irq_poll_fn fn); /* polled at each delivery   */
+ s64 port_time_ticks(void);
+ /* Run lower-priority threads until they block, for at most `seconds`. */
+ void port_os_run_lower(double seconds);
++/* True when the running game thread may block (not in an interrupt). */
++int port_os_can_block(void);
+ #ifdef __cplusplus
+ }
+ /* Queue work to run in interrupt context at the next check point. Caller must
 diff --git a/platform/port_runtime.cpp b/platform/port_runtime.cpp
 index cf7b14a..bee138d 100644
 --- a/platform/port_runtime.cpp
