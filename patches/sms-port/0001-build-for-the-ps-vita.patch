@@ -520,7 +520,7 @@ index 2f9d083..3faaf0d 100644
  // Default window: MEM1 mapped at the GameCube's own cached base, which is what
  // the unmodified OSCachedToPhysical macro (addr - 0x80000000) assumes.
 diff --git a/platform/gx/src/gx_internal.h b/platform/gx/src/gx_internal.h
-index 2c62b5e..ff336e7 100644
+index 2c62b5e..2c6f041 100644
 --- a/platform/gx/src/gx_internal.h
 +++ b/platform/gx/src/gx_internal.h
 @@ -268,17 +268,22 @@ const uint8_t* promptImage(int glyph, int* style);
@@ -537,14 +537,14 @@ index 2c62b5e..ff336e7 100644
      int tevreg[16], konst[16], alpharef[2];
      float texscale[16], texsize[16], fog[4], fogcolor[4], indmtx[24], efb[2], proj[8], vp[8], ambmat[16];
 -    float linewidth[1];
-+    float linewidth[1], mtx7[1];
++    float linewidth[1], mtx7[1], defmtx[8], mtxsel[1];
  };
  struct ShaderProgram {
      unsigned prog;
      int id;  // creation order; SMS_GX_DUMP_SHADERS=dir writes dir/prog<id>.vs/.fs
      int uTevReg, uKonst, uTexScale, uAlphaRef, uFog, uFogColor, uIndMtx, uTexSize, uEfb,
 -        uProj, uViewport, uAmbMat, uDstAlpha, uLineWidth;
-+        uProj, uViewport, uAmbMat, uDstAlpha, uLineWidth, uMtx7;
++        uProj, uViewport, uAmbMat, uDstAlpha, uLineWidth, uMtx7, uDefMtx, uMtxSel;
      mutable UniformCache uc;
  };
  bool shaderHasEarlyFragmentTests();
@@ -613,7 +613,7 @@ index 86098b1..c78aa64 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..65df8b1 100644
+index 0ec1bf2..4daf602 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -143,6 +143,11 @@ struct StreamPiece {
@@ -965,7 +965,7 @@ index 0ec1bf2..65df8b1 100644
  
      // manual texcoord scaling: coordinates are in units of the given size
      float ts[16];
-@@ -1591,7 +1756,17 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+@@ -1591,7 +1756,25 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
      UNI(uTexSize, texsize, tsz, glUniform2fv(sp->uTexSize, 8, tsz));
      uint32_t ac = g.bp[BP_ALPHACOMPARE];
      GLint ar[2] = {GLint(ac & 0xFF), GLint((ac >> 8) & 0xFF)};
@@ -975,15 +975,23 @@ index 0ec1bf2..65df8b1 100644
 +    arf[1] = float(ar[1]);
 +    UNI(uAlphaRef, alpharef, ar, glUniform2fv(sp->uAlphaRef, 1, arf));
 +    // texture matrix 7's index: the draw's default (the shader has no per-vertex one)
-+    float m7[1] = {float((g.xfReg[XFR_MATIDX_B] >> 12) & 63)};
++    float m7[1] = {float((g.xfReg[XFR_MATIDX_B] >> 18) & 63)};
 +    UNI(uMtx7, mtx7, m7, glUniform1fv(sp->uMtx7, 1, m7));
++    {  // the draw's default matrix indices, for formats without per-vertex ones
++        const uint32_t ma = g.xfReg[XFR_MATIDX_A], mb = g.xfReg[XFR_MATIDX_B];
++        float dm[8] = {float(ma & 63),         float((ma >> 6) & 63),  float((ma >> 12) & 63), float((ma >> 18) & 63),
++                       float((ma >> 24) & 63), float(mb & 63),         float((mb >> 6) & 63),  float((mb >> 12) & 63)};
++        UNI(uDefMtx, defmtx, dm, glUniform4fv(sp->uDefMtx, 2, dm));
++        float sel[1] = {(s_bfmt & VF_MTX) ? 1.0f : 0.0f};
++        UNI(uMtxSel, mtxsel, sel, glUniform1fv(sp->uMtxSel, 1, sel));
++    }
 +#else
      UNI(uAlphaRef, alpharef, ar, glUniform2iv(sp->uAlphaRef, 1, ar));
 +#endif
  
      // fog
      uint32_t f0 = g.bp[BP_FOG0], f1 = g.bp[BP_FOG1], f2 = g.bp[BP_FOG2], f3 = g.bp[BP_FOG3];
-@@ -2030,6 +2205,12 @@ void flushBatch() {
+@@ -2030,6 +2213,12 @@ void flushBatch() {
      GxTimer tf(&g_flushSeconds);
      s_xmap = drawXMap();
      const ShaderProgram* sp = shaderForCurrentState(false, s_bclass == PRIM_LINES);
@@ -996,29 +1004,17 @@ index 0ec1bf2..65df8b1 100644
      glcUseProgram(sp->prog);
      applyGlState();
  
-@@ -2057,6 +2238,21 @@ void flushBatch() {
+@@ -2057,6 +2246,9 @@ void flushBatch() {
          uint8_t((matA >> 24) & 63), uint8_t(matB & 63), uint8_t((matB >> 6) & 63), uint8_t((matB >> 12) & 63),
          uint8_t((matB >> 18) & 63), 0, 0, 0,
      };
 +#ifdef __vita__
-+    if (!(s_bfmt & VF_MTX)) {  // the default matrix indices, as constant attributes of the batch's VAO
-+        const GLuint vao = vaoForFormat(s_bfmt);
-+        static std::unordered_map<GLuint, uint64_t> cur;  // per VAO: the bytes last set
-+        uint64_t m;
-+        memcpy(&m, defMtx, 8);
-+        auto it = cur.find(vao);
-+        if (it == cur.end() || it->second != m) {
-+            cur[vao] = m;
-+            glcBindVertexArray(vao);
-+            glVertexAttrib4f(14, defMtx[0], defMtx[1], defMtx[2], defMtx[3]);
-+            glVertexAttrib4f(15, defMtx[4], defMtx[5], defMtx[6], defMtx[7]);
-+        }
-+    }
++    // (the default matrix indices are uniforms: uploadUniforms)
 +#else
      if (!(s_bfmt & VF_MTX)) {  // the batch's default matrix indices, as a constant attribute
          static uint32_t cur[3] = {~0u, ~0u, ~0u};
          uint32_t m[3];
-@@ -2066,8 +2262,13 @@ void flushBatch() {
+@@ -2066,8 +2258,13 @@ void flushBatch() {
              glVertexAttribI4ui(14, m[0], m[1], m[2], 0);
          }
      }
@@ -1032,7 +1028,7 @@ index 0ec1bf2..65df8b1 100644
      static size_t s_xfOffset = 0;
      StreamPiece pc[3];
      int np = 0;
-@@ -2077,10 +2278,36 @@ void flushBatch() {
+@@ -2077,10 +2274,36 @@ void flushBatch() {
      if (s_stream.wouldWrap(worst)) s_xfDirty = true;
      bool xfWritten = s_xfDirty;
      if (s_xfDirty) {
@@ -1069,7 +1065,7 @@ index 0ec1bf2..65df8b1 100644
          pc[np++] = {xfBlock, sizeof(xfBlock), size_t(s_uboAlign), 0};
          s_xfDirty = false;
      }
-@@ -2088,6 +2315,10 @@ void flushBatch() {
+@@ -2088,6 +2311,10 @@ void flushBatch() {
      if (streamed) {
          pc[np++] = {s_bdata.data, s_bdata.size, s_bstride, 0};
          pc[np++] = {s_bidx.data, s_bidx.size * 4, 4, 0};
@@ -1080,7 +1076,7 @@ index 0ec1bf2..65df8b1 100644
      }
      if (np) s_stream.appendAll(pc, np);
      if (xfWritten) s_xfOffset = pc[0].at;
-@@ -2096,9 +2327,18 @@ void flushBatch() {
+@@ -2096,9 +2323,18 @@ void flushBatch() {
          g_glc.uniformBuffer = s_stream.buf;  // the range bind also sets the generic binding
      }
      const size_t vOff = streamed ? pc[np - 2].at : 0, iOff = streamed ? pc[np - 1].at : 0;
@@ -1099,7 +1095,7 @@ index 0ec1bf2..65df8b1 100644
      // The batch's index ranges in order: (VAO, byte offset of the indices, count, base vertex).
      struct Range {
          GLuint vao;
-@@ -2257,7 +2497,11 @@ static bool copyWriteBackEnabled() {
+@@ -2257,7 +2493,11 @@ static bool copyWriteBackEnabled() {
      static int on = -1;
      if (on < 0) {
          const char* e = getenv("SMS_GX_COPY_WRITEBACK");
@@ -1111,7 +1107,7 @@ index 0ec1bf2..65df8b1 100644
      }
      return on != 0;
  }
-@@ -2415,6 +2659,26 @@ static void writeBackCopy(const void* dest, GLuint tex, int ow, int oh, int tw,
+@@ -2415,6 +2655,26 @@ static void writeBackCopy(const void* dest, GLuint tex, int ow, int oh, int tw,
      uint32_t bytes = texLevelBytes(layout, uint32_t(tw), uint32_t(th));
      if (!bytes) return;
      efbCopySetBytes(dest, bytes);
@@ -1138,7 +1134,39 @@ index 0ec1bf2..65df8b1 100644
      const int rows = encodeCopy(tex, ow, oh, tw, th, layout, bytes);
      const uint32_t readBytes = uint32_t(rows) * 1024;
      if (!asyncReads() || copyVerify()) {
-@@ -2797,6 +3061,13 @@ static GLuint peekSource(bool depth) {
+@@ -2548,10 +2808,31 @@ static void copyEfb(uint32_t ctrl) {
+             xfb.w = sw;
+             xfb.h = sh;
+         }
++#ifdef __vita__
++        // drawn with the copy program, as texture copies are: vitaGL's blit
++        // counts rows from the other end of a framebuffer (the picture moved
++        // up by the EFB's unused rows)
++        glBindFramebuffer(GL_FRAMEBUFFER, s_tmpFbo);
++        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, xfb.tex, 0);
++        glViewport(0, 0, sw, sh);
++        glUseProgram(s_copyProg);
++        glActiveTexture(GL_TEXTURE0);
++        glBindTexture(GL_TEXTURE_2D, s_efbColor);
++        {
++            float rect[4] = {fx / float(s_efbW), float(y) / EFB_H, fw / float(s_efbW), float(h) / EFB_H};
++            glUniform4fv(s_copyURect, 1, rect);
++            glUniform1i(s_copyUMode, 6);  // RGBA as it is
++            glUniform1i(s_copyUAlphaOne, 1);
++        }
++        glBindVertexArray(s_copyVao);
++        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
++        glBindVertexArray(s_vao);
++#else
+         glBindFramebuffer(GL_READ_FRAMEBUFFER, efbReadFbo(x0, y0, x0 + sw, y0 + sh, GL_COLOR_BUFFER_BIT));
+         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_tmpFbo);
+         glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, xfb.tex, 0);
+         glBlitFramebuffer(x0, y0, x0 + sw, y0 + sh, 0, 0, sw, sh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
++#endif
+         s_lastXfb = dest;
+         s_stats.efbCopies++;
+     } else {
+@@ -2797,6 +3078,13 @@ static GLuint peekSource(bool depth) {
  
  // Returns the raw texel: RGBA bytes packed little-endian, or the 32-bit depth.
  static uint32_t peekRaw(int x, int y, bool depth) {
@@ -1153,7 +1181,7 @@ index 0ec1bf2..65df8b1 100644
      flushBatch();
      glcInvalidate();
 diff --git a/platform/gx/src/gx_shader.cpp b/platform/gx/src/gx_shader.cpp
-index 4c90bee..4f78e90 100644
+index 4c90bee..0adc28c 100644
 --- a/platform/gx/src/gx_shader.cpp
 +++ b/platform/gx/src/gx_shader.cpp
 @@ -7,6 +7,7 @@
@@ -1256,7 +1284,7 @@ index 4c90bee..4f78e90 100644
  }
  
  // A linked program's fixed bindings and uniform locations (on the GL thread).
-@@ -589,15 +614,39 @@ static void bindAttributes(GLuint p) {
+@@ -589,15 +614,41 @@ static void bindAttributes(GLuint p) {
  static void setupProgram(GLuint p, ShaderProgram& sp, bool aside = false) {
      sp.prog = p;
      sp.uc.init = false;
@@ -1287,16 +1315,18 @@ index 4c90bee..4f78e90 100644
 +        if (loc >= 0) glUniform1i(loc, m);
 +    }
 +    sp.uMtx7 = glGetUniformLocation(p, "u_mtx7");
++    sp.uDefMtx = glGetUniformLocation(p, "u_defmtx");
++    sp.uMtxSel = glGetUniformLocation(p, "u_mtxsel");
 +#else
      GLint units[8] = {0, 1, 2, 3, 4, 5, 6, 7};
      GLint loc = glGetUniformLocation(p, "u_tex");
      if (loc >= 0) glUniform1iv(loc, 8, units);
-+    sp.uMtx7 = -1;
++    sp.uMtx7 = sp.uDefMtx = sp.uMtxSel = -1;
 +#endif
      sp.uTevReg = glGetUniformLocation(p, "u_tevreg");
      sp.uKonst = glGetUniformLocation(p, "u_konst");
      sp.uTexScale = glGetUniformLocation(p, "u_texscale");
-@@ -858,6 +907,17 @@ static void warmFinish(WarmJob* j) {  // GL thread
+@@ -858,6 +909,17 @@ static void warmFinish(WarmJob* j) {  // GL thread
          char log[4096];
          glGetProgramInfoLog(j->prog, sizeof log, nullptr, log);
          logmsg("shader warm-up: program link failed: %s", log);
@@ -1314,7 +1344,7 @@ index 4c90bee..4f78e90 100644
          glDeleteProgram(j->prog);
      }
      glDeleteShader(j->v);
-@@ -1010,7 +1070,13 @@ void shaderPrepareStage(int stage) {
+@@ -1010,7 +1072,13 @@ void shaderPrepareStage(int stage) {
              if (!s_programs.count(s_warmKeys[i])) warmPost(s_warmKeys[i]);
      finish();
      const uint32_t own = s_warmMade - before;
@@ -1328,7 +1358,7 @@ index 4c90bee..4f78e90 100644
      const int batch = s_parallel ? 32 : 1;
      while (s_warmNext < s_warmKeys.size() && elapsed() < budget) {
          for (int n = 0; n < batch && s_warmNext < s_warmKeys.size();) {
-@@ -1117,7 +1183,11 @@ const ShaderProgram* shaderForCurrentState(bool depthOnly, bool lines) {
+@@ -1117,7 +1185,11 @@ const ShaderProgram* shaderForCurrentState(bool depthOnly, bool lines) {
      k.depthOnly = depthOnly;
      key.indScale[0] = k.numInd ? g.bp[BP_RAS1_SS0] : 0;
      key.indScale[1] = k.numInd ? g.bp[BP_RAS1_SS0 + 1] : 0;
@@ -1342,10 +1372,10 @@ index 4c90bee..4f78e90 100644
      recordKey(key);
 diff --git a/platform/gx/src/gx_shader_vita.inc b/platform/gx/src/gx_shader_vita.inc
 new file mode 100644
-index 0000000..0942741
+index 0000000..51a0078
 --- /dev/null
 +++ b/platform/gx/src/gx_shader_vita.inc
-@@ -0,0 +1,464 @@
+@@ -0,0 +1,469 @@
 +// The PS Vita's shader generator (included by gx_shader.cpp on __vita__): the
 +// same XF/BP state as the GLSL one turned into Cg for vitaGL, which compiles
 +// it with the Vita's own shader compiler.
@@ -1362,7 +1392,8 @@ index 0000000..0942741
 +//     direction), at kVitaXf* below.
 +//   - Matrix indices arrive as two attributes of 4 unsigned bytes each (the
 +//     position matrix and texture matrices 0-6); texture matrix 7's is the
-+//     draw's default (u_mtx7).
++//     draw's default (u_mtx7). A format without per-vertex indices takes the
++//     draw's defaults from uniforms (u_defmtx, u_mtxsel 0).
 +//   - Only the vertex inputs, varyings and samplers a program uses are
 +//     declared: the GPU has 16 attribute slots and the varyings cost bandwidth.
 +//   - No clip distances (GX's near and far planes are the GPU's own depth
@@ -1479,7 +1510,7 @@ index 0000000..0942741
 +    // the block as an array bound to buffer 0 (the compiler takes no GLSL-style block)
 +    s += strf("uniform float4 xf[%d] : BUFFER[0];\n", int(kVitaXfRows));
 +    s += "uniform float4 u_proj[2];\nuniform float4 u_vp[2];\nuniform float2 u_efb;\nuniform float4 u_chan[4];\n"
-+         "uniform float u_mtx7;\n";
++         "uniform float u_mtx7;\nuniform float4 u_defmtx[2];\nuniform float u_mtxsel;\n";
 +    s += "void main(float3 a_pos";
 +    if (nrm) s += ", float3 a_nrm";
 +    if (bin) s += ", float3 a_bin";
@@ -1497,7 +1528,12 @@ index 0000000..0942741
 +        if (use.coords & (1u << t)) s += strf(", out float3 v_tc%d : TEXCOORD%d", t, t);
 +    if (k.fogType) s += ", out float2 v_z : TEXCOORD8";
 +    s += ") {\n";
-+    s += "  int pm = int(a_mtx0.x + 0.5);\n"
++    // The indices come per vertex (u_mtxsel 1) or are the draw's defaults:
++    // uniforms, which each draw keeps (a constant attribute is read when the
++    // GPU draws, so every draw would see the last one set).
++    s += "  float4 m0 = u_mtxsel != 0.0 ? a_mtx0 : u_defmtx[0];\n";
++    if (mtx1) s += "  float4 m1 = u_mtxsel != 0.0 ? a_mtx1 : u_defmtx[1];\n";
++    s += "  int pm = int(m0.x + 0.5);\n"
 +         "  float4 p = float4(a_pos, 1.0);\n"
 +         "  float3 vpos = float3(dot(xf[pm], p), dot(xf[pm + 1], p), dot(xf[pm + 2], p));\n";
 +    if (nrm) {
@@ -1562,8 +1598,7 @@ index 0000000..0942741
 +        else src = strf("float4(a_tex%u, 1.0, 1.0)", (row - 5) & 7);
 +        if (form == 0 && row < 5) src = "float4((" + src + ").xy, 1.0, 1.0)";
 +        // texture matrix row for this coordinate
-+        static const char* const mi[8] = {"a_mtx0.y", "a_mtx0.z", "a_mtx0.w", "a_mtx1.x",
-+                                          "a_mtx1.y", "a_mtx1.z", "a_mtx1.w", "u_mtx7"};
++        static const char* const mi[8] = {"m0.y", "m0.z", "m0.w", "m1.x", "m1.y", "m1.z", "m1.w", "u_mtx7"};
 +        if (type == 0) {
 +            s += strf("  float3 t%u;\n  { float4 sv = %s; int tm = int(%s + 0.5);\n"
 +                      "    t%u = float3(dot(xf[tm], sv), dot(xf[tm + 1], sv), %s);\n",
