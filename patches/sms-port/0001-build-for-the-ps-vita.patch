@@ -10,8 +10,11 @@ Build the PC port for the PS Vita (VitaSDK, __vita__).
 - no signal crash handlers (the Vita writes its own crash dumps), no
   process_vm_readv, no tm_gmtoff (the console's time zone instead), no
   clock_nanosleep
-- the Gekko's single-rounding fused multiply-add (port_fmas_soft) in the
-  MTX/VEC library and MSL's maths on 32-bit ARM, which has no FMA instruction
+- MTX/VEC library and MSL maths on the Vita: a float multiply and add for the
+  Gekko's fused multiply-add (SMS_EXACT_GEKKO_MATH keeps the exact single
+  rounding, port_fmas_soft); 32-bit ARM has no FMA instruction
+- sms_gx: a hash with 32-bit multiplies on 32-bit ARM
+- the game built without a frame pointer on the Vita
 - decomp-patches/zzzzzzz-vita-90-director-timers: on the Vita, the time of
   each stage of TMarDirector::direct, for the performance report
 - multiplayer sockets: the IPv6 names the Vita's headers lack
@@ -20,7 +23,7 @@ Build the PC port for the PS Vita (VitaSDK, __vita__).
   open a desktop-style window); GXPC_GameInputBlocked without SDL2
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 862550c..fdbdd97 100644
+index 862550c..67a21d0 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -30,6 +30,9 @@ set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O2 -g" CACHE STRING "" FORCE)
@@ -47,7 +50,19 @@ index 862550c..fdbdd97 100644
  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
    # RUNPATH, not RPATH: a toolchain's library directory (the launcher's conda
    # tools add one to every link) then finds only the game's own libraries.
-@@ -305,7 +311,12 @@ elseif(WIN32)
+@@ -101,6 +107,11 @@ set(SMS_GAME_FLAGS
+   $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++03 -fno-gnu-keywords -fpermissive -fno-threadsafe-statics>
+   $<$<COMPILE_LANGUAGE:C>:-std=gnu99 -fcommon>
+   -include ${SMS_PORT_SRC}/port_compat.h)
++if(VITA)
++  # Thumb-2 has few registers: the frame pointer gives one back (crash
++  # reports come from the Vita's own dumps, which do not need it).
++  list(REMOVE_ITEM SMS_GAME_FLAGS -fno-omit-frame-pointer)
++endif()
+ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|i.86)$" OR CMAKE_OSX_ARCHITECTURES MATCHES "x86_64")
+   # Closer to Gekko single/double results than x87 extended precision
+   # (measured on the play5 lockstep trace).
+@@ -305,7 +316,12 @@ elseif(WIN32)
    set(SMS_OBJCOPY objcopy)
  else()
    set(_object_prefix "")
@@ -61,7 +76,7 @@ index 862550c..fdbdd97 100644
  endif()
  file(WRITE ${CMAKE_BINARY_DIR}/game_new_syms.txt
    "${_object_prefix}_Znw${_sz} __sms_game_new\n${_object_prefix}_Zna${_sz} __sms_game_new_array\n${_object_prefix}_ZdlPv __sms_game_delete\n${_object_prefix}_ZdaPv __sms_game_delete_array\n")
-@@ -324,7 +335,7 @@ list(FILTER SMS_PLATFORM_SOURCES EXCLUDE REGEX "/platform/gx/")
+@@ -324,7 +340,7 @@ list(FILTER SMS_PLATFORM_SOURCES EXCLUDE REGEX "/platform/gx/")
  # platform/mods/eclipse is built by cmake/eclipse.cmake, and only with SMS_ECLIPSE.
  list(FILTER SMS_PLATFORM_SOURCES EXCLUDE REGEX "/platform/mods/eclipse/")
  list(FILTER SMS_PLATFORM_SOURCES EXCLUDE REGEX "/tests/")
@@ -70,7 +85,7 @@ index 862550c..fdbdd97 100644
    list(FILTER SMS_PLATFORM_SOURCES EXCLUDE REGEX "/platform/trace/trace\\.cpp$")
  endif()
  add_executable(sms ${SMS_PORT_SRC}/port_main.cpp ${SMS_PLATFORM_SOURCES})
-@@ -376,8 +387,9 @@ if(WIN32)
+@@ -376,8 +392,9 @@ if(WIN32)
      # data. Keep the image below 4 GiB, as on the Linux non-PIE build.
      target_link_options(sms PRIVATE -Wl,--image-base,0x400000 -Wl,--disable-dynamicbase -Wl,--disable-high-entropy-va)
    endif()
@@ -337,6 +352,69 @@ index 1cc2e06..1ade594 100644
  if(TARGET SDL2::SDL2)
      target_compile_definitions(sms_gx PRIVATE SMS_GX_HAVE_SDL2=1)
      target_link_libraries(sms_gx PUBLIC SDL2::SDL2)
+diff --git a/platform/gx/src/gx_fifo.cpp b/platform/gx/src/gx_fifo.cpp
+index 2f9d083..3faaf0d 100644
+--- a/platform/gx/src/gx_fifo.cpp
++++ b/platform/gx/src/gx_fifo.cpp
+@@ -58,6 +58,50 @@ void fatal(const char* fmt, ...) {
+     abort();
+ }
+ 
++#if defined(__arm__) && !defined(__aarch64__)
++// 32-bit ARM (the PS Vita): the 64-bit hash below costs several instructions
++// per multiply there. The same job with 32-bit multiplies: xxHash32's lanes
++// over 16-byte blocks, combined twice into the two halves of a 64-bit result
++// (the caches compare these values only within one run).
++static inline uint32_t hashRotl(uint32_t x, int r) { return (x << r) | (x >> (32 - r)); }
++uint64_t hashBytes(const void* data, size_t n, uint64_t seed) {
++    const uint32_t P1 = 2654435761u, P2 = 2246822519u, P3 = 3266489917u, P4 = 668265263u, P5 = 374761393u;
++    const uint8_t* p = static_cast<const uint8_t*>(data);
++    const uint32_t len = uint32_t(n);
++    const uint32_t s0 = uint32_t(seed), s1 = uint32_t(seed >> 32) ^ len;
++    uint32_t v1 = s0 + P1 + P2, v2 = s0 + P2, v3 = s1, v4 = s1 - P1;
++    while (n >= 16) {
++        uint32_t w[4];
++        memcpy(w, p, 16);
++        v1 = hashRotl(v1 + w[0] * P2, 13) * P1;
++        v2 = hashRotl(v2 + w[1] * P2, 13) * P1;
++        v3 = hashRotl(v3 + w[2] * P2, 13) * P1;
++        v4 = hashRotl(v4 + w[3] * P2, 13) * P1;
++        p += 16;
++        n -= 16;
++    }
++    uint32_t h1 = hashRotl(v1, 1) + hashRotl(v2, 7) + hashRotl(v3, 12) + hashRotl(v4, 18) + len;
++    uint32_t h2 = (v1 ^ hashRotl(v3, 5)) * P3 + (v2 ^ hashRotl(v4, 11)) * P4 + s1 * P5;
++    while (n >= 4) {
++        uint32_t w;
++        memcpy(&w, p, 4);
++        h1 = hashRotl(h1 + w * P3, 17) * P4;
++        h2 = hashRotl(h2 ^ (w * P1), 15) * P2;
++        p += 4;
++        n -= 4;
++    }
++    while (n) {
++        h1 = hashRotl(h1 + *p * P5, 11) * P1;
++        h2 = (h2 ^ *p) * P3 + P5;
++        p++;
++        n--;
++    }
++    h1 ^= h1 >> 15; h1 *= P2; h1 ^= h1 >> 13; h1 *= P3; h1 ^= h1 >> 16;
++    h2 ^= h1;
++    h2 ^= h2 >> 16; h2 *= P1; h2 ^= h2 >> 13; h2 *= P4; h2 ^= h2 >> 16;
++    return (uint64_t(h1) << 32) | h2;
++}
++#else
+ uint64_t hashBytes(const void* data, size_t n, uint64_t seed) {
+     // 64-bit multiply/xor-shift hash over 8-byte words; not cryptographic.
+     // Four independent lanes over 32-byte blocks, so the multiplies overlap
+@@ -99,6 +143,7 @@ uint64_t hashBytes(const void* data, size_t n, uint64_t seed) {
+     h ^= h >> 32;
+     return h;
+ }
++#endif
+ 
+ // Default window: MEM1 mapped at the GameCube's own cached base, which is what
+ // the unmodified OSCachedToPhysical macro (addr - 0x80000000) assumes.
 diff --git a/platform/gx/src/gx_platform.cpp b/platform/gx/src/gx_platform.cpp
 index 86098b1..233f964 100644
 --- a/platform/gx/src/gx_platform.cpp
@@ -377,10 +455,10 @@ index 86098b1..233f964 100644
      (void)headless;
      logmsg("no OpenGL context could be created; rendering is disabled");
 diff --git a/platform/misc/msl_math.c b/platform/misc/msl_math.c
-index c52d1de..bcf5435 100644
+index c52d1de..707e55a 100644
 --- a/platform/misc/msl_math.c
 +++ b/platform/misc/msl_math.c
-@@ -86,7 +86,10 @@ static inline double u2d(uint64_t u)
+@@ -86,8 +86,16 @@ static inline double u2d(uint64_t u)
   * fmaf elsewhere (an instruction on arm64; tools/mslmath checks that path on
   * x86 with MSL_MATH_TEST_FMA and -mfma). The negated forms negate the
   * rounded result, as the Gekko does: fnmsubs gives -0 where a * c == b. */
@@ -388,10 +466,16 @@ index c52d1de..bcf5435 100644
 +#if ((defined(__x86_64__) || defined(__i386__)) || (defined(__arm__) && !defined(__ARM_FEATURE_FMA))) && \
 +    !defined(MSL_MATH_TEST_FMA)
 +/* (32-bit ARM without VFPv4, the PS Vita's Cortex-A9: no FMA instruction, and
-+ * VitaSDK's fmaf rounds twice.) */
++ * VitaSDK's fmaf rounds twice. The Vita build takes a float multiply and add,
++ * as platform/mtx does, unless built with SMS_EXACT_GEKKO_MATH.) */
++#if defined(__vita__) && !defined(SMS_EXACT_GEKKO_MATH)
++#define FMAS(a, c, b) ((a) * (c) + (b))
++#else
  #define FMAS(a, c, b) port_fmas_soft(a, c, b)
++#endif
  #else
  #define FMAS(a, c, b) fmaf(a, c, b)
+ #endif
 diff --git a/platform/mods/modhooks.cpp b/platform/mods/modhooks.cpp
 index 2dbb913..d19c47c 100644
 --- a/platform/mods/modhooks.cpp
@@ -417,20 +501,27 @@ index 2dbb913..d19c47c 100644
  	const uint32_t words[][2] = {
  		{0x28, 0x01800000u},               // physical memory size
 diff --git a/platform/mtx/mtx.cpp b/platform/mtx/mtx.cpp
-index 5aed54d..648fbcd 100644
+index 5aed54d..c61ef37 100644
 --- a/platform/mtx/mtx.cpp
 +++ b/platform/mtx/mtx.cpp
-@@ -141,6 +141,18 @@ static inline bool mtx_have_fma()
+@@ -141,6 +141,25 @@ static inline bool mtx_have_fma()
  	return __builtin_expect(v >= 0, 1) ? v : mtx_init_fma();
  }
  #define CALL(fn, args) (mtx_have_fma() ? mtx_fma::fn args : mtx_soft::fn args)
 +#elif defined(__arm__) && !defined(__ARM_FEATURE_FMA) && !defined(MTX_TEST_QEMU)
 +// 32-bit ARM without VFPv4 (the PS Vita's Cortex-A9) has no FMA instruction;
 +// VitaSDK's fmaf is a double multiply-add rounded twice, which is not always
-+// the Gekko's single rounding. port_fmas_soft is that rounding, inline, from
-+// the same few double operations.
++// the Gekko's single rounding. port_fmas_soft is that rounding, from a few
++// double operations; the Vita build takes a float multiply and add instead
++// (two roundings, a last-bit difference at most, several times cheaper; the
++// matrix library is a few percent of the game thread there) unless built with
++// SMS_EXACT_GEKKO_MATH.
 +namespace mtx_host {
++#if defined(__vita__) && !defined(SMS_EXACT_GEKKO_MATH)
++#define FMA(a, c, b) ((a) * (c) + (b))
++#else
 +#define FMA(a, c, b) port_fmas_soft(a, c, b)
++#endif
 +#include "mtx_ps.inc"
 +#include "jsys_ps.inc"
 +#undef FMA
