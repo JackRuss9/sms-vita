@@ -56,7 +56,12 @@ target_link_libraries(sms PRIVATE
 if(COMMAND vita_create_self)
   # Extended memory (ATTRIBUTE2=12): more RAM for the game and, later, the GPU.
   set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d PARENTAL_LEVEL=1 -d ATTRIBUTE2=12")
-  vita_create_self(eboot.bin sms UNSAFE)
+  # The program is built in port/ (sms-port's own CMake); VitaSDK's helpers
+  # look for it here, beside them, so it is written here instead.
+  set_target_properties(sms PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+  vita_create_self(eboot.bin ${CMAKE_BINARY_DIR}/sms UNSAFE)
+  # The ELF comes from another directory's target: build it first.
+  add_dependencies(sms-velf sms)
   vita_create_vpk(sms.vpk ${SMS_VITA_TITLEID} eboot.bin
     VERSION 01.00
     NAME "Super Mario Sunshine")
