@@ -165,8 +165,9 @@ void getProgramInfoLog(GLuint prog, GLsizei size, GLsizei* len, GLchar* log)
 }
 void deleteProgram(GLuint prog)
 {
-	g_badPrograms.erase(prog);
-	glDeleteProgram(prog);
+	// vitaGL's delete expects both shaders attached: a bad program keeps its slot
+	if (!g_badPrograms.count(prog))
+		glDeleteProgram(prog);
 }
 void useProgram(GLuint prog)
 {

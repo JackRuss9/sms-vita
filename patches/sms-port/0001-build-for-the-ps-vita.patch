@@ -1153,7 +1153,7 @@ index 0ec1bf2..65df8b1 100644
      flushBatch();
      glcInvalidate();
 diff --git a/platform/gx/src/gx_shader.cpp b/platform/gx/src/gx_shader.cpp
-index 4c90bee..f945a7e 100644
+index 4c90bee..4f78e90 100644
 --- a/platform/gx/src/gx_shader.cpp
 +++ b/platform/gx/src/gx_shader.cpp
 @@ -7,6 +7,7 @@
@@ -1256,7 +1256,7 @@ index 4c90bee..f945a7e 100644
  }
  
  // A linked program's fixed bindings and uniform locations (on the GL thread).
-@@ -589,15 +614,37 @@ static void bindAttributes(GLuint p) {
+@@ -589,15 +614,39 @@ static void bindAttributes(GLuint p) {
  static void setupProgram(GLuint p, ShaderProgram& sp, bool aside = false) {
      sp.prog = p;
      sp.uc.init = false;
@@ -1275,8 +1275,10 @@ index 4c90bee..f945a7e 100644
      if (aside) glGetIntegerv(GL_CURRENT_PROGRAM, &bound);
      glUseProgram(p);
      if (!aside) g_glc.prog = p;
++#ifndef __vita__  // the Vita's XF array is bound to buffer 0 by the shader itself
      GLuint blk = glGetUniformBlockIndex(p, "XFBlock");
      if (blk != GL_INVALID_INDEX) glUniformBlockBinding(p, blk, 0);
++#endif
 +#ifdef __vita__
 +    for (int m = 0; m < 8; m++) {  // one sampler per map the program uses
 +        char name[16];
@@ -1294,7 +1296,7 @@ index 4c90bee..f945a7e 100644
      sp.uTevReg = glGetUniformLocation(p, "u_tevreg");
      sp.uKonst = glGetUniformLocation(p, "u_konst");
      sp.uTexScale = glGetUniformLocation(p, "u_texscale");
-@@ -858,6 +905,17 @@ static void warmFinish(WarmJob* j) {  // GL thread
+@@ -858,6 +907,17 @@ static void warmFinish(WarmJob* j) {  // GL thread
          char log[4096];
          glGetProgramInfoLog(j->prog, sizeof log, nullptr, log);
          logmsg("shader warm-up: program link failed: %s", log);
@@ -1312,7 +1314,7 @@ index 4c90bee..f945a7e 100644
          glDeleteProgram(j->prog);
      }
      glDeleteShader(j->v);
-@@ -1010,7 +1068,13 @@ void shaderPrepareStage(int stage) {
+@@ -1010,7 +1070,13 @@ void shaderPrepareStage(int stage) {
              if (!s_programs.count(s_warmKeys[i])) warmPost(s_warmKeys[i]);
      finish();
      const uint32_t own = s_warmMade - before;
@@ -1326,7 +1328,7 @@ index 4c90bee..f945a7e 100644
      const int batch = s_parallel ? 32 : 1;
      while (s_warmNext < s_warmKeys.size() && elapsed() < budget) {
          for (int n = 0; n < batch && s_warmNext < s_warmKeys.size();) {
-@@ -1117,7 +1181,11 @@ const ShaderProgram* shaderForCurrentState(bool depthOnly, bool lines) {
+@@ -1117,7 +1183,11 @@ const ShaderProgram* shaderForCurrentState(bool depthOnly, bool lines) {
      k.depthOnly = depthOnly;
      key.indScale[0] = k.numInd ? g.bp[BP_RAS1_SS0] : 0;
      key.indScale[1] = k.numInd ? g.bp[BP_RAS1_SS0 + 1] : 0;
@@ -1340,10 +1342,10 @@ index 4c90bee..f945a7e 100644
      recordKey(key);
 diff --git a/platform/gx/src/gx_shader_vita.inc b/platform/gx/src/gx_shader_vita.inc
 new file mode 100644
-index 0000000..99f0e90
+index 0000000..0942741
 --- /dev/null
 +++ b/platform/gx/src/gx_shader_vita.inc
-@@ -0,0 +1,463 @@
+@@ -0,0 +1,464 @@
 +// The PS Vita's shader generator (included by gx_shader.cpp on __vita__): the
 +// same XF/BP state as the GLSL one turned into Cg for vitaGL, which compiles
 +// it with the Vita's own shader compiler.
@@ -1474,7 +1476,8 @@ index 0000000..99f0e90
 +    }
 +
 +    std::string s;
-+    s += strf("uniform XFBlock { float4 xf[%d]; } : BUFFER[0];\n", int(kVitaXfRows));
++    // the block as an array bound to buffer 0 (the compiler takes no GLSL-style block)
++    s += strf("uniform float4 xf[%d] : BUFFER[0];\n", int(kVitaXfRows));
 +    s += "uniform float4 u_proj[2];\nuniform float4 u_vp[2];\nuniform float2 u_efb;\nuniform float4 u_chan[4];\n"
 +         "uniform float u_mtx7;\n";
 +    s += "void main(float3 a_pos";
@@ -1502,19 +1505,19 @@ index 0000000..99f0e90
 +        s += "  float3 N = float3(dot(xf[nm].xyz, a_nrm), dot(xf[nm + 1].xyz, a_nrm), dot(xf[nm + 2].xyz, a_nrm));\n"
 +             "  N = dot(N, N) > 0.0 ? normalize(N) : float3(0.0, 0.0, 1.0);\n";
 +    }
-+    s += "  float4 clip;\n"
++    s += "  float4 clp;\n"
 +         "  if (u_proj[1].z == 0.0) {\n"
-+         "    clip = float4(u_proj[0].x * vpos.x + u_proj[0].y * vpos.z, u_proj[0].z * vpos.y + u_proj[0].w * vpos.z,\n"
++         "    clp = float4(u_proj[0].x * vpos.x + u_proj[0].y * vpos.z, u_proj[0].z * vpos.y + u_proj[0].w * vpos.z,\n"
 +         "                  u_proj[1].x * vpos.z + u_proj[1].y, -vpos.z);\n"
 +         "  } else {\n"
-+         "    clip = float4(u_proj[0].x * vpos.x + u_proj[0].y, u_proj[0].z * vpos.y + u_proj[0].w,\n"
++         "    clp = float4(u_proj[0].x * vpos.x + u_proj[0].y, u_proj[0].z * vpos.y + u_proj[0].w,\n"
 +         "                  u_proj[1].x * vpos.z + u_proj[1].y, 1.0);\n"
 +         "  }\n"
-+         "  float zw = u_vp[1].z * clip.w + u_vp[0].z * clip.z;\n"
-+         "  gl_Position = float4(((u_vp[1].x - 342.0) * clip.w + u_vp[0].x * clip.x) * (2.0 / u_efb.x) - clip.w,\n"
-+         "                       ((u_vp[1].y - 342.0) * clip.w + u_vp[0].y * clip.y) * (2.0 / u_efb.y) - clip.w,\n"
-+         "                       zw * (2.0 / 16777215.0) - clip.w, clip.w);\n";
-+    if (k.fogType) s += "  v_z = float2(zw * (1.0 / 16777215.0), clip.w);\n";
++         "  float zw = u_vp[1].z * clp.w + u_vp[0].z * clp.z;\n"
++         "  gl_Position = float4(((u_vp[1].x - 342.0) * clp.w + u_vp[0].x * clp.x) * (2.0 / u_efb.x) - clp.w,\n"
++         "                       ((u_vp[1].y - 342.0) * clp.w + u_vp[0].y * clp.y) * (2.0 / u_efb.y) - clp.w,\n"
++         "                       zw * (2.0 / 16777215.0) - clp.w, clp.w);\n";
++    if (k.fogType) s += "  v_z = float2(zw * (1.0 / 16777215.0), clp.w);\n";
 +
 +    // lighting: channels 0/1, colour and alpha controlled separately
 +    const char* vtx[2] = {"a_clr0", "a_clr1"};
