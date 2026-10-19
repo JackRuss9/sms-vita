@@ -60,8 +60,12 @@ set_source_files_properties(${SMS_VITA_DIR}/src/null_gl.cpp TARGET_DIRECTORY sms
 option(SMS_VITA_PROFILE "Build with the sampling profiler (slower)" OFF)
 if(SMS_VITA_PROFILE)
   foreach(t sms_game sms_gx sms)
+    # Without exception tables: with them, the instrumented functions'
+    # cleanup code was entered with no exception in flight while a stage
+    # loaded (std::terminate). Nothing in the port catches an exception.
     target_compile_options(${t} PRIVATE -finstrument-functions
-      "$<$<CXX_COMPILER_ID:GNU>:-finstrument-functions-exclude-file-list=include/c++,/bits/>")
+      "$<$<CXX_COMPILER_ID:GNU>:-finstrument-functions-exclude-file-list=include/c++,/bits/>"
+      $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>)
   endforeach()
   target_sources(sms PRIVATE ${SMS_VITA_DIR}/src/vita_prof.cpp)
   set_source_files_properties(
