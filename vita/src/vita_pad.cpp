@@ -3,8 +3,8 @@
 // port's own sources, so scripted input (SMS_AUTOPRESS) still works):
 //
 //   left stick   control stick        right stick  C stick
-//   Cross        A                    Square       B
-//   Circle       X                    Triangle     Y
+//   Cross        A                    Circle       B
+//   Square       X                    Triangle     Y
 //   R            R (full press)       L            L (full press)
 //   Start        Start                Select       Z
 //   D-pad        D-pad
@@ -120,7 +120,7 @@ extern "C" void sms_vita_pad_read(void* status)
 		uint32_t vita;
 		uint16_t gc;
 	} kMap[] = {
-		{SCE_CTRL_CROSS, PAD_BUTTON_A},    {SCE_CTRL_SQUARE, PAD_BUTTON_B},  {SCE_CTRL_CIRCLE, PAD_BUTTON_X},
+		{SCE_CTRL_CROSS, PAD_BUTTON_A},    {SCE_CTRL_CIRCLE, PAD_BUTTON_B},  {SCE_CTRL_SQUARE, PAD_BUTTON_X},
 		{SCE_CTRL_TRIANGLE, PAD_BUTTON_Y}, {SCE_CTRL_START, PAD_BUTTON_START}, {SCE_CTRL_SELECT, PAD_TRIGGER_Z},
 		{SCE_CTRL_UP, PAD_BUTTON_UP},      {SCE_CTRL_DOWN, PAD_BUTTON_DOWN}, {SCE_CTRL_LEFT, PAD_BUTTON_LEFT},
 		{SCE_CTRL_RIGHT, PAD_BUTTON_RIGHT},

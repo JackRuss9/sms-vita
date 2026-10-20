@@ -19,11 +19,14 @@ slow one.
 | Vita | GameCube |
 | --- | --- |
 | left stick / right stick | control stick / C stick |
-| Cross / Square | A / B |
-| Circle / Triangle | X / Y |
+| Cross / Circle | A / B |
+| Square / Triangle | X / Y |
 | R / L | R / L (full press) |
 | Start / Select | Start / Z |
 | D-pad | D-pad |
+
+Screen: SMS_ASPECT=stretch in env.txt stretches the 4:3 picture over the
+whole screen; SMS_WIDESCREEN=16:9 renders a wider view instead (more to draw).
 
 A tap on the rear touch pad cycles the renderer's debug views (their number
 shows as small squares in the top-left corner); a tap on the front screen traces

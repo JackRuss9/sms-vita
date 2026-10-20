@@ -22,12 +22,19 @@ from here in a new session.
    block for every index but 0: skinning, texture matrices (heat haze, the
    balloon's "B"). Now int(floor(x + 0.5)); confirmed on the Vita. Skinning
    is on the GPU again (SMS_VITA_CPU_SKIN=1 or debug view 1: on the CPU).
-2. File select: the sea looks wrong since the fix above (white/blue bands);
-   needs a front-tap trace there.
+2. File select: the sea looks wrong since the fix above (white/blue bands).
+   A trace was taken (frame 495; the half-size copy at the end of the frame
+   is drawn back); its pictures came as .7z, which this environment could
+   not open: ask for a .zip.
 3. Performance: ~10 fps at the airport, ~18 at the file select. EFB copies
    take ~30% of GPU-side time, "unk3C" ~25 ms; draws ~20%.
 4. No sound output (sceAudioOut), movies skipped (SMS_SKIP_MOVIES=1),
    copy write-backs off, EFB peeks stubbed (sun flare).
+
+## Options (env.txt)
+- SMS_ASPECT=stretch: the 4:3 picture over the whole screen.
+- SMS_WIDESCREEN=16:9: a wider view (untested on the Vita).
+- Controls: Cross A, Circle B, Square X, Triangle Y.
 
 ## Debug tools on the Vita
 - Rear touch pad: cycles debug views (squares top-left): 0 normal,
