@@ -117,9 +117,11 @@ with that rewrite. NOTES.md has the measurements.
 ## Legal
 
 This is an unofficial fan project, not affiliated with or endorsed by
-Nintendo. It contains no game code, data, art or audio from Super Mario
-Sunshine: it builds on the open-source PC port, and you need your own copy
-of the game (a disc image you made from a disc you own). Please do not share
+Nintendo. It contains no game data, art or audio from Super Mario Sunshine:
+the game's code is the community decompilation, which `build.sh` downloads
+with the open-source PC port (the patches here change parts of both), and
+you need your own copy of the game (a disc image you made from a disc you
+own). Please do not share
 disc images or built `.vpk` files (a build contains the compiled game code).
 
 This repository is under the MIT licence (`LICENSE`), with the notices of the
