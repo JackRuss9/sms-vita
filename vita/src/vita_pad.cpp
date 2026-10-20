@@ -11,8 +11,21 @@
 //
 // SMS_VITA_SOFT_R=1 makes R a light press (FLUDD sprays while Mario runs);
 // L + R together then press it fully.
+//
+// A tap on the rear touch pad cycles the renderer's debug views
+// (sms_vita_gx_debug, read by sms-port's gx_render.cpp; the number of the view
+// shows as that many small squares in the top-left corner):
+//   0  normal
+//   1  display lists drawn without the arena (copied into each batch)
+//   2  as 1, and skinned vertices transformed on the CPU; the GPU uses only
+//      the draw's default matrix
+//   3  as 2, but the GPU still reads each vertex's matrix index (all of them
+//      rewritten to the default one)
+// SMS_VITA_GX_DEBUG=n starts in view n.
 #include <psp2/ctrl.h>
+#include <psp2/touch.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -58,9 +71,11 @@ int8_t axis(uint8_t v, bool invert)
 	return (int8_t)d;
 }
 
-bool g_init, g_softR;
+bool g_init, g_softR, g_touching;
 
 } // namespace
+
+extern "C" int sms_vita_gx_debug = 0;
 
 extern "C" void sms_vita_pad_read(void* status)
 {
@@ -69,6 +84,20 @@ extern "C" void sms_vita_pad_read(void* status)
 		sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
 		const char* e = getenv("SMS_VITA_SOFT_R");
 		g_softR = e && *e && strcmp(e, "0") != 0;
+		sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
+		const char* d = getenv("SMS_VITA_GX_DEBUG");
+		if (d && *d >= '0' && *d <= '3')
+			sms_vita_gx_debug = *d - '0';
+	}
+	SceTouchData t;
+	memset(&t, 0, sizeof t);
+	if (sceTouchPeek(SCE_TOUCH_PORT_BACK, &t, 1) >= 0) {
+		const bool touching = t.reportNum > 0;
+		if (touching && !g_touching) {
+			sms_vita_gx_debug = (sms_vita_gx_debug + 1) % 4;
+			fprintf(stderr, "[vita] debug view %d\n", sms_vita_gx_debug);
+		}
+		g_touching = touching;
 	}
 	SceCtrlData c;
 	memset(&c, 0, sizeof c);

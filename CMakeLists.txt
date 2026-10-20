@@ -119,6 +119,7 @@ target_link_libraries(sms PRIVATE
   SceCommonDialog_stub
   SceAppMgr_stub
   SceCtrl_stub
+  SceTouch_stub
   SceLibKernel_stub
   ${SMS_VITA_MODULEMGR}
   pthread

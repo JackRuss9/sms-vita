@@ -322,8 +322,42 @@ extern "C" void* sms_vita_gl_get_proc(const char* name)
 extern "C" int sms_vita_gl_active(void) { return g_ready; }
 
 // Shows the frame drawn into the default framebuffer.
+extern "C" int sms_vita_gx_debug;  // vita_pad.cpp
+
+// The debug view's number as that many small squares in the top-left corner.
+static void drawDebugMark(int n)
+{
+	GLint fb = 0, box[4];
+	GLfloat cc[4];
+	GLboolean cm[4];
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fb);
+	const GLboolean sc = glIsEnabled(GL_SCISSOR_TEST);
+	glGetIntegerv(GL_SCISSOR_BOX, box);
+	glGetFloatv(GL_COLOR_CLEAR_VALUE, cc);
+	glGetBooleanv(GL_COLOR_WRITEMASK, cm);
+	if (fb)
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glEnable(GL_SCISSOR_TEST);
+	glClearColor(1.0f, 0.0f, 1.0f, 1.0f);
+	for (int i = 0; i < n; i++) {
+		glScissor(12 + i * 24, 544 - 28, 16, 16);
+		glClear(GL_COLOR_BUFFER_BIT);
+	}
+	glClearColor(cc[0], cc[1], cc[2], cc[3]);
+	glScissor(box[0], box[1], box[2], box[3]);
+	if (!sc)
+		glDisable(GL_SCISSOR_TEST);
+	glColorMask(cm[0], cm[1], cm[2], cm[3]);
+	if (fb)
+		glBindFramebuffer(GL_FRAMEBUFFER, fb);
+}
+
 extern "C" void sms_vita_gl_swap(void)
 {
-	if (g_ready)
-		vglSwapBuffers(GL_FALSE);
+	if (!g_ready)
+		return;
+	if (sms_vita_gx_debug > 0)
+		drawDebugMark(sms_vita_gx_debug);
+	vglSwapBuffers(GL_FALSE);
 }
