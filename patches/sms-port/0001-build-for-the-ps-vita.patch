@@ -3067,7 +3067,7 @@ index cf7b14a..bee138d 100644
  	void* p = map_exact(want, port_mem1_size);
  	if (p != want) {
 diff --git a/platform/savestate/savestate.cpp b/platform/savestate/savestate.cpp
-index 33a62af..cfdccaa 100644
+index 33a62af..e77936f 100644
 --- a/platform/savestate/savestate.cpp
 +++ b/platform/savestate/savestate.cpp
 @@ -32,6 +32,7 @@
@@ -3078,7 +3078,7 @@ index 33a62af..cfdccaa 100644
  
  #define STBI_ONLY_PNG
  #define STB_IMAGE_STATIC
-@@ -67,6 +68,12 @@ struct PortSaveStateRanges {
+@@ -67,6 +68,14 @@ struct PortSaveStateRanges {
  	uint64_t ranges[2048][2];
  };
  __attribute__((used)) static const volatile PortSaveStateRanges kRanges = { "SMSSTATE-RANGES", {}, 0, 0, {} };
@@ -3087,11 +3087,13 @@ index 33a62af..cfdccaa 100644
 +// by as much as it moves this. The Vita loads its program away from the link
 +// addresses (the data segment moves on its own), and the unmoved ranges
 +// crashed the first save.
-+extern "C" __attribute__((used)) volatile uint32_t port_savestate_anchor = 0x53415645;
++extern "C" {
++__attribute__((used)) volatile uint32_t port_savestate_anchor = 0x53415645;
++}
  
  namespace {
  
-@@ -114,6 +121,12 @@ double now_seconds()
+@@ -114,6 +123,12 @@ double now_seconds()
  	return t.tv_sec + t.tv_nsec / 1e9;
  }
  
@@ -3104,7 +3106,7 @@ index 33a62af..cfdccaa 100644
  uint32_t range_count()
  {
  	const uint32_t n = kRanges.count;
-@@ -564,6 +577,49 @@ int port_savestate_save(const PortSaveStatePortable* portable)
+@@ -564,6 +579,41 @@ int port_savestate_save(const PortSaveStatePortable* portable)
  		job->small.push_back(savestate::make_chunk("THMB", png.data(), png.size(), false));
  	job->small.push_back(savestate::make_chunk("INFO", &info, sizeof info, false));
  	job->small.push_back(savestate::make_chunk("PORT", portable, sizeof *portable, false));
@@ -3112,8 +3114,9 @@ index 33a62af..cfdccaa 100644
 +	// The Vita has no room for copies of MEM1 and ARAM (40 MiB): compress
 +	// them straight from the game's memory and write the file here, on the
 +	// game's thread between two frames (the game waits a moment).
-+	bool roomy = true;
-+	if (exact) try {
++	// (no exceptions here: the profiling build has them off; the heap is
++	// 192 MiB, far more than the compressed state)
++	if (exact) {
 +		const std::vector<ThreadSig> threads = thread_sigs();
 +		job->small.push_back(
 +		    savestate::make_chunk("THRD", threads.data(), threads.size() * sizeof(ThreadSig), false));
@@ -3132,15 +3135,6 @@ index 33a62af..cfdccaa 100644
 +			globals.insert(globals.end(), a, b);
 +		}
 +		job->small.push_back(savestate::make_chunk("GLOB", globals.data(), globals.size(), true));
-+	} catch (const std::bad_alloc&) {
-+		roomy = false;
-+	}
-+	if (!roomy) {
-+		port_log("[savestate] not enough memory to save %s\n", job->path.c_str());
-+		set_message("Not enough memory to save the state");
-+		delete job;
-+		g_writing = false;
-+		return 0;
 +	}
 +	port_log("[savestate] saving %s (%s)\n", job->path.c_str(), exact ? "exact" : "position only");
 +	const bool ok = savestate::write_file(job->path, job->small);
@@ -3154,7 +3148,7 @@ index 33a62af..cfdccaa 100644
  	if (exact) {
  		const std::vector<ThreadSig> threads = thread_sigs();
  		job->small.push_back(
-@@ -575,8 +631,8 @@ int port_savestate_save(const PortSaveStatePortable* portable)
+@@ -575,8 +625,8 @@ int port_savestate_save(const PortSaveStatePortable* portable)
  			job->aram.assign(aram, aram + aramSize);
  		job->globals.reserve(info.globalsSize);
  		for (uint32_t i = 0; i < range_count(); i++) {
@@ -3165,7 +3159,7 @@ index 33a62af..cfdccaa 100644
  			job->globals.insert(job->globals.end(), a, b);
  		}
  	}
-@@ -661,7 +717,7 @@ int port_savestate_load_exact(const char* path, PortSaveStatePortable* portable,
+@@ -661,7 +711,7 @@ int port_savestate_load_exact(const char* path, PortSaveStatePortable* portable,
  	}
  	size_t at = 0;
  	for (uint32_t i = 0; i < range_count(); i++) {
