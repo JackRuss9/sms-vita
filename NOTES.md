@@ -22,10 +22,17 @@ from here in a new session.
    block for every index but 0: skinning, texture matrices (heat haze, the
    balloon's "B"). Now int(floor(x + 0.5)); confirmed on the Vita. Skinning
    is on the GPU again (SMS_VITA_CPU_SKIN=1 or debug view 1: on the CPU).
-2. File select: the sea looks wrong since the fix above (white/blue bands).
-   A trace was taken (frame 495; the half-size copy at the end of the frame
-   is drawn back); its pictures came as .7z, which this environment could
-   not open: ask for a .zip.
+2. File select sea (white streaks): the trace (frame 495) shows the scene is
+   right until draw 144, an ortho fan (8 vertices, centre (320,224)) that
+   samples the previous frame's half-size copy (0x82e3fe60, RGB565) with
+   colour = vertex colour * texture, alpha = vertex alpha (chan ctrl 0441,
+   the listed vertices have alpha 0), blend SRC_ALPHA/INV_SRC_ALPHA. On the
+   GC it barely shows; on the Vita it replaces the whole screen with the
+   copy, i.e. it draws as if alpha were 255. The generated shaders look
+   right (checked with the host harness), so suspect the blend state
+   actually applied by vitaGL (the glc cache vs. vitaGL) or the vertex alpha
+   reaching the GPU. Next: in traces, log every vertex's alpha and read the
+   blend state back from vitaGL (glGetIntegerv GL_BLEND_SRC_ALPHA, ...).
 3. Performance: ~10 fps at the airport, ~18 at the file select. EFB copies
    take ~30% of GPU-side time, "unk3C" ~25 ms; draws ~20%.
 4. No sound output (sceAudioOut), movies skipped (SMS_SKIP_MOVIES=1),
