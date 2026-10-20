@@ -80,6 +80,12 @@ from here in a new session.
    1 KB, xfn normals 0.5 KB, xfq post 1 KB, xfl lights 0.6 KB; BUFFER[n] ->
    binding n via vita/vitagl-patches/0003), each streamed only when its
    section changed (markXfMemDirty(addr) sets a bit per section).
+   Result (4ca4d6c, no glitches): stream KiB 1938 -> ~780 a frame, stream
+   12 -> ~7 ms; Delfino a steady 6.0-6.2 fps (about +3%).
+   Next: vitaGL's HAVE_VERTEX_LAYOUT_CACHE (was off: every draw hashed its
+   vertex attributes to find the patched vertex program), 32 entries.
+   Note: "move (x4.0)": at ~6 fps the game runs ~4 simulation ticks a drawn
+   frame; rendering (gx list ~73 + gx post ~42 ms) is what costs.
    Older: ~10 fps at the airport, ~18 at the file select. EFB copies
    take ~30% of GPU-side time, "unk3C" ~25 ms; draws ~20%.
 4. Movies play fine with sound (user, SMS_SKIP_MOVIES off); the screen dimmed

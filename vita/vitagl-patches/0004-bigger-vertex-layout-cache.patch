@@ -1,0 +1,13 @@
+diff --git a/source/custom_shaders.c b/source/custom_shaders.c
+index c609979..ef50ca1 100644
+--- a/source/custom_shaders.c
++++ b/source/custom_shaders.c
+@@ -395,7 +395,7 @@ typedef struct {
+ 	SceGxmVertexProgram *vprog;
+ } vertex_layout_cache_entry;
+ 
+-#define VERTEX_LAYOUT_CACHE_ENTRIES 4
++#define VERTEX_LAYOUT_CACHE_ENTRIES 32 // (sms-vita: 4) a power of two; dozens of programs a frame
+ static uint32_t vertex_program_layout_current_ver = 0;
+ static vertex_layout_cache_entry vertex_layout_cache[VERTEX_LAYOUT_CACHE_ENTRIES] = {};
+ static uint8_t vertex_layout_cache_id = 0;

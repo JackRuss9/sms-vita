@@ -78,9 +78,13 @@ fi
 #                       is compiled once (ux0:data/sms/shader_cache)
 #   STORE_DEPTH_STENCIL depth buffers kept between scenes: the GameCube's EFB
 #                       keeps its depth across copies, which end a scene here
+#   HAVE_VERTEX_LAYOUT_CACHE  a draw with the program and vertex layout of a
+#                       recent one reuses its patched vertex program instead
+#                       of hashing its attributes again (32 entries:
+#                       vita/vitagl-patches/0004)
 #   VGL_LOG=1 ./build.sh   also logs vitaGL's errors to ux0:data/vitaGL.log
 VGL_COMMIT=7635e3ceb3c52e34ca2e51d2281628d6c756a35b
-VGL_FLAGS="HAVE_SHARK_LOG=1 HAVE_SHADER_CACHE=1 STORE_DEPTH_STENCIL=1"
+VGL_FLAGS="HAVE_SHARK_LOG=1 HAVE_SHADER_CACHE=1 STORE_DEPTH_STENCIL=1 HAVE_VERTEX_LAYOUT_CACHE=1"
 if [[ "${VGL_LOG:-0}" == "1" ]]; then
   VGL_FLAGS="$VGL_FLAGS LOG_ERRORS=2"
 else
