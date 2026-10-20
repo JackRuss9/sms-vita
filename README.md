@@ -23,7 +23,7 @@ slow one.
 | Square / Triangle | X / Y |
 | R / L | R / L (full press: FLUDD stands and aims) |
 | touch held on the rear pad | R light press (FLUDD sprays while Mario runs) |
-| Select + R / Select + L | save a state (in the pause menu: the state menu) / load the newest state |
+| Up + R / Down + L | save a state (in the pause menu: the state menu) / load the newest state |
 | Start / Select | Start / Z |
 | D-pad | D-pad |
 

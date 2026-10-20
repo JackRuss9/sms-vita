@@ -2779,7 +2779,7 @@ index 61b058a..7a1e1ae 100644
 +// scheduler enabled): the DSP worker (audio/dsp_hle.cpp) waits this way.
 +extern "C" int port_os_can_block(void) { return !g_in_irq && !g_sched_disabled && g_cur != NULL; }
 diff --git a/platform/pad/pad.cpp b/platform/pad/pad.cpp
-index 833c67d..53fb1ca 100644
+index 833c67d..f67797d 100644
 --- a/platform/pad/pad.cpp
 +++ b/platform/pad/pad.cpp
 @@ -807,6 +807,14 @@ extern "C" int port_pad_savestate_labels(int style, char labels[2][16])
@@ -2787,10 +2787,10 @@ index 833c67d..53fb1ca 100644
  	init();
  	labels[0][0] = labels[1][0] = 0;
 +#ifdef __vita__
-+	// the Vita's controls (vita/src/vita_pad.cpp): Select + R saves (in the
-+	// pause menu, opens the state menu), Select + L loads the newest
++	// the Vita's controls (vita/src/vita_pad.cpp): Up + R saves (in the
++	// pause menu, opens the state menu), Down + L loads the newest
 +	(void)style;
-+	snprintf(labels[0], 16, "SELECT");
++	snprintf(labels[0], 16, "UP");
 +	snprintf(labels[1], 16, "R");
 +	return 2;
 +#endif

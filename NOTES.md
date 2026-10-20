@@ -62,7 +62,7 @@ from here in a new session.
    reason 0x30004 = data abort, PC at word 30) and THREAD_REG_INFO (tid,
    r0-r12, sp, lr, pc, cpsr); return addresses: odd words on the stack.
 
-- Save states: Select + R / Select + L (vita_pad.cpp); on the Vita written
+- Save states: Up + R / Down + L (vita_pad.cpp); on the Vita written
   synchronously from live memory (savestate.cpp, no 40 MiB copies).
 
 ## Options (env.txt)

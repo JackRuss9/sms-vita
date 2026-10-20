@@ -7,7 +7,7 @@
 //   Square       X                    Triangle     Y
 //   R            R (full press)       L            L (full press)
 //   rear touch   R (light press)
-//   Select + R   save a state (pause menu: the state menu); Select + L: load the newest
+//   Up + R       save a state (pause menu: the state menu); Down + L: load the newest
 //   Start        Start                Select       Z
 //   D-pad        D-pad
 //
@@ -142,19 +142,22 @@ extern "C" void sms_vita_pad_read(void* status)
 		{SCE_CTRL_UP, PAD_BUTTON_UP},      {SCE_CTRL_DOWN, PAD_BUTTON_DOWN}, {SCE_CTRL_LEFT, PAD_BUTTON_LEFT},
 		{SCE_CTRL_RIGHT, PAD_BUTTON_RIGHT},
 	};
-	// Save states (the port's, platform/savestate): Select + R saves one (in
-	// the pause menu, opens the state menu); Select + L loads the newest.
-	// While Select is held with L or R, none of the three reach the game.
-	const bool sel = c.buttons & SCE_CTRL_SELECT;
-	const bool saveCombo = sel && (c.buttons & SCE_CTRL_RTRIGGER), loadCombo = sel && (c.buttons & SCE_CTRL_LTRIGGER);
+	// Save states (the port's, platform/savestate): Up + R saves one (in the
+	// pause menu, opens the state menu); Down + L loads the newest. While a
+	// pair is held, neither button reaches the game (the game leaves the
+	// D-pad unused in play).
+	const bool saveCombo = (c.buttons & SCE_CTRL_UP) && (c.buttons & SCE_CTRL_RTRIGGER);
+	const bool loadCombo = (c.buttons & SCE_CTRL_DOWN) && (c.buttons & SCE_CTRL_LTRIGGER);
 	if (saveCombo && !g_saveCombo)
 		port_savestate_hotkey(0);  // PORT_SAVESTATE_HOTKEY_SAVE
 	if (loadCombo && !g_loadCombo)
 		port_savestate_hotkey(1);  // PORT_SAVESTATE_HOTKEY_LOAD_NEWEST
 	g_saveCombo = saveCombo;
 	g_loadCombo = loadCombo;
-	if (sel && (c.buttons & (SCE_CTRL_LTRIGGER | SCE_CTRL_RTRIGGER)))
-		c.buttons &= ~(SCE_CTRL_SELECT | SCE_CTRL_LTRIGGER | SCE_CTRL_RTRIGGER);
+	if (saveCombo)
+		c.buttons &= ~(SCE_CTRL_UP | SCE_CTRL_RTRIGGER);
+	if (loadCombo)
+		c.buttons &= ~(SCE_CTRL_DOWN | SCE_CTRL_LTRIGGER);
 	for (const auto& m : kMap)
 		if (c.buttons & m.vita)
 			s.button |= m.gc;
