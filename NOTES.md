@@ -14,7 +14,13 @@ from here in a new session.
 - Shadows (GXSetDstAlpha): written by the fragment shader as a uniform
   (u_dstalpha), since the Vita has no constant blend factor (vitaGL rejects
   GL_CONSTANT_ALPHA and keeps the previous blend state).
-- Audio is mixed (DSP HLE on its own thread) but not output yet.
+- Sound: DSP HLE mixing on its own thread, output by sceAudioOut (BGM port,
+  32 kHz, 512-frame buffers, thread sms_audio on core 2; platform/audio/ai.cpp,
+  open_vita_audio). Untested on the Vita yet.
+- FLUDD: R is a light or full press by the left stick when pressed
+  (vita_pad.cpp). Home screen pictures in vita/livearea/ (original art;
+  make.py for the user's own). Touch debug tools need SMS_VITA_DEBUG_TOUCH=1.
+- sms.log's second line names the commit built.
 
 ## Open problems
 1. FIXED (index probe): on the Vita, int() in a shader rounds to nearest
@@ -22,7 +28,7 @@ from here in a new session.
    block for every index but 0: skinning, texture matrices (heat haze, the
    balloon's "B"). Now int(floor(x + 0.5)); confirmed on the Vita. Skinning
    is on the GPU again (SMS_VITA_CPU_SKIN=1 or debug view 1: on the CPU).
-2. File select sea (white with teal streaks): NOT the overlay draw (that
+2. FIXED (confirmed): file select sea (white with teal streaks): NOT the overlay draw (that
    was a wrong guess). Draw 143 of frame 495, the sea's additive sparkle
    layer (two scrolling I4 256x256 textures, mipmapped), computes alpha as
    (255 + a*b) * 2 and relies on the 8-bit wrap (254 + 2ab), so it is only
@@ -36,7 +42,8 @@ from here in a new session.
    point-sampled reductions of the game's last level.
 3. Performance: ~10 fps at the airport, ~18 at the file select. EFB copies
    take ~30% of GPU-side time, "unk3C" ~25 ms; draws ~20%.
-4. No sound output (sceAudioOut), movies skipped (SMS_SKIP_MOVIES=1),
+4. Movies skipped (SMS_SKIP_MOVIES=1; the game's own THP decoder in C, speed
+   on the Vita unmeasured; sceJpeg's hardware decoder is the fallback plan),
    copy write-backs off, EFB peeks stubbed (sun flare).
 
 5. FIXED (untested): crash on getting FLUDD. Data abort in vitaGL's

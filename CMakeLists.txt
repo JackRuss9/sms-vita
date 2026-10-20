@@ -11,10 +11,6 @@ if(NOT DEFINED CMAKE_TOOLCHAIN_FILE AND DEFINED ENV{VITASDK})
 endif()
 project(sms_vita VERSION 0.1.0 LANGUAGES C CXX)
 
-# the commit built (build.sh passes it), logged at start-up
-set(SMS_VITA_COMMIT "unknown" CACHE STRING "commit being built")
-set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/vita/src/vita_main.cpp PROPERTIES
-  COMPILE_DEFINITIONS "SMS_VITA_COMMIT=\"${SMS_VITA_COMMIT}\"")
 
 if(NOT VITA)
   message(FATAL_ERROR "Configure with VitaSDK: -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake (or use ./build.sh)")
@@ -65,6 +61,11 @@ set_source_files_properties(
   ${SMS_VITA_DIR}/src/posix_shims.cpp ${SMS_VITA_DIR}/src/printf_c99.cpp ${SMS_VITA_DIR}/src/vita_main.cpp
   ${SMS_VITA_DIR}/src/vita_perf.cpp ${SMS_VITA_DIR}/src/vita_pad.cpp
   TARGET_DIRECTORY sms PROPERTIES COMPILE_OPTIONS -fshort-enums)
+# The commit built (build.sh passes it), logged at start-up. The property is
+# set in the directory of the target that compiles the file (sms, in port/).
+set(SMS_VITA_COMMIT "unknown" CACHE STRING "commit being built")
+set_source_files_properties(${SMS_VITA_DIR}/src/vita_main.cpp TARGET_DIRECTORY sms PROPERTIES
+  COMPILE_DEFINITIONS "SMS_VITA_COMMIT=\"${SMS_VITA_COMMIT}\"")
 # vitaGL's header (and its GL types) only here; the graphics layer has its own.
 set_source_files_properties(${SMS_VITA_DIR}/src/vita_gl.cpp TARGET_DIRECTORY sms PROPERTIES
   COMPILE_OPTIONS -fshort-enums INCLUDE_DIRECTORIES "${SMS_VITA_DEPS}/include")
@@ -125,6 +126,7 @@ target_link_libraries(sms PRIVATE
   SceAppMgr_stub
   SceCtrl_stub
   SceTouch_stub
+  SceAudio_stub
   SceLibKernel_stub
   ${SMS_VITA_MODULEMGR}
   pthread
@@ -146,7 +148,18 @@ if(COMMAND vita_create_self)
   vita_create_self(eboot.bin ${CMAKE_BINARY_DIR}/sms UNSAFE)
   # The ELF comes from another directory's target: build it first.
   add_dependencies(sms-velf sms)
+  # The home screen's pictures: your own in livearea/ (vita/livearea/make.py)
+  # or the default ones in vita/livearea/.
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/livearea/icon0.png")
+    set(SMS_VITA_LIVEAREA "${CMAKE_CURRENT_SOURCE_DIR}/livearea")
+  else()
+    set(SMS_VITA_LIVEAREA "${SMS_VITA_DIR}/livearea")
+  endif()
   vita_create_vpk(sms.vpk ${SMS_VITA_TITLEID} eboot.bin
     VERSION 01.00
-    NAME "Super Mario Sunshine")
+    NAME "Super Mario Sunshine"
+    FILE ${SMS_VITA_LIVEAREA}/icon0.png sce_sys/icon0.png
+         ${SMS_VITA_LIVEAREA}/bg.png sce_sys/livearea/contents/bg.png
+         ${SMS_VITA_LIVEAREA}/startup.png sce_sys/livearea/contents/startup.png
+         ${SMS_VITA_LIVEAREA}/template.xml sce_sys/livearea/contents/template.xml)
 endif()

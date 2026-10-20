@@ -9,8 +9,16 @@
 //   Start        Start                Select       Z
 //   D-pad        D-pad
 //
-// SMS_VITA_SOFT_R=1 makes R a light press (FLUDD sprays while Mario runs);
-// L + R together then press it fully.
+// R and FLUDD: the GameCube's R is analog. A light press sprays while Mario
+// runs; a full press plants his feet to aim. By default R picks by the left
+// stick at the moment it is pressed: stick held, a light press (spray while
+// running) for as long as R stays down; stick centred, a full press (stand
+// and aim; the stick then aims). L + R is always a full press.
+// SMS_VITA_SOFT_R=1: R is always light (L + R full); SMS_VITA_SOFT_R=0:
+// always full (the old mapping).
+//
+// The touch tools below are off unless SMS_VITA_DEBUG_TOUCH=1 (a stray touch
+// started a trace, which stalls the game for seconds).
 //
 // A tap on the rear touch pad cycles the renderer's debug views
 // (sms_vita_gx_debug, read by sms-port's gx_render.cpp; the number of the view
@@ -72,7 +80,8 @@ int8_t axis(uint8_t v, bool invert)
 	return (int8_t)d;
 }
 
-bool g_init, g_softR, g_touching, g_touchingFront;
+bool g_init, g_touching, g_touchingFront, g_rHeld, g_rLight, g_debugTouch;
+int g_softRMode = 2;  // 0 always full, 1 always light, 2 by the stick
 
 } // namespace
 
@@ -85,16 +94,20 @@ extern "C" void sms_vita_pad_read(void* status)
 		g_init = true;
 		sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
 		const char* e = getenv("SMS_VITA_SOFT_R");
-		g_softR = e && *e && strcmp(e, "0") != 0;
-		sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
-		sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
+		g_softRMode = !e || !*e ? 2 : strcmp(e, "0") == 0 ? 0 : 1;
+		const char* dt = getenv("SMS_VITA_DEBUG_TOUCH");
+		g_debugTouch = dt && *dt && strcmp(dt, "0") != 0;
+		if (g_debugTouch) {
+			sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
+			sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
+		}
 		const char* d = getenv("SMS_VITA_GX_DEBUG");
 		if (d && *d >= '0' && *d <= '3')
 			sms_vita_gx_debug = *d - '0';
 	}
 	SceTouchData t;
 	memset(&t, 0, sizeof t);
-	if (sceTouchPeek(SCE_TOUCH_PORT_BACK, &t, 1) >= 0) {
+	if (g_debugTouch && sceTouchPeek(SCE_TOUCH_PORT_BACK, &t, 1) >= 0) {
 		const bool touching = t.reportNum > 0;
 		if (touching && !g_touching) {
 			sms_vita_gx_debug = (sms_vita_gx_debug + 1) % 4;
@@ -103,7 +116,7 @@ extern "C" void sms_vita_pad_read(void* status)
 		g_touching = touching;
 	}
 	memset(&t, 0, sizeof t);
-	if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) >= 0) {
+	if (g_debugTouch && sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) >= 0) {
 		const bool touching = t.reportNum > 0;
 		if (touching && !g_touchingFront) {
 			GXPC_TraceNextFrame("ux0:data/sms/gx_trace.txt");
@@ -133,12 +146,18 @@ extern "C" void sms_vita_pad_read(void* status)
 	if (s.button & PAD_BUTTON_B)
 		s.analogB = 255;
 	const bool l = c.buttons & SCE_CTRL_LTRIGGER, r = c.buttons & SCE_CTRL_RTRIGGER;
-	if (l && !(g_softR && r)) {
+	const int8_t lx = axis(c.lx, false), ly = axis(c.ly, true);
+	const int8_t rx = axis(c.rx, false), ry = axis(c.ry, true);
+	if (r && !g_rHeld)  // the press's kind, chosen as R goes down
+		g_rLight = g_softRMode == 1 || (g_softRMode == 2 && (lx * lx + ly * ly) > 24 * 24);
+	g_rHeld = r;
+	const bool softR = g_softRMode != 0 && g_rLight;
+	if (l && !(softR && r)) {
 		s.button |= PAD_TRIGGER_L;
 		s.triggerLeft = 255;
 	}
 	if (r) {
-		if (g_softR && !l) {
+		if (softR && !l) {
 			if (s.triggerRight < 150)
 				s.triggerRight = 150;
 		} else {
@@ -146,8 +165,6 @@ extern "C" void sms_vita_pad_read(void* status)
 			s.triggerRight = 255;
 		}
 	}
-	const int8_t lx = axis(c.lx, false), ly = axis(c.ly, true);
-	const int8_t rx = axis(c.rx, false), ry = axis(c.ry, true);
 	if (lx || ly) {
 		s.stickX = lx;
 		s.stickY = ly;

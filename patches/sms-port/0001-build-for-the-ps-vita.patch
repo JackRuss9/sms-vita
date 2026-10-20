@@ -294,6 +294,80 @@ index 92fc44f..24d98c5 100644
  #include "mp_socket.h"
  
  #include <stdio.h>
+diff --git a/platform/audio/ai.cpp b/platform/audio/ai.cpp
+index c85815a..85b1181 100644
+--- a/platform/audio/ai.cpp
++++ b/platform/audio/ai.cpp
+@@ -35,6 +35,10 @@
+ #include <pthread.h>
+ #include <time.h>
+ #include <vector>
++#ifdef __vita__
++#include <psp2/audioout.h>
++#include <psp2/kernel/threadmgr.h>
++#endif
+ 
+ extern "C" int port_audio_dsp_frame_pending(void) __attribute__((weak));
+ extern "C" int GXPC_GetSpeed(void) __attribute__((weak));
+@@ -219,8 +223,50 @@ void* null_clock(void*)
+ 	return NULL;
+ }
+ 
++#ifdef __vita__
++// The Vita: a BGM port at the DAC's 32 kHz (the main port takes 48 kHz only),
++// fed from the FIFO by a thread of its own; sceAudioOutOutput blocks until
++// the previous buffer has started playing, so it paces itself.
++const int kVitaGrain = 512; // frames per output buffer (a multiple of 64), 16 ms
++int g_vitaPort = -1;
++
++int vita_audio_thread(SceSize, void*)
++{
++	static int16_t buf[2][kVitaGrain * 2];
++	for (int n = 0;; n ^= 1) {
++		sdl_callback(nullptr, (uint8_t*)buf[n], kVitaGrain * 4);
++		sceAudioOutOutput(g_vitaPort, buf[n]);
++	}
++	return 0;
++}
++
++bool open_vita_audio()
++{
++	g_vitaPort = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM, kVitaGrain, (int)kRate, SCE_AUDIO_OUT_MODE_STEREO);
++	if (g_vitaPort < 0) {
++		port_log("[audio] sceAudioOutOpenPort failed: 0x%08x\n", (unsigned)g_vitaPort);
++		return false;
++	}
++	int vol[2] = {SCE_AUDIO_VOLUME_0DB, SCE_AUDIO_VOLUME_0DB};
++	sceAudioOutSetVolume(g_vitaPort, (SceAudioOutChannelFlag)(SCE_AUDIO_VOLUME_FLAG_L_CH | SCE_AUDIO_VOLUME_FLAG_R_CH), vol);
++	// above the game's threads, on the third core (the game's CPU runs on the
++	// first, the DSP mixer and GPU work around it)
++	SceUID th = sceKernelCreateThread("sms_audio", vita_audio_thread, 64, 0x4000, 0, SCE_KERNEL_CPU_MASK_USER_2, NULL);
++	if (th < 0 || sceKernelStartThread(th, 0, NULL) < 0) {
++		port_log("[audio] the output thread did not start: 0x%08x\n", (unsigned)th);
++		sceAudioOutReleasePort(g_vitaPort);
++		return false;
++	}
++	port_log("[audio] Vita output: %u Hz, %d-frame buffers\n", (unsigned)kRate, kVitaGrain);
++	return true;
++}
++#endif
++
+ bool open_sdl()
+ {
++#ifdef __vita__
++	return open_vita_audio();
++#else
+ #ifdef _WIN32
+ 	void* h = dlopen("SDL2.dll", RTLD_NOW | RTLD_GLOBAL);
+ #elif defined(__APPLE__)
+@@ -269,6 +315,7 @@ bool open_sdl()
+ 	pa(dev, 0);
+ 	port_log("[audio] SDL output: %d Hz, %u-frame device buffer\n", have.freq, have.samples);
+ 	return true;
++#endif
+ }
+ 
+ void init_output()
 diff --git a/platform/audio/dsp_hle.cpp b/platform/audio/dsp_hle.cpp
 index 65b07f9..d475cf1 100644
 --- a/platform/audio/dsp_hle.cpp

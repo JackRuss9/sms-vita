@@ -5,7 +5,7 @@ A PS Vita build of the [Super Mario Sunshine PC port](https://github.com/chasem-
 own disc image (GMSE01, North America, Rev 0; `.iso`, `.gcm` or Dolphin `.ciso`).
 
 **Status: first renderer.** The game draws through vitaGL (OpenGL on the Vita's
-GPU) with shaders generated in Cg; no sound output yet. `SMS_VITA_NULL_GL=1`
+GPU) with shaders generated in Cg, with sound (sceAudioOut, 32 kHz). `SMS_VITA_NULL_GL=1`
 in `env.txt` goes back to drawing nothing, to measure the CPU alone.
 
 **Needed on the Vita:** `ur0:data/libshacccg.suprx`, the system's shader
@@ -21,16 +21,28 @@ slow one.
 | left stick / right stick | control stick / C stick |
 | Cross / Circle | A / B |
 | Square / Triangle | X / Y |
-| R / L | R / L (full press) |
+| R | R: with the left stick held, a light press (FLUDD sprays while Mario runs); with it centred, a full press (stand and aim) |
+| L / L + R | L / R full press |
 | Start / Select | Start / Z |
 | D-pad | D-pad |
 
 Screen: SMS_ASPECT=stretch in env.txt stretches the 4:3 picture over the
 whole screen; SMS_WIDESCREEN=16:9 renders a wider view instead (more to draw).
 
-A tap on the rear touch pad cycles the renderer's debug views (their number
-shows as small squares in the top-left corner); a tap on the front screen traces
-the next frame's draws to `ux0:data/sms/gx_trace.txt` (see `vita/src/vita_pad.cpp`).
+SMS_VITA_SOFT_R=1 makes R always the light press, SMS_VITA_SOFT_R=0 always the
+full one.
+
+With SMS_VITA_DEBUG_TOUCH=1, a tap on the rear touch pad cycles the renderer's
+debug views (their number shows as small squares in the top-left corner) and a
+tap on the front screen traces the next frame's draws to
+`ux0:data/sms/gx_trace.txt` (see `vita/src/vita_pad.cpp`).
+
+## Home screen pictures
+
+`vita/livearea/` holds the bubble and LiveArea pictures (original artwork).
+To use your own: `python3 vita/livearea/make.py icon.png background.png`
+(any picture format; it crops and converts them into `livearea/`), then
+`./build.sh`.
 
 ## Layout
 
@@ -43,6 +55,7 @@ the next frame's draws to `ux0:data/sms/gx_trace.txt` (see `vita/src/vita_pad.cp
 | `vita/vitagl-patches/` | our changes to vitaGL |
 | `vita/include/` | headers newlib lacks (dlfcn.h, execinfo.h, sys/mman.h) |
 | `vita/data/` | files for `ux0:data/sms/` (test settings) |
+| `vita/livearea/` | the home screen pictures, and `make.py` for your own |
 
 The structure and parts of `vita/` follow [sms-switch](https://github.com/chasem-dev/sms-switch)
 (MIT licence), and the MEM1 relocation patches come from the PC port's Android branch.

@@ -1,11 +1,15 @@
-# Playing with the real renderer. Copy to ux0:data/sms/env.txt (or delete
-# env.txt: these are the defaults anyway, apart from the movies).
+# Settings for ux0:data/sms/env.txt (one NAME=value per line; # starts a
+# comment). Without env.txt everything is at its default.
 #
-# The opening movies are skipped for now (their decoding is slow).
+# Movies: skipped here; delete the line (or set 0) to play them.
 SMS_SKIP_MOVIES=1
-# Uncomment to measure without drawing (the old black-screen test):
-# SMS_VITA_NULL_GL=1
-# R as a light press (FLUDD sprays while Mario runs; L+R presses fully):
+# Screen: a wider view (slower), or the 4:3 picture stretched:
+# SMS_WIDESCREEN=16:9
+# SMS_ASPECT=stretch
+# Sound volume, 0-100 (SMS_AUDIO=0: no sound):
+# SMS_VOLUME=100
+# R: 1 always a light press (spray while running; L+R full), 0 always full.
+# Default: by the left stick when R is pressed.
 # SMS_VITA_SOFT_R=1
-# Log which shader features the Vita's compiler accepts (start-up only):
-SMS_VITA_SHADER_PROBE=1
+# Touch debug tools (rear: debug views; front: trace a frame):
+# SMS_VITA_DEBUG_TOUCH=1
