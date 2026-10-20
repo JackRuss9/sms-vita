@@ -181,7 +181,17 @@ extern "C" int __wrap_pthread_create(pthread_t* th, const pthread_attr_t* attr, 
 	s->fn = fn;
 	s->arg = arg;
 	s->index = g_started.fetch_add(1) + 1;
+	// Threads made without attributes (std::thread: the GL thread, which
+	// compiles shaders) get 1 MiB of stack, not the small default.
+	pthread_attr_t big;
+	if (!attr) {
+		pthread_attr_init(&big);
+		pthread_attr_setstacksize(&big, 1u << 20);
+		attr = &big;
+	}
 	const int r = __real_pthread_create(th, attr, trampoline, s);
+	if (attr == &big)
+		pthread_attr_destroy(&big);
 	if (r != 0)
 		free(s);
 	return r;

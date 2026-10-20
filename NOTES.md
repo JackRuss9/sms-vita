@@ -45,6 +45,13 @@ from here in a new session.
    (scheduler spin, default 100; 0 never spins); the perf line '(swap)' is
    the time in vglSwapBuffers (GPU wait). Before: Delfino ~7-9 fps, Main
    thread busy ~55%, T2-T12 4% each, gx ~68% of which copies ~40%.
+   Test results (Delfino, 16:9, build 5f08ada): baseline 6.4 fps, Main 78%,
+   gx list ~68 + gx post ~40 ms of ~146 ms, (swap) 0.2 ms: NOT GPU-bound.
+   SMS_GX_SCALE=0.75: 6.9 fps (+8%). SMS_OS_SPIN_US=0: no change. NULL_GL
+   crashed at the title (not looked into). So the CPU side of GX (790 draws a
+   frame: our translation + vitaGL's per-draw cost) is the bottleneck. Next:
+   SMS_VITA_GL_THREAD=1 (gx_glthread on the Vita: vitaGL calls on another
+   core) and a profile (SMS_VITA_PROFILE=1 ./build.sh).
    Older: ~10 fps at the airport, ~18 at the file select. EFB copies
    take ~30% of GPU-side time, "unk3C" ~25 ms; draws ~20%.
 4. Movies play fine with sound (user, SMS_SKIP_MOVIES off); the screen dimmed

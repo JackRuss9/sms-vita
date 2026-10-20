@@ -642,7 +642,7 @@ index 2c62b5e..d05ae0a 100644
  };
  bool shaderHasEarlyFragmentTests();
 diff --git a/platform/gx/src/gx_platform.cpp b/platform/gx/src/gx_platform.cpp
-index 86098b1..5c0b4a2 100644
+index 86098b1..e47fd0d 100644
 --- a/platform/gx/src/gx_platform.cpp
 +++ b/platform/gx/src/gx_platform.cpp
 @@ -664,6 +664,13 @@ void onDisplayCopy(const void* xfb) {
@@ -682,7 +682,7 @@ index 86098b1..5c0b4a2 100644
      if (envTrue("SMS_VSYNC")) s_vsync = strcmp(getenv("SMS_VSYNC"), "adaptive") == 0 ? -1 : 1;
      bool headless;
      if (s_forceHeadless >= 0) headless = s_forceHeadless != 0;
-@@ -796,6 +809,14 @@ int GXPC_InitAuto(float efbScale) {
+@@ -796,6 +809,22 @@ int GXPC_InitAuto(float efbScale) {
          logmsg("headless OpenGL context ready");
          return 1;
      }
@@ -691,22 +691,39 @@ index 86098b1..5c0b4a2 100644
 +    // The Vita build supplies its own GL entry points (sms-vita, vita/src).
 +    if (GXPC_Init(sms_vita_gl_get_proc, efbScale)) {
 +        s_mode = MODE_HEADLESS;
++        // SMS_VITA_GL_THREAD=1: vitaGL's calls on a thread of their own (on
++        // another core), the game's thread only queueing them (gx_glthread.h).
++        // vitaGL has no contexts to move: the thread just becomes the one
++        // that calls it.
++        if (envTrue("SMS_VITA_GL_THREAD") && glt::start([](void*) {}, nullptr)) {
++            glt::installProxies();
++            logmsg("GL thread on");
++        }
 +        logmsg("Vita renderer ready");
 +        return 1;
 +    }
  #endif
      (void)headless;
      logmsg("no OpenGL context could be created; rendering is disabled");
-@@ -803,6 +824,21 @@ int GXPC_InitAuto(float efbScale) {
+@@ -803,6 +832,30 @@ int GXPC_InitAuto(float efbScale) {
  }
  
  void GXPC_Present(const void* xfb) {
 +#ifdef __vita__
 +    if (sms_vita_gl_active()) {  // the XFB scaled into the Vita's screen, then shown
 +        const double t0 = nowSeconds();
-+        GXPC_PresentXFB(xfb, 960, 544);
-+        const double t1 = nowSeconds();
-+        sms_vita_gl_swap();
++        double t1 = 0;
++        if (glt::active()) {  // on the GL thread, after the frame's queued work
++            glt::sync([&] {
++                GXPC_PresentXFB(xfb, 960, 544);
++                t1 = nowSeconds();
++                sms_vita_gl_swap();
++            });
++        } else {
++            GXPC_PresentXFB(xfb, 960, 544);
++            t1 = nowSeconds();
++            sms_vita_gl_swap();
++        }
 +        const double t2 = nowSeconds();
 +        g_presentSeconds += t1 - t0;
 +        g_swapSeconds += t2 - t1;
