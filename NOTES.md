@@ -42,8 +42,8 @@ from here in a new session.
    point-sampled reductions of the game's last level.
 3. Performance: ~10 fps at the airport, ~18 at the file select. EFB copies
    take ~30% of GPU-side time, "unk3C" ~25 ms; draws ~20%.
-4. Movies skipped (SMS_SKIP_MOVIES=1; the game's own THP decoder in C, speed
-   on the Vita unmeasured; sceJpeg's hardware decoder is the fallback plan),
+4. Movies play fine with sound (user, SMS_SKIP_MOVIES off); the screen dimmed
+   during them: sceKernelPowerTick every 60 frames now (vita_gl.cpp swap).
    copy write-backs off, EFB peeks stubbed (sun flare).
 
 5. FIXED (untested): crash on getting FLUDD. Data abort in vitaGL's

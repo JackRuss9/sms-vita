@@ -499,4 +499,10 @@ extern "C" void sms_vita_gl_swap(void)
 	if (sms_vita_gx_debug > 0)
 		drawDebugMark(sms_vita_gx_debug);
 	vglSwapBuffers(GL_FALSE);
+	// Keep the screen bright and the Vita awake while the game shows frames:
+	// without buttons pressed (a movie, a cutscene) the system dimmed the
+	// screen. Once every 60 frames resets its dim, screen-off and sleep timers.
+	static unsigned frames = 0;
+	if (frames++ % 60 == 0)
+		sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
 }
