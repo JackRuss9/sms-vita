@@ -267,6 +267,114 @@ void probeCompiler()
 	}
 }
 
+// SMS_VITA_SHADER_PROBE=1 also: which row of a float4 array a vertex shader
+// reads for a computed index, drawn into a 4x1 target and read back. Row r
+// of the array holds r/255, so a pixel's red * 255 is the row that was read.
+// Indices 0, 1, 5 and 33, for the array in a uniform buffer (as the
+// generated shaders keep the XF block) and as a default uniform array, the
+// index from a uniform and from a vertex attribute.
+void probeIndexing()
+{
+	static const char* kFs = "float4 main(float4 c : COLOR0) : COLOR { return c; }";
+	static const struct {
+		const char* what;
+		bool buffer, attr;
+		const char* vs;
+	} kTests[] = {
+		{"buffer, uniform index", true, false,
+		 "uniform float4 xf[64] : BUFFER[0];\nuniform float u_i;\n"
+		 "void main(float2 a_pos, out float4 o : POSITION, out float4 c : COLOR0) {\n"
+		 "  int i = int(u_i + 0.5); c = xf[i]; o = float4(a_pos, 0.0, 1.0); }"},
+		{"buffer, attribute index", true, true,
+		 "uniform float4 xf[64] : BUFFER[0];\n"
+		 "void main(float2 a_pos, float4 a_i, out float4 o : POSITION, out float4 c : COLOR0) {\n"
+		 "  int i = int(a_i.x + 0.5); c = xf[i]; o = float4(a_pos, 0.0, 1.0); }"},
+		{"buffer, uniform index x4", true, false,
+		 "uniform float4 xf[64] : BUFFER[0];\nuniform float u_i;\n"
+		 "void main(float2 a_pos, out float4 o : POSITION, out float4 c : COLOR0) {\n"
+		 "  int i = int(u_i + 0.5); c = xf[i * 4]; o = float4(a_pos, 0.0, 1.0); }"},
+		{"default uniform, uniform index", false, false,
+		 "uniform float4 xd[64];\nuniform float u_i;\n"
+		 "void main(float2 a_pos, out float4 o : POSITION, out float4 c : COLOR0) {\n"
+		 "  int i = int(u_i + 0.5); c = xd[i]; o = float4(a_pos, 0.0, 1.0); }"},
+		{"default uniform, attribute index", false, true,
+		 "uniform float4 xd[64];\n"
+		 "void main(float2 a_pos, float4 a_i, out float4 o : POSITION, out float4 c : COLOR0) {\n"
+		 "  int i = int(a_i.x + 0.5); c = xd[i]; o = float4(a_pos, 0.0, 1.0); }"},
+	};
+	static const int kIdx[4] = {0, 1, 5, 33};
+	static float rows[64 * 4];
+	for (int r = 0; r < 64; r++)
+		for (int c = 0; c < 4; c++)
+			rows[r * 4 + c] = c == 3 ? 1.0f : float(r) / 255.0f;
+
+	GLuint tex, fbo, ubo, vbo;
+	glGenTextures(1, &tex);
+	glBindTexture(GL_TEXTURE_2D, tex);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 4, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+	glGenFramebuffers(1, &fbo);
+	glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+	glGenBuffers(1, &ubo);
+	glBindBuffer(GL_UNIFORM_BUFFER, ubo);
+	glBufferData(GL_UNIFORM_BUFFER, sizeof rows, rows, GL_STATIC_DRAW);
+	glBindBufferBase(GL_UNIFORM_BUFFER, 0, ubo);
+	static const float quad[8] = {-1, -1, 1, -1, -1, 1, 1, 1};
+	glGenBuffers(1, &vbo);
+	glBindBuffer(GL_ARRAY_BUFFER, vbo);
+	glBufferData(GL_ARRAY_BUFFER, sizeof quad, quad, GL_STATIC_DRAW);
+	glDisable(GL_BLEND);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_CULL_FACE);
+	glDisable(GL_SCISSOR_TEST);
+
+	for (const auto& t : kTests) {
+		GLuint vs = glCreateShader(GL_CG_VERTEX_SHADER_EXT), fs = glCreateShader(GL_CG_FRAGMENT_SHADER_EXT);
+		glShaderSource(vs, 1, &t.vs, NULL);
+		glShaderSource(fs, 1, &kFs, NULL);
+		glCompileShader(vs);
+		glCompileShader(fs);
+		GLint okv = 0, okf = 0;
+		glGetShaderiv(vs, GL_COMPILE_STATUS, &okv);
+		glGetShaderiv(fs, GL_COMPILE_STATUS, &okf);
+		if (!okv || !okf) {
+			fprintf(stderr, "[vita] index probe: %-34s did not compile\n", t.what);
+			continue;
+		}
+		GLuint p = glCreateProgram();
+		glAttachShader(p, vs);
+		glAttachShader(p, fs);
+		glBindAttribLocation(p, 0, "a_pos");
+		if (t.attr)
+			glBindAttribLocation(p, 1, "a_i");
+		glLinkProgram(p);
+		glUseProgram(p);
+		if (!t.buffer)
+			glUniform4fv(glGetUniformLocation(p, "xd"), 64, rows);
+		GLint ui = glGetUniformLocation(p, "u_i");
+		glEnableVertexAttribArray(0);
+		glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, 0);
+		for (int k = 0; k < 4; k++) {
+			glViewport(k, 0, 1, 1);
+			if (t.attr)
+				glVertexAttrib4f(1, float(kIdx[k]), 0.0f, 0.0f, 0.0f);
+			else
+				glUniform1f(ui, float(kIdx[k]));
+			glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+		}
+		uint8_t px[16] = {0};
+		glReadPixels(0, 0, 4, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+		fprintf(stderr, "[vita] index probe: %-34s index 0,1,5,33 read rows %u,%u,%u,%u\n", t.what, px[0], px[4], px[8],
+		        px[12]);
+		glUseProgram(0);
+		glDeleteProgram(p);
+	}
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
+	glDeleteFramebuffers(1, &fbo);
+	glDeleteTextures(1, &tex);
+}
+
 } // namespace
 
 // Sets up vitaGL (once). Returns 0 with SMS_VITA_NULL_GL=1 or when vitaGL
@@ -305,7 +413,10 @@ extern "C" int sms_vita_gl_init(void)
 	g_ready = true;
 	const char* probe = getenv("SMS_VITA_SHADER_PROBE");
 	if (probe && *probe && strcmp(probe, "0") != 0)
+	{
 		probeCompiler();
+		probeIndexing();
+	}
 	return 1;
 }
 
