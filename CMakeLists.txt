@@ -129,10 +129,9 @@ target_link_libraries(sms PRIVATE
   SceAudio_stub
   SceLibKernel_stub
   ${SMS_VITA_MODULEMGR}
-  # pthread_cancel linked in, so libstdc++ sees threads as available (it tests
-  # that weak symbol): otherwise std::thread throws ("Enable multithreading")
-  # and std::mutex does nothing
-  -Wl,-u,pthread_cancel
+  # (libstdc++ sees no threads here: std::thread throws and std::mutex does
+  # nothing; forcing them on crashed at start-up. Code that needs them uses
+  # pthreads directly, as gx_glthread.cpp does on the Vita.)
   pthread
   SceRtc_stub
   ScePower_stub
