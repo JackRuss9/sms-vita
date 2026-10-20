@@ -22,6 +22,9 @@
 //      which the GPU reads from each vertex
 //   3  as 0, and display lists drawn without the arena (copied into each batch)
 // SMS_VITA_GX_DEBUG=n starts in view n.
+//
+// A tap on the front touch screen writes a trace of the next frame's draws
+// and copies (sms-port gx_trace.cpp) to ux0:data/sms/gx_trace.txt.
 #include <psp2/ctrl.h>
 #include <psp2/touch.h>
 #include <stdint.h>
@@ -71,11 +74,12 @@ int8_t axis(uint8_t v, bool invert)
 	return (int8_t)d;
 }
 
-bool g_init, g_softR, g_touching;
+bool g_init, g_softR, g_touching, g_touchingFront;
 
 } // namespace
 
 extern "C" int sms_vita_gx_debug = 0;
+extern "C" void GXPC_TraceNextFrame(const char* path);  // sms-port gx_trace.cpp
 
 extern "C" void sms_vita_pad_read(void* status)
 {
@@ -85,6 +89,7 @@ extern "C" void sms_vita_pad_read(void* status)
 		const char* e = getenv("SMS_VITA_SOFT_R");
 		g_softR = e && *e && strcmp(e, "0") != 0;
 		sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
+		sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
 		const char* d = getenv("SMS_VITA_GX_DEBUG");
 		if (d && *d >= '0' && *d <= '3')
 			sms_vita_gx_debug = *d - '0';
@@ -98,6 +103,15 @@ extern "C" void sms_vita_pad_read(void* status)
 			fprintf(stderr, "[vita] debug view %d\n", sms_vita_gx_debug);
 		}
 		g_touching = touching;
+	}
+	memset(&t, 0, sizeof t);
+	if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) >= 0) {
+		const bool touching = t.reportNum > 0;
+		if (touching && !g_touchingFront) {
+			GXPC_TraceNextFrame("ux0:data/sms/gx_trace.txt");
+			fprintf(stderr, "[vita] tracing the next frame to ux0:data/sms/gx_trace.txt\n");
+		}
+		g_touchingFront = touching;
 	}
 	SceCtrlData c;
 	memset(&c, 0, sizeof c);

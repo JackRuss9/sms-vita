@@ -26,7 +26,8 @@ slow one.
 | D-pad | D-pad |
 
 A tap on the rear touch pad cycles the renderer's debug views (their number
-shows as small squares in the top-left corner; see `vita/src/vita_pad.cpp`).
+shows as small squares in the top-left corner); a tap on the front screen traces
+the next frame's draws to `ux0:data/sms/gx_trace.txt` (see `vita/src/vita_pad.cpp`).
 
 ## Layout
 

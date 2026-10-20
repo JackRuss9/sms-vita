@@ -2114,6 +2114,42 @@ index 871d672..1c4df17 100644
          e.arbitraryMips = levels > 1 && mipDiff / float(levels - 1) > kArbitraryMipThreshold;
          hiresNoteOriginal(e.hires, std::move(coverage));
          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+diff --git a/platform/gx/src/gx_trace.cpp b/platform/gx/src/gx_trace.cpp
+index b06ea1d..0e23a69 100644
+--- a/platform/gx/src/gx_trace.cpp
++++ b/platform/gx/src/gx_trace.cpp
+@@ -27,6 +27,8 @@ static void traceInit() {
+     s_last = dash ? atoi(dash + 1) : s_first;
+ }
+ 
++static char s_reqPath[256];  // GXPC_TraceNextFrame's file
++
+ static void openFor(uint32_t frame) {
+     if (s_file) {
+         fclose(s_file);
+@@ -34,7 +36,7 @@ static void openFor(uint32_t frame) {
+     }
+     if (int(frame) < s_first || int(frame) > s_last) return;
+     char path[1024];
+-    const char* f = getenv("SMS_GX_TRACE_FILE");
++    const char* f = s_reqPath[0] ? s_reqPath : getenv("SMS_GX_TRACE_FILE");
+     if (f && s_first == s_last) snprintf(path, sizeof path, "%s", f);
+     else {
+         const char* dir = getenv("SMS_GX_DUMP_DIR");
+@@ -56,6 +58,13 @@ FILE* traceFile() {
+     return s_file;
+ }
+ 
++// Traces the next display frame into `path` (a debug control on the Vita).
++extern "C" void GXPC_TraceNextFrame(const char* path) {
++    if (s_first == -2) traceInit();
++    snprintf(s_reqPath, sizeof s_reqPath, "%s", path);
++    s_first = s_last = int(s_curFrame) + 1;
++}
++
+ void traceFrameAdvance() {
+     if (s_first == -2) traceInit();
+     s_curFrame++;
 diff --git a/platform/misc/msl_math.c b/platform/misc/msl_math.c
 index c52d1de..707e55a 100644
 --- a/platform/misc/msl_math.c
