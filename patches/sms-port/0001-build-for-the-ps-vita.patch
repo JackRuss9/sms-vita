@@ -2922,7 +2922,7 @@ index cf7b14a..bee138d 100644
  	void* p = map_exact(want, port_mem1_size);
  	if (p != want) {
 diff --git a/platform/savestate/savestate.cpp b/platform/savestate/savestate.cpp
-index 33a62af..836bf0c 100644
+index 33a62af..cfdccaa 100644
 --- a/platform/savestate/savestate.cpp
 +++ b/platform/savestate/savestate.cpp
 @@ -32,6 +32,7 @@
@@ -2933,7 +2933,33 @@ index 33a62af..836bf0c 100644
  
  #define STBI_ONLY_PNG
  #define STB_IMAGE_STATIC
-@@ -564,6 +565,49 @@ int port_savestate_save(const PortSaveStatePortable* portable)
+@@ -67,6 +68,12 @@ struct PortSaveStateRanges {
+ 	uint64_t ranges[2048][2];
+ };
+ __attribute__((used)) static const volatile PortSaveStateRanges kRanges = { "SMSSTATE-RANGES", {}, 0, 0, {} };
++// A writable variable whose link address the table's `reserved` field holds
++// (tools/savestate_ranges.py): where the program was loaded moves the ranges
++// by as much as it moves this. The Vita loads its program away from the link
++// addresses (the data segment moves on its own), and the unmoved ranges
++// crashed the first save.
++extern "C" __attribute__((used)) volatile uint32_t port_savestate_anchor = 0x53415645;
+ 
+ namespace {
+ 
+@@ -114,6 +121,12 @@ double now_seconds()
+ 	return t.tv_sec + t.tv_nsec / 1e9;
+ }
+ 
++// How far the game's data moved from its link addresses (0 unless loaded elsewhere).
++uintptr_t range_offset()
++{
++	return kRanges.reserved ? (uintptr_t)&port_savestate_anchor - (uintptr_t)kRanges.reserved : 0;
++}
++
+ uint32_t range_count()
+ {
+ 	const uint32_t n = kRanges.count;
+@@ -564,6 +577,49 @@ int port_savestate_save(const PortSaveStatePortable* portable)
  		job->small.push_back(savestate::make_chunk("THMB", png.data(), png.size(), false));
  	job->small.push_back(savestate::make_chunk("INFO", &info, sizeof info, false));
  	job->small.push_back(savestate::make_chunk("PORT", portable, sizeof *portable, false));
@@ -2956,8 +2982,8 @@ index 33a62af..836bf0c 100644
 +		std::vector<uint8_t> globals;
 +		globals.reserve(info.globalsSize);
 +		for (uint32_t i = 0; i < range_count(); i++) {
-+			const u8* a = (const u8*)(uintptr_t)kRanges.ranges[i][0];
-+			const u8* b = (const u8*)(uintptr_t)kRanges.ranges[i][1];
++			const u8* a = (const u8*)(uintptr_t)(kRanges.ranges[i][0] + range_offset());
++			const u8* b = (const u8*)(uintptr_t)(kRanges.ranges[i][1] + range_offset());
 +			globals.insert(globals.end(), a, b);
 +		}
 +		job->small.push_back(savestate::make_chunk("GLOB", globals.data(), globals.size(), true));
@@ -2983,6 +3009,26 @@ index 33a62af..836bf0c 100644
  	if (exact) {
  		const std::vector<ThreadSig> threads = thread_sigs();
  		job->small.push_back(
+@@ -575,8 +631,8 @@ int port_savestate_save(const PortSaveStatePortable* portable)
+ 			job->aram.assign(aram, aram + aramSize);
+ 		job->globals.reserve(info.globalsSize);
+ 		for (uint32_t i = 0; i < range_count(); i++) {
+-			const u8* a = (const u8*)(uintptr_t)kRanges.ranges[i][0];
+-			const u8* b = (const u8*)(uintptr_t)kRanges.ranges[i][1];
++			const u8* a = (const u8*)(uintptr_t)(kRanges.ranges[i][0] + range_offset());
++			const u8* b = (const u8*)(uintptr_t)(kRanges.ranges[i][1] + range_offset());
+ 			job->globals.insert(job->globals.end(), a, b);
+ 		}
+ 	}
+@@ -661,7 +717,7 @@ int port_savestate_load_exact(const char* path, PortSaveStatePortable* portable,
+ 	}
+ 	size_t at = 0;
+ 	for (uint32_t i = 0; i < range_count(); i++) {
+-		u8* start = (u8*)(uintptr_t)kRanges.ranges[i][0];
++		u8* start = (u8*)(uintptr_t)(kRanges.ranges[i][0] + range_offset());
+ 		const size_t len = (size_t)(kRanges.ranges[i][1] - kRanges.ranges[i][0]);
+ 		memcpy(start, globals.data() + at, len);
+ 		at += len;
 diff --git a/src/port_host.h b/src/port_host.h
 index f71ddd5..5aeb5cc 100644
 --- a/src/port_host.h
@@ -2999,3 +3045,36 @@ index f71ddd5..5aeb5cc 100644
  	struct timespec now, rem;
  	if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
  		return;
+diff --git a/tools/savestate_ranges.py b/tools/savestate_ranges.py
+index 73aa40a..494ae11 100644
+--- a/tools/savestate_ranges.py
++++ b/tools/savestate_ranges.py
+@@ -152,7 +152,17 @@ def main():
+     blank = bytes(TABLE_SIZE - len(MAGIC))
+     image[at + len(MAGIC):at + TABLE_SIZE] = blank
+     fingerprint = hashlib.sha256(image).digest()
+-    table = fingerprint + struct.pack("<II", len(ranges), 0)
++    # the link address of port_savestate_anchor (savestate.cpp), so a program
++    # loaded elsewhere (the PS Vita) can move the ranges with it
++    anchor = 0
++    for line in lines:
++        m = re.match(r"^\s+(0x[0-9a-fA-F]+)\s+_?port_savestate_anchor\s*$", line)
++        if m:
++            anchor = int(m.group(1), 16)
++            break
++    if anchor >= 1 << 32:
++        anchor = 0
++    table = fingerprint + struct.pack("<II", len(ranges), anchor)
+     table += b"".join(struct.pack("<QQ", start, end) for start, end in ranges)
+     image[at + len(MAGIC):at + len(MAGIC) + len(table)] = table
+ 
+@@ -162,7 +172,8 @@ def main():
+     os.chmod(temporary, os.stat(args.exe).st_mode)
+     os.replace(temporary, args.exe)
+     total = sum(end - start for start, end in ranges)
+-    print(f"savestate_ranges: {len(ranges)} ranges, {total} bytes of game data, build {fingerprint.hex()[:16]}")
++    print(f"savestate_ranges: {len(ranges)} ranges, {total} bytes of game data, build {fingerprint.hex()[:16]}, "
++          f"anchor {anchor:#x}")
+     if not ranges:
+         # the game still builds, but its save states can only load the portable way
+         print(f"savestate_ranges: warning: no game data found in {args.map}; "

@@ -63,7 +63,11 @@ from here in a new session.
    r0-r12, sp, lr, pc, cpsr); return addresses: odd words on the stack.
 
 - Save states: Up + R / Down + L (vita_pad.cpp); on the Vita written
-  synchronously from live memory (savestate.cpp, no 40 MiB copies).
+  synchronously from live memory (savestate.cpp, no 40 MiB copies). The
+  global ranges are link addresses; the Vita loads the data segment elsewhere
+  (link ~0x81520000, loaded 0x81600000), so the first save read unmapped
+  memory and crashed. Now moved by port_savestate_anchor's offset (the table's
+  reserved field, written by tools/savestate_ranges.py).
 
 ## Options (env.txt)
 - SMS_ASPECT=stretch: the 4:3 picture over the whole screen.
