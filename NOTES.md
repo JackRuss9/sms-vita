@@ -18,8 +18,8 @@ from here in a new session.
   32 kHz, 512-frame buffers, thread sms_audio on core 2; platform/audio/ai.cpp,
   open_vita_audio). Untested on the Vita yet.
 - FLUDD: R full press, rear touch held = light press (SMS_VITA_SOFT_R 0-3,
-  vita_pad.cpp). Home screen pictures in vita/livearea/ (original art;
-  make.py for the user's own). Touch debug tools need SMS_VITA_DEBUG_TOUCH=1.
+  vita_pad.cpp). Home screen pictures in vita/livearea/ (the user's
+  choice, Nintendo artwork, in git since bf7021e+1; make.py for others). Touch debug tools need SMS_VITA_DEBUG_TOUCH=1.
 - sms.log's second line names the commit built.
 
 ## Open problems
@@ -84,6 +84,9 @@ from here in a new session.
    12 -> ~7 ms; Delfino a steady 6.0-6.2 fps (about +3%).
    Next: vitaGL's HAVE_VERTEX_LAYOUT_CACHE (was off: every draw hashed its
    vertex attributes to find the patched vertex program), 32 entries.
+   The airport-like stage 15 scene (~120-180 draws, 9-12 fps): Main only
+   35-45% busy and copies 35-55 ms a frame (3 copies): the CPU waits for
+   the GPU there, so that scene is GPU-bound (SMS_GX_SCALE should help).
    Note: "move (x4.0)": at ~6 fps the game runs ~4 simulation ticks a drawn
    frame; rendering (gx list ~73 + gx post ~42 ms) is what costs.
    Older: ~10 fps at the airport, ~18 at the file select. EFB copies

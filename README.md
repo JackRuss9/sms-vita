@@ -46,7 +46,8 @@ tap on the front screen traces the next frame's draws to
 
 ## Home screen pictures
 
-`vita/livearea/` holds the bubble and LiveArea pictures (original artwork).
+`vita/livearea/` holds the bubble and LiveArea pictures (the Shine Sprite icon, the
+Mario and Yoshi background and the logo, from Nintendo's artwork).
 To use your own: `python3 vita/livearea/make.py icon.png background.png`
 (any picture format; it crops and converts them into `livearea/`), then
 `./build.sh`.
@@ -62,7 +63,7 @@ To use your own: `python3 vita/livearea/make.py icon.png background.png`
 | `vita/vitagl-patches/` | our changes to vitaGL |
 | `vita/include/` | headers newlib lacks (dlfcn.h, execinfo.h, sys/mman.h) |
 | `vita/data/` | files for `ux0:data/sms/` (test settings) |
-| `vita/livearea/` | the home screen pictures, and `make.py` for your own |
+| `vita/livearea/` | the home screen pictures (Nintendo artwork), and `make.py` for others |
 
 The structure and parts of `vita/` follow [sms-switch](https://github.com/chasem-dev/sms-switch)
 (MIT licence), and the MEM1 relocation patches come from the PC port's Android branch.
