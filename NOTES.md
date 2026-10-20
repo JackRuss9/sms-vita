@@ -18,18 +18,12 @@ from here in a new session.
 - Audio is mixed (DSP HLE on its own thread) but not output yet.
 
 ## Open problems
-1. Airport heat haze (being tested): the projected texture coordinates'
-   divisor (third component of a 3-component TEXCOORD varying) reached the
-   fragment shader wrong (the result radiated from the screen centre, the
-   indirect offsets were ruled out with debug view 3). Texture coordinate
-   varyings are now float4 (gx_shader_vita.inc): no change on the Vita.
-   Current suspect: a vertex shader's computed index into the XF array
-   (uniform float4 xf[200] : BUFFER[0]) reads the wrong row unless it is 0
-   (skinning and texture matrix 33 both broke, index 0 works). With
-   SMS_VITA_SHADER_PROBE=1 the log's "index probe" lines show which row the
-   GPU reads for indices 0,1,5,33 (buffer vs default uniform array, uniform
-   vs attribute index). First run: every case read 0, so the probe now has
-   controls (a constant, the index values themselves, literal indices).
+1. FOUND (index probe): on the Vita, int() in a shader rounds to nearest
+   (halves to even), so the generated int(x + 0.5) read row x+1 of the XF
+   block for every index but 0: skinning, texture matrices (heat haze, the
+   balloon's "B"?) all read the wrong matrix. Now int(floor(x + 0.5)).
+   To confirm on the Vita; then GPU skinning (debug view 1,
+   SMS_VITA_GPU_SKIN=1) can become the default again.
 2. The talk balloon above Peach should show a "B"; it is missing.
 3. Performance: ~10 fps at the airport, ~18 at the file select. EFB copies
    take ~30% of GPU-side time, "unk3C" ~25 ms; draws ~20%.
