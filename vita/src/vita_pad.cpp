@@ -15,11 +15,9 @@
 // A tap on the rear touch pad cycles the renderer's debug views
 // (sms_vita_gx_debug, read by sms-port's gx_render.cpp; the number of the view
 // shows as that many small squares in the top-left corner):
-//   0  normal (skinned characters transformed on the CPU)
-//   1  skinned characters transformed on the GPU, each vertex reading its own
-//      matrix (the Vita draws them melted)
-//   2  as 0, but transformed to a matrix other than the draw's default one,
-//      which the GPU reads from each vertex
+//   0  normal
+//   1  skinned characters transformed on the CPU (vitaCpuSkin)
+//   2  as 0 (was a skinning test)
 //   3  as 0, without indirect texture offsets (the heat haze's distortion)
 // SMS_VITA_GX_DEBUG=n starts in view n.
 //
