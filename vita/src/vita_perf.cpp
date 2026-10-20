@@ -124,12 +124,23 @@ int report_thread(SceSize, void*)
 		// Where the game thread's time went inside the graphics layer, as a
 		// share of the interval (the layer resets its switch at start-up, so
 		// it is set again each time), and the last frame's work.
-		GXPC_SetDetailedTimers(1);
+		// (the breakdown only with SMS_VITA_PERF_DETAIL=1: its clock reads, per
+		// texture bind and per primitive, slowed the game itself)
+		static const bool detail = [] {
+			const char* e = getenv("SMS_VITA_PERF_DETAIL");
+			return e && *e && strcmp(e, "0") != 0;
+		}();
+		if (detail)
+			GXPC_SetDetailedTimers(1);
 		GXPCTimes t;
 		GXPC_GetTimes(&t);
 		GXPCStats st;
 		GXPC_GetLastFrameStats(&st);
 		const double wall = seconds > 0 ? seconds : 1;
+		if (!detail)
+			fprintf(stderr, "[vita] gx %.0f%%; last frame: %u draws, %u vertices, %u texture uploads, %u shader compiles\n",
+			        100 * (t.gx - lastT.gx) / wall, st.draws, st.vertices, st.textureUploads, st.shaderCompiles);
+		else
 		fprintf(stderr,
 		        "[vita] gx %.0f%% (vertices %.0f%%, draws %.0f%%, textures %.0f%%, copies %.0f%%, peeks %.0f%%); "
 		        "last frame: %u draws, %u vertices, %u texture uploads, %u shader compiles\n",

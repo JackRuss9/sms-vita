@@ -531,10 +531,32 @@ index 1cc2e06..1ade594 100644
      target_compile_definitions(sms_gx PRIVATE SMS_GX_HAVE_SDL2=1)
      target_link_libraries(sms_gx PUBLIC SDL2::SDL2)
 diff --git a/platform/gx/src/gx_fifo.cpp b/platform/gx/src/gx_fifo.cpp
-index 2f9d083..3db87ef 100644
+index 2f9d083..e094c68 100644
 --- a/platform/gx/src/gx_fifo.cpp
 +++ b/platform/gx/src/gx_fifo.cpp
-@@ -58,6 +58,50 @@ void fatal(const char* fmt, ...) {
+@@ -16,6 +16,10 @@
+ #include <map>
+ #include <unordered_map>
+ 
++#ifdef __vita__
++extern "C" unsigned long long sceKernelGetProcessTimeWide(void);
++#endif
++
+ namespace gx {
+ 
+ State g;
+@@ -32,6 +36,10 @@ double monoSeconds() {
+         tick = double(tb.numer) / double(tb.denom) * 1e-9;
+     }
+     return double(mach_absolute_time()) * tick;
++#elif defined(__vita__)
++    // the kernel's microsecond clock: one call, cheaper than newlib's
++    // clock_gettime (the graphics layer reads the clock many times a frame)
++    return double(sceKernelGetProcessTimeWide()) * 1e-6;
+ #else
+     timespec ts;
+     clock_gettime(CLOCK_MONOTONIC, &ts);
+@@ -58,6 +66,50 @@ void fatal(const char* fmt, ...) {
      abort();
  }
  
@@ -585,7 +607,7 @@ index 2f9d083..3db87ef 100644
  uint64_t hashBytes(const void* data, size_t n, uint64_t seed) {
      // 64-bit multiply/xor-shift hash over 8-byte words; not cryptographic.
      // Four independent lanes over 32-byte blocks, so the multiplies overlap
-@@ -99,6 +143,7 @@ uint64_t hashBytes(const void* data, size_t n, uint64_t seed) {
+@@ -99,6 +151,7 @@ uint64_t hashBytes(const void* data, size_t n, uint64_t seed) {
      h ^= h >> 32;
      return h;
  }
@@ -593,7 +615,7 @@ index 2f9d083..3db87ef 100644
  
  // Default window: MEM1 mapped at the GameCube's own cached base, which is what
  // the unmodified OSCachedToPhysical macro (addr - 0x80000000) assumes.
-@@ -1257,7 +1302,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1257,7 +1310,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
          const bool arena = arenaEnabled() && !traceFile();  // traces list the batch's own vertices
          for (DlRun& r : e.runs) {
              const uint32_t nidx = uint32_t(r.idx.size());

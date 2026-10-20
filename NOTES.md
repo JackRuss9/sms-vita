@@ -52,6 +52,17 @@ from here in a new session.
    frame: our translation + vitaGL's per-draw cost) is the bottleneck. Next:
    SMS_VITA_GL_THREAD=1 (gx_glthread on the Vita: vitaGL calls on another
    core) and a profile (SMS_VITA_PROFILE=1 ./build.sh).
+   SMS_VITA_GL_THREAD=1 (pthreads in gx_glthread on the Vita; libstdc++'s
+   own threads are off there and forcing them on crashed): works, no gain;
+   the GL thread is ~5% busy, so vitaGL itself is cheap.
+   Profile (build 27c4999, instrumented, main thread, Delfino): perform list
+   90%; J3D draw buffers ~30%; GX: onStateChange/flushBatch ~22%, FIFO parse
+   (pipePut/pipeRun/parse) ~17%, writeBP ~16%, callDisplayList ~15%, writeXF
+   ~11%; hit checks, enemies, Mario ~8% each; switch_to (waiting for the
+   emulated CPU) ~5% self; uploadUniforms 2.6% self; hashBytes ~6% self;
+   monoSeconds 1.4% self (the detailed timers, on since vita_perf turned
+   them on every report: now only with SMS_VITA_PERF_DETAIL=1, and
+   monoSeconds uses sceKernelGetProcessTimeWide).
    Older: ~10 fps at the airport, ~18 at the file select. EFB copies
    take ~30% of GPU-side time, "unk3C" ~25 ms; draws ~20%.
 4. Movies play fine with sound (user, SMS_SKIP_MOVIES off); the screen dimmed
