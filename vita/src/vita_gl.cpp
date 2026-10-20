@@ -332,7 +332,7 @@ void probeIndexing()
 	GLuint tex, fbo, ubo, vbo;
 	glGenTextures(1, &tex);
 	glBindTexture(GL_TEXTURE_2D, tex);
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 4, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 64, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);  // (a 4x1 target drew nothing)
 	glGenFramebuffers(1, &fbo);
 	glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
@@ -377,17 +377,23 @@ void probeIndexing()
 		glEnableVertexAttribArray(0);
 		glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, 0);
 		for (int k = 0; k < 4; k++) {
-			glViewport(k, 0, 1, 1);
+			glViewport(k * 16, 0, 16, 16);
 			if (t.attr)
 				glVertexAttrib4f(1, float(kIdx[k]), 0.0f, 0.0f, 0.0f);
 			else
 				glUniform1f(ui, float(kIdx[k]));
 			glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 		}
-		uint8_t px[16] = {0};
-		glReadPixels(0, 0, 4, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
-		fprintf(stderr, "[vita] index probe: %-36s index 0,1,5,33 gave %u,%u,%u,%u\n", t.what, px[0], px[4], px[8],
-		        px[12]);
+		static uint8_t img[64 * 64 * 4];
+		memset(img, 0xEE, sizeof img);
+		glReadPixels(0, 0, 64, 64, GL_RGBA, GL_UNSIGNED_BYTE, img);
+		unsigned v[4];
+		for (int k = 0; k < 4; k++) {  // a pixel inside each square, whichever way up the rows are
+			unsigned a = img[(8 * 64 + k * 16 + 8) * 4], b = img[(56 * 64 + k * 16 + 8) * 4];
+			v[k] = a != 0xEE && a != 0 ? a : b;
+		}
+		fprintf(stderr, "[vita] index probe: %-36s index 0,1,5,33 gave %u,%u,%u,%u\n", t.what, v[0], v[1], v[2],
+		        v[3]);
 		glUseProgram(0);
 		glDeleteProgram(p);
 	}
