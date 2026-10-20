@@ -17,8 +17,8 @@ from here in a new session.
 - Sound: DSP HLE mixing on its own thread, output by sceAudioOut (BGM port,
   32 kHz, 512-frame buffers, thread sms_audio on core 2; platform/audio/ai.cpp,
   open_vita_audio). Untested on the Vita yet.
-- FLUDD: R is a light or full press by the left stick when pressed
-  (vita_pad.cpp). Home screen pictures in vita/livearea/ (original art;
+- FLUDD: R full press, rear touch held = light press (SMS_VITA_SOFT_R 0-3,
+  vita_pad.cpp). Home screen pictures in vita/livearea/ (original art;
   make.py for the user's own). Touch debug tools need SMS_VITA_DEBUG_TOUCH=1.
 - sms.log's second line names the commit built.
 

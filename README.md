@@ -21,16 +21,17 @@ slow one.
 | left stick / right stick | control stick / C stick |
 | Cross / Circle | A / B |
 | Square / Triangle | X / Y |
-| R | R: with the left stick held, a light press (FLUDD sprays while Mario runs); with it centred, a full press (stand and aim) |
-| L / L + R | L / R full press |
+| R / L | R / L (full press: FLUDD stands and aims) |
+| touch held on the rear pad | R light press (FLUDD sprays while Mario runs) |
 | Start / Select | Start / Z |
 | D-pad | D-pad |
 
 Screen: SMS_ASPECT=stretch in env.txt stretches the 4:3 picture over the
 whole screen; SMS_WIDESCREEN=16:9 renders a wider view instead (more to draw).
 
-SMS_VITA_SOFT_R=1 makes R always the light press, SMS_VITA_SOFT_R=0 always the
-full one.
+SMS_VITA_SOFT_R=1 makes R the light press (L + R full), SMS_VITA_SOFT_R=2
+picks by the left stick as R goes down (held: light, centred: full), and
+SMS_VITA_SOFT_R=0 leaves the rear pad unused.
 
 With SMS_VITA_DEBUG_TOUCH=1, a tap on the rear touch pad cycles the renderer's
 debug views (their number shows as small squares in the top-left corner) and a

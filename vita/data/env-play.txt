@@ -8,8 +8,9 @@ SMS_SKIP_MOVIES=1
 # SMS_ASPECT=stretch
 # Sound volume, 0-100 (SMS_AUDIO=0: no sound):
 # SMS_VOLUME=100
-# R: 1 always a light press (spray while running; L+R full), 0 always full.
-# Default: by the left stick when R is pressed.
+# FLUDD. Default: R full press (stand and aim), a touch held on the rear pad
+# the light press (spray while running). 1: R always light (L+R full);
+# 2: R by the left stick as it is pressed; 0: R full, rear pad unused.
 # SMS_VITA_SOFT_R=1
 # Touch debug tools (rear: debug views; front: trace a frame):
 # SMS_VITA_DEBUG_TOUCH=1
