@@ -164,6 +164,11 @@ __attribute__((constructor(101))) static void vita_start(void)
 		set_default("SMS_GX_GL_THREAD", gt && *gt && strcmp(gt, "0") != 0 ? "1" : "0");
 	}
 	set_default("SMS_QUIET_STUBS", "1");
+	// The most playable settings (env.txt can change each): the wide view,
+	// and no heat-wave shimmer (its extra screen copies cost the Vita several
+	// ms a frame in Delfino and at the airport).
+	set_default("SMS_WIDESCREEN", "16:9");
+	set_default("SMS_HEAT_HAZE", "0");
 	if (!getenv("SMS_DISC_IMAGE") && !getenv("SMS_DISC_ROOT")) {
 		const std::string disc = find_disc_image();
 		if (!disc.empty()) {

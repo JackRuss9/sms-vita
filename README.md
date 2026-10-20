@@ -4,9 +4,18 @@ A PS Vita build of the [Super Mario Sunshine PC port](https://github.com/chasem-
 (a native port of the decompiled game). No game data is included: it reads your
 own disc image (GMSE01, North America, Rev 0; `.iso`, `.gcm` or Dolphin `.ciso`).
 
-**Status: first renderer.** The game draws through vitaGL (OpenGL on the Vita's
-GPU) with shaders generated in Cg, with sound (sceAudioOut, 32 kHz). `SMS_VITA_NULL_GL=1`
-in `env.txt` goes back to drawing nothing, to measure the CPU alone.
+**Status: playable from start to Delfino and beyond, but slow.** The game
+draws through vitaGL (OpenGL on the Vita's GPU) with shaders generated in Cg,
+with sound (sceAudioOut, 32 kHz), movies, save states and the original
+controls (FLUDD standing and running).
+
+| Where (16:9) | Frame rate |
+| --- | --- |
+| menus, file select | 30 fps |
+| the airport (opening) | ~10-16 fps |
+| Delfino Plaza, busy view | ~6 fps |
+
+Why, and what was tried: see [Performance](#performance).
 
 **Needed on the Vita:** `ur0:data/libshacccg.suprx`, the system's shader
 compiler, which homebrew may not ship: install it once with
@@ -30,10 +39,12 @@ slow one.
 Save states are kept in `ux0:data/sms/savestates/`; saving one pauses the
 game for a moment while it is compressed and written.
 
-SMS_GX_SCALE=0.75 (0.5 to 1) draws fewer pixels: faster, softer picture.
-
-Screen: SMS_ASPECT=stretch in env.txt stretches the 4:3 picture over the
-whole screen; SMS_WIDESCREEN=16:9 renders a wider view instead (more to draw).
+Settings go in `ux0:data/sms/env.txt`; `vita/data/env.txt` lists them all.
+The defaults are the most playable ones: 16:9 (`SMS_WIDESCREEN=0` for 4:3,
+about 15% faster; `SMS_ASPECT=stretch` stretches 4:3 over the screen), movies
+on, and the heat-wave shimmer off (`SMS_HEAT_HAZE=1` brings it back).
+SMS_GX_SCALE=0.75 (0.5 to 1) draws fewer pixels: faster where the GPU is the
+limit (the airport), softer picture.
 
 SMS_VITA_SOFT_R=1 makes R the light press (L + R full), SMS_VITA_SOFT_R=2
 picks by the left stick as R goes down (held: light, centred: full), and
@@ -62,7 +73,7 @@ To use your own: `python3 vita/livearea/make.py icon.png background.png`
 | `vita/deps.sh` | builds vitaGL, vitaShaRK, SceShaccCgExt and math-neon at pinned versions into `deps/` (run by `build.sh`) |
 | `vita/vitagl-patches/` | our changes to vitaGL |
 | `vita/include/` | headers newlib lacks (dlfcn.h, execinfo.h, sys/mman.h) |
-| `vita/data/` | files for `ux0:data/sms/` (test settings) |
+| `vita/data/` | files for `ux0:data/sms/`: `env.txt` (all settings), a test script |
 | `vita/livearea/` | the home screen pictures (Nintendo artwork), and `make.py` for others |
 
 The structure and parts of `vita/` follow [sms-switch](https://github.com/chasem-dev/sms-switch)
@@ -78,3 +89,26 @@ With VitaSDK installed and `VITASDK` set: `./build.sh` makes `build/sms.vpk`
 Everything lives in `ux0:data/sms/`: the disc image, `env.txt` (the PC port's
 `SMS_...` switches, one `NAME=value` per line), saves in `save/`, and the log of
 the last run, `sms.log`.
+
+## Performance
+
+Measured in sms.log (a perf line every 5 s; `SMS_GX_ZONES=1` adds the
+graphics layer's parts). A busy Delfino Plaza frame takes ~160 ms on one
+core at the Vita's top clocks (444 MHz):
+
+- ~70 ms is the GameCube's graphics translated as it runs: the commands read
+  back from an emulated command pipe, display lists replayed, then ~800 draws
+  through vitaGL, whose per-draw cost (state, uniforms, textures, the draw)
+  is the largest single part;
+- ~60 ms is the game's own code (logic, animation, building the scene; at
+  ~6 fps it runs ~4 logic ticks per drawn frame);
+- the rest is screen copies and waiting.
+
+The GPU is not the limit in Delfino (it is at the airport). Done: XF data
+streamed by section, vitaGL's vertex layout cache, mipmaps, uncached-memory
+and GL-thread experiments (no gain). The large gains left are structural:
+drawing through the Vita's GPU API directly instead of vitaGL, translating
+GX calls directly instead of through the command pipe, and running the
+graphics on a second core in parallel with the game. Estimates, Delfino:
+~9-10 fps with tuning and visual cuts (draw distance, far animation), ~12-15
+with that rewrite. NOTES.md has the measurements.
