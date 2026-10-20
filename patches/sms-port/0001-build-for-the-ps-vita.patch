@@ -2227,7 +2227,7 @@ index 0000000..88eb6ee
 +    return s;
 +}
 diff --git a/platform/gx/src/gx_texture.cpp b/platform/gx/src/gx_texture.cpp
-index 871d672..64bed7b 100644
+index 871d672..f12e7c8 100644
 --- a/platform/gx/src/gx_texture.cpp
 +++ b/platform/gx/src/gx_texture.cpp
 @@ -11,6 +11,9 @@
@@ -2283,6 +2283,36 @@ index 871d672..64bed7b 100644
              if (!e.hires.empty()) coverage.push_back(alphaCoverage(s_decodeBuf.data(), size_t(lw) * lh));
              if (l > 0) mipDiff += mipLevelDiff(s_prevLevelBuf.data(), pw, ph, s_decodeBuf.data(), lw, lh);
              s_prevLevelBuf.swap(s_decodeBuf);
+@@ -757,6 +790,29 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+             lw = lw > 1 ? lw / 2 : 1;
+             lh = lh > 1 ? lh / 2 : 1;
+         }
++#ifdef __vita__
++        // vitaGL keeps its whole chain (it has no maximum level or LOD), so the
++        // levels past the game's last one would be averages of the first. The
++        // GameCube clamps to its last level there and minifies it: fill them
++        // with point-sampled reductions of that level instead (the distant
++        // sea's sparkles turned into a white band otherwise).
++        if (levels > 1) {
++            for (uint32_t l = decodeLevels; l < vitaChain; l++) {
++                const uint32_t nw = pw > 1 ? pw / 2 : 1, nh = ph > 1 ? ph / 2 : 1;
++                s_decodeBuf.resize(size_t(nw) * nh * 4);
++                const uint32_t* from = reinterpret_cast<const uint32_t*>(s_prevLevelBuf.data());
++                uint32_t* to = reinterpret_cast<uint32_t*>(s_decodeBuf.data());
++                for (uint32_t y = 0; y < nh; y++)
++                    for (uint32_t x = 0; x < nw; x++)
++                        to[y * nw + x] = from[(y * 2 < ph ? y * 2 : ph - 1) * pw + (x * 2 < pw ? x * 2 : pw - 1)];
++                glTexSubImage2D(GL_TEXTURE_2D, GLint(l), 0, 0, GLsizei(nw), GLsizei(nh), GL_RGBA, GL_UNSIGNED_BYTE,
++                                s_decodeBuf.data());
++                s_prevLevelBuf.swap(s_decodeBuf);
++                pw = nw;
++                ph = nh;
++            }
++        }
++#endif
+         e.arbitraryMips = levels > 1 && mipDiff / float(levels - 1) > kArbitraryMipThreshold;
+         hiresNoteOriginal(e.hires, std::move(coverage));
+         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
 diff --git a/platform/gx/src/gx_trace.cpp b/platform/gx/src/gx_trace.cpp
 index b06ea1d..a59c77e 100644
 --- a/platform/gx/src/gx_trace.cpp

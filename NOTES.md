@@ -30,11 +30,21 @@ from here in a new session.
    level data and built the smaller levels by averaging, while the game's
    own levels are made-up (effect mips): the averaged ones wash the sea out.
    Now the game's levels are written over vitaGL's (glTexSubImage2D after
-   glGenerateMipmap + sceGxmTransferFinish). Untested on the Vita yet.
+   glGenerateMipmap + sceGxmTransferFinish): the near sea is right on the
+   Vita. vitaGL ignores MAX_LEVEL/MAX_LOD, so its levels past the game's
+   last one (averages) made a white band in the distance; they are now
+   point-sampled reductions of the game's last level.
 3. Performance: ~10 fps at the airport, ~18 at the file select. EFB copies
    take ~30% of GPU-side time, "unk3C" ~25 ms; draws ~20%.
 4. No sound output (sceAudioOut), movies skipped (SMS_SKIP_MOVIES=1),
    copy write-backs off, EFB peeks stubbed (sun flare).
+
+5. Crash on getting FLUDD (airport): data abort in the main thread at
+   PC 0x813374dc (text loaded at 0x81052000, offset 0x2e54dc), r0=0x83e50008
+   (just past MEM1's end 0x83e10000). Needs the matching build/sms ELF to
+   symbolize (core dumps don't hold the code). Reading a .psp2dmp: gunzip;
+   THREAD_INFO entries 0xc8 bytes (stop reason 0x30004 = data abort, PC at
+   word 30); THREAD_REG_INFO: tid, r0-r12, sp, lr, pc, cpsr.
 
 ## Options (env.txt)
 - SMS_ASPECT=stretch: the 4:3 picture over the whole screen.
