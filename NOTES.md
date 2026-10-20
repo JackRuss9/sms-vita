@@ -22,17 +22,15 @@ from here in a new session.
    block for every index but 0: skinning, texture matrices (heat haze, the
    balloon's "B"). Now int(floor(x + 0.5)); confirmed on the Vita. Skinning
    is on the GPU again (SMS_VITA_CPU_SKIN=1 or debug view 1: on the CPU).
-2. File select sea (white streaks): the trace (frame 495) shows the scene is
-   right until draw 144, an ortho fan (8 vertices, centre (320,224)) that
-   samples the previous frame's half-size copy (0x82e3fe60, RGB565) with
-   colour = vertex colour * texture, alpha = vertex alpha (chan ctrl 0441,
-   the listed vertices have alpha 0), blend SRC_ALPHA/INV_SRC_ALPHA. On the
-   GC it barely shows; on the Vita it replaces the whole screen with the
-   copy, i.e. it draws as if alpha were 255. The generated shaders look
-   right (checked with the host harness), so suspect the blend state
-   actually applied by vitaGL (the glc cache vs. vitaGL) or the vertex alpha
-   reaching the GPU. Next: in traces, log every vertex's alpha and read the
-   blend state back from vitaGL (glGetIntegerv GL_BLEND_SRC_ALPHA, ...).
+2. File select sea (white with teal streaks): NOT the overlay draw (that
+   was a wrong guess). Draw 143 of frame 495, the sea's additive sparkle
+   layer (two scrolling I4 256x256 textures, mipmapped), computes alpha as
+   (255 + a*b) * 2 and relies on the 8-bit wrap (254 + 2ab), so it is only
+   dark where a*b is about 1: very sensitive to the texels. vitaGL took no
+   level data and built the smaller levels by averaging, while the game's
+   own levels are made-up (effect mips): the averaged ones wash the sea out.
+   Now the game's levels are written over vitaGL's (glTexSubImage2D after
+   glGenerateMipmap + sceGxmTransferFinish). Untested on the Vita yet.
 3. Performance: ~10 fps at the airport, ~18 at the file select. EFB copies
    take ~30% of GPU-side time, "unk3C" ~25 ms; draws ~20%.
 4. No sound output (sceAudioOut), movies skipped (SMS_SKIP_MOVIES=1),
@@ -40,7 +38,8 @@ from here in a new session.
 
 ## Options (env.txt)
 - SMS_ASPECT=stretch: the 4:3 picture over the whole screen.
-- SMS_WIDESCREEN=16:9: a wider view (untested on the Vita).
+- SMS_WIDESCREEN=16:9: a wider view (EFB 854x528; works, ~15% slower at the
+  airport: 8.5-9 fps instead of 10-11).
 - Controls: Cross A, Circle B, Square X, Triangle Y.
 
 ## Debug tools on the Vita

@@ -2227,35 +2227,62 @@ index 0000000..88eb6ee
 +    return s;
 +}
 diff --git a/platform/gx/src/gx_texture.cpp b/platform/gx/src/gx_texture.cpp
-index 871d672..1c4df17 100644
+index 871d672..64bed7b 100644
 --- a/platform/gx/src/gx_texture.cpp
 +++ b/platform/gx/src/gx_texture.cpp
-@@ -743,7 +743,14 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -11,6 +11,9 @@
+ #include <mutex>
+ #include <unordered_map>
+ #include <vector>
++#ifdef __vita__
++extern "C" int sceGxmTransferFinish(void);  // SceGxm (linked for vitaGL)
++#endif
+ 
+ namespace gx {
+ 
+@@ -743,11 +746,41 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
          uint32_t pw = w, ph = h;
          float mipDiff = 0.0f;
          std::vector<float> coverage;  // for the replacement's levels (hiresNoteOriginal)
 -        for (uint32_t l = 0; l < levels; l++) {
 +#ifdef __vita__
-+        // vitaGL makes the smaller levels itself from the first (it takes no
-+        // level data): one decode, one upload.
-+        const uint32_t decodeLevels = 1;
++        // vitaGL takes no data with glTexImage2D for the smaller levels: it
++        // makes the chain itself (glGenerateMipmap) and then takes each of the
++        // game's own levels with glTexSubImage2D. The game's levels matter:
++        // effect textures (the sea's sparkles, water) use made-up smaller
++        // levels, and the averaged ones wash the sea out white.
++        uint32_t cw = 1, ch = 1, vitaChain = 1;  // the levels vitaGL allocates (until a side is 1)
++        while (cw < w) cw <<= 1;
++        while (ch < h) ch <<= 1;
++        for (; cw > 1 && ch > 1; cw >>= 1, ch >>= 1) vitaChain++;
++        const uint32_t decodeLevels = levels < vitaChain ? levels : vitaChain;
 +#else
 +        const uint32_t decodeLevels = levels;
 +#endif
 +        for (uint32_t l = 0; l < decodeLevels; l++) {
              s_decodeBuf.resize(size_t(lw) * lh * 4);
              decodeTexture(src, fmt, lw, lh, tlut, (tlutReg >> 10) & 3, s_decodeBuf.data());
-             glTexImage2D(GL_TEXTURE_2D, GLint(l), GL_RGBA8, GLsizei(lw), GLsizei(lh), 0, GL_RGBA, GL_UNSIGNED_BYTE,
-@@ -757,6 +764,9 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
-             lw = lw > 1 ? lw / 2 : 1;
-             lh = lh > 1 ? lh / 2 : 1;
-         }
 +#ifdef __vita__
-+        if (levels > 1) glGenerateMipmap(GL_TEXTURE_2D);
++            if (l == 0) {
++                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, GLsizei(lw), GLsizei(lh), 0, GL_RGBA, GL_UNSIGNED_BYTE,
++                             s_decodeBuf.data());
++                if (levels > 1) {
++                    glGenerateMipmap(GL_TEXTURE_2D);
++                    // its downscales run on the GPU's transfer queue: let them
++                    // finish before the levels below are written over them
++                    sceGxmTransferFinish();
++                }
++            } else {
++                glTexSubImage2D(GL_TEXTURE_2D, GLint(l), 0, 0, GLsizei(lw), GLsizei(lh), GL_RGBA, GL_UNSIGNED_BYTE,
++                                s_decodeBuf.data());
++            }
++#else
+             glTexImage2D(GL_TEXTURE_2D, GLint(l), GL_RGBA8, GLsizei(lw), GLsizei(lh), 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                          s_decodeBuf.data());
 +#endif
-         e.arbitraryMips = levels > 1 && mipDiff / float(levels - 1) > kArbitraryMipThreshold;
-         hiresNoteOriginal(e.hires, std::move(coverage));
-         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+             if (!e.hires.empty()) coverage.push_back(alphaCoverage(s_decodeBuf.data(), size_t(lw) * lh));
+             if (l > 0) mipDiff += mipLevelDiff(s_prevLevelBuf.data(), pw, ph, s_decodeBuf.data(), lw, lh);
+             s_prevLevelBuf.swap(s_decodeBuf);
 diff --git a/platform/gx/src/gx_trace.cpp b/platform/gx/src/gx_trace.cpp
 index b06ea1d..a59c77e 100644
 --- a/platform/gx/src/gx_trace.cpp
