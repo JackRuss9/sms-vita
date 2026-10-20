@@ -101,6 +101,10 @@ target_link_options(sms PRIVATE -Wl,--wrap=pthread_create -Wl,-q)
 # Objects with 4-byte enums and VitaSDK's libraries (packed enums) meet at the
 # link; nothing passes enum-sized fields between them.
 target_link_options(sms PRIVATE -Wl,--no-enum-size-warning)
+# The save states' pictures (sms_gx's gx_savestate_overlay.cpp): platform/
+# savestate only refers to them weakly, which does not take that object out
+# of the library.
+target_link_options(sms PRIVATE -Wl,-u,GXPC_SaveStateThumbnail -Wl,-u,GXPC_SetSaveStateApi)
 # newlib here has no C99 printf formats (%zu): the printf family is wrapped
 # to rewrite them (vita/src/printf_c99.cpp).
 foreach(fn printf fprintf sprintf snprintf vprintf vfprintf vsprintf vsnprintf)

@@ -497,7 +497,7 @@ index 65b07f9..d475cf1 100644
  	g.sub++;
  	g.subframesRendered++;
 diff --git a/platform/gx/CMakeLists.txt b/platform/gx/CMakeLists.txt
-index 1cc2e06..1ade594 100644
+index 1cc2e06..55772f1 100644
 --- a/platform/gx/CMakeLists.txt
 +++ b/platform/gx/CMakeLists.txt
 @@ -55,6 +55,10 @@ target_include_directories(sms_gx
@@ -530,6 +530,16 @@ index 1cc2e06..1ade594 100644
  if(TARGET SDL2::SDL2)
      target_compile_definitions(sms_gx PRIVATE SMS_GX_HAVE_SDL2=1)
      target_link_libraries(sms_gx PUBLIC SDL2::SDL2)
+@@ -109,6 +117,9 @@ if(TARGET SDL2::SDL2)
+                    src/gx_savestate_overlay.cpp src/gx_ext_overlay.cpp)
+ else()
+     message(STATUS "sms_gx: SDL2 not found - no window support")
++    if(VITA)  # (sms-vita) the save states' pictures (GXPC_SaveStateThumbnail)
++        target_sources(sms_gx PRIVATE src/gx_savestate_overlay.cpp)
++    endif()
+ endif()
+ if(WIN32)
+     # HDR output: a Direct3D 11 swap chain shares the frame with OpenGL (gx_hdr.cpp)
 diff --git a/platform/gx/src/gx_fifo.cpp b/platform/gx/src/gx_fifo.cpp
 index 2f9d083..340760a 100644
 --- a/platform/gx/src/gx_fifo.cpp
@@ -2215,7 +2225,7 @@ index 0ec1bf2..0e75e2f 100644
  
  void GXPC_DrawOverlay(const uint8_t* rgba, int w, int h, int x, int y, int scale, int winW, int winH) {
 diff --git a/platform/gx/src/gx_savestate_overlay.cpp b/platform/gx/src/gx_savestate_overlay.cpp
-index 857db8f..fd58482 100644
+index 857db8f..b34d5e4 100644
 --- a/platform/gx/src/gx_savestate_overlay.cpp
 +++ b/platform/gx/src/gx_savestate_overlay.cpp
 @@ -85,6 +85,14 @@ extern "C" uint8_t* GXPC_SaveStateThumbnail(size_t* size) {
@@ -2233,6 +2243,19 @@ index 857db8f..fd58482 100644
      int len = 0;
      unsigned char* png = stbi_write_png_to_mem(small.data(), tw * 4, tw, th, 4, &len);
      if (!png) return nullptr;
+@@ -97,6 +105,7 @@ extern "C" uint8_t* GXPC_SaveStateThumbnail(size_t* size) {
+     return out;
+ }
+ 
++#ifdef SMS_GX_HAVE_SDL2  // (the Vita builds this file for the pictures alone)
+ namespace gx {
+ 
+ void savestateOverlayRender(int winW, int winH) {
+@@ -104,3 +113,4 @@ void savestateOverlayRender(int winW, int winH) {
+ }
+ 
+ }  // namespace gx
++#endif
 diff --git a/platform/gx/src/gx_shader.cpp b/platform/gx/src/gx_shader.cpp
 index 4c90bee..a60565c 100644
 --- a/platform/gx/src/gx_shader.cpp

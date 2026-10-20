@@ -109,6 +109,10 @@ from here in a new session.
    framebuffer is the one in use). Now glFinish first, through the copy
    target's framebuffer; sms.log logs each picture's size and average
    colour, and a state whose picture does not decode.
+   22aebcb log: "picture: 0 bytes" with no picture line: gx_savestate_
+   overlay.cpp was only built with SDL2, so on the Vita the weak
+   GXPC_SaveStateThumbnail was null. Now built on the Vita (pictures only,
+   no toast) and kept by -Wl,-u.
    Note: "move (x4.0)": at ~6 fps the game runs ~4 simulation ticks a drawn
    frame; rendering (gx list ~73 + gx post ~42 ms) is what costs.
    Older: ~10 fps at the airport, ~18 at the file select. EFB copies
