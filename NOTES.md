@@ -39,12 +39,16 @@ from here in a new session.
 4. No sound output (sceAudioOut), movies skipped (SMS_SKIP_MOVIES=1),
    copy write-backs off, EFB peeks stubbed (sun flare).
 
-5. Crash on getting FLUDD (airport): data abort in the main thread at
-   PC 0x813374dc (text loaded at 0x81052000, offset 0x2e54dc), r0=0x83e50008
-   (just past MEM1's end 0x83e10000). Needs the matching build/sms ELF to
-   symbolize (core dumps don't hold the code). Reading a .psp2dmp: gunzip;
-   THREAD_INFO entries 0xc8 bytes (stop reason 0x30004 = data abort, PC at
-   word 30); THREAD_REG_INFO: tid, r0-r12, sp, lr, pc, cpsr.
+5. FIXED (untested): crash on getting FLUDD. Data abort in vitaGL's
+   glBeginQuery from executeCopy's pixMetricResume: vitaGL has 128 query
+   objects and glGenQueries leaves the name unset when they are used up. A
+   pixel metric the game cleared and did not read kept one query per EFB
+   copy. Now the pending queries are folded in every 32, and counting stops
+   if no object is left. Symbolizing a dump: the main module's text loads
+   at 0x81052000 while the ELF's is at 0x81000000, so ELF address = PC -
+   0x52000; read the .psp2dmp (gunzip) THREAD_INFO (0xc8-byte entries, stop
+   reason 0x30004 = data abort, PC at word 30) and THREAD_REG_INFO (tid,
+   r0-r12, sp, lr, pc, cpsr); return addresses: odd words on the stack.
 
 ## Options (env.txt)
 - SMS_ASPECT=stretch: the 4:3 picture over the whole screen.
