@@ -531,7 +531,7 @@ index 1cc2e06..1ade594 100644
      target_compile_definitions(sms_gx PRIVATE SMS_GX_HAVE_SDL2=1)
      target_link_libraries(sms_gx PUBLIC SDL2::SDL2)
 diff --git a/platform/gx/src/gx_fifo.cpp b/platform/gx/src/gx_fifo.cpp
-index 2f9d083..bbe1461 100644
+index 2f9d083..340760a 100644
 --- a/platform/gx/src/gx_fifo.cpp
 +++ b/platform/gx/src/gx_fifo.cpp
 @@ -16,6 +16,10 @@
@@ -615,7 +615,12 @@ index 2f9d083..bbe1461 100644
  
  // Default window: MEM1 mapped at the GameCube's own cached base, which is what
  // the unmodified OSCachedToPhysical macro (addr - 0x80000000) assumes.
-@@ -210,6 +263,7 @@ void resetState() {
+@@ -206,10 +259,12 @@ void resetState() {
+         memcpy(&g.xfMem[60 * 4 + i], &ident[i], 4);
+         memcpy(&g.xfMem[0x500 + 61 * 4 + i], &ident[i], 4);
+     }
++    for (uint32_t a : {0x000u, 0x400u, 0x500u, 0x600u}) markXfMemDirty(a);  // every section anew
+     (void)be;
  }
  
  void writeBP(uint32_t value) {
@@ -623,7 +628,7 @@ index 2f9d083..bbe1461 100644
      uint32_t reg = value >> 24;
      uint32_t data = value & 0xFFFFFF;
      if (reg == BP_MASK) {
-@@ -275,6 +329,7 @@ void writeBP(uint32_t value) {
+@@ -275,6 +330,7 @@ void writeBP(uint32_t value) {
  }
  
  void writeCP(uint8_t reg, uint32_t value) {
@@ -631,7 +636,7 @@ index 2f9d083..bbe1461 100644
      switch (reg & 0xF0) {
      case CP_MATIDX_A: g.cpMatA = value; break;
      case CP_MATIDX_B: g.cpMatB = value; break;
-@@ -315,6 +370,7 @@ void writeCP(uint8_t reg, uint32_t value) {
+@@ -315,13 +371,14 @@ void writeCP(uint8_t reg, uint32_t value) {
  }
  
  void writeXF(uint16_t addr, uint32_t count, const uint32_t* words) {
@@ -639,7 +644,15 @@ index 2f9d083..bbe1461 100644
      for (uint32_t i = 0; i < count; i++, addr++) {
          uint32_t v = words[i];
          if (addr < XF_MEM_WORDS) {
-@@ -848,6 +904,7 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
+             if (g.xfMem[addr] != v) {
+                 onStateChange();
+                 g.xfMem[addr] = v;
+-                markXfMemDirty();
++                markXfMemDirty(addr);
+             }
+         } else if (addr >= XF_REG_BASE && addr < XF_REG_BASE + XF_REG_COUNT) {
+             uint32_t r = addr - XF_REG_BASE;
+@@ -848,6 +905,7 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
  static struct DlEntry* s_dlRec = nullptr;  // the display list being recorded into the cache
  
  static const uint8_t* decodeVertices(uint8_t opcode, const uint8_t* p, uint32_t count, const VtxLayout& L, int vat) {
@@ -647,7 +660,7 @@ index 2f9d083..bbe1461 100644
      s_vertsLoaded += count;
      static DecSetup s_setup[8];
      DecSetup& S = s_setup[vat];
-@@ -1242,13 +1299,18 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1242,13 +1300,18 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
          runCommands(data, size);
          return;
      }
@@ -667,7 +680,7 @@ index 2f9d083..bbe1461 100644
          if (e.stateOnly) {
              dlReplayState(e);
              e.misses = 0;
-@@ -1257,7 +1319,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1257,7 +1320,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
          const bool arena = arenaEnabled() && !traceFile();  // traces list the batch's own vertices
          for (DlRun& r : e.runs) {
              const uint32_t nidx = uint32_t(r.idx.size());
@@ -676,7 +689,7 @@ index 2f9d083..bbe1461 100644
                  (r.arena.gen == arenaGeneration() ||
                   arenaUpload(r.verts.data(), r.nverts, r.stride, r.idx.data(), nidx, r.arena)))
                  appendArena(r.cls, r.fmt, r.stride, r.arena, r.nverts, nidx, r.verts.data());
-@@ -1299,7 +1361,9 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1299,7 +1362,9 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
      s_dlRec = &e;
      s_dlRecFail = false;
      uint32_t need = 0;
@@ -815,7 +828,7 @@ index 393b8f9..96571bd 100644
  }
  
 diff --git a/platform/gx/src/gx_internal.h b/platform/gx/src/gx_internal.h
-index 2c62b5e..bb1cdec 100644
+index 2c62b5e..be90d73 100644
 --- a/platform/gx/src/gx_internal.h
 +++ b/platform/gx/src/gx_internal.h
 @@ -191,6 +191,9 @@ struct ArenaRef {
@@ -828,15 +841,27 @@ index 2c62b5e..bb1cdec 100644
  uint32_t arenaGeneration();
  bool arenaUpload(const uint8_t* verts, uint32_t count, uint32_t stride, const uint32_t* idx, uint32_t nidx, ArenaRef& out);
  // Like appendDecoded, drawing a run stored by arenaUpload; `verts` is its CPU
-@@ -268,17 +271,22 @@ const uint8_t* promptImage(int glyph, int* style);
+@@ -200,7 +203,7 @@ void appendArena(PrimClass cls, uint32_t fmt, uint32_t stride, const ArenaRef& r
+ bool batchUsesArena();
+ void onStateChange();  // called before any register write that changes state
+ void executeCopy(uint32_t execReg);
+-void markXfMemDirty();
++void markXfMemDirty(uint32_t addr);  // an XF memory word changed
+ uint32_t peekColor(int x, int y);  // A<<24|R<<16|G<<8|B
+ uint32_t peekZ(int x, int y);      // 24-bit
+ void pixMetricClear();
+@@ -268,17 +271,25 @@ const uint8_t* promptImage(int glyph, int* style);
  // ---------------------------------------------------------------- shaders (gx_shader.cpp)
  // The uniform values a program was last given (uploadUniforms skips the ones
  // that did not change; `init` is false until the first upload).
-+// The Vita's XF block, in float4 rows (gx_shader_vita.inc, flushBatch): the
++// The Vita's XF memory, in float4 rows (gx_shader_vita.inc, flushBatch), as
++// four uniform buffers (BUFFER[0-3], bindings 0-3) streamed separately, so a
++// draw that changed one matrix sends that section again, not all 3.2 KB: the
 +// position/texture matrices, the normal matrices (xyz), the post-transform
 +// matrices, then each light as 5 rows (colour, cosine and distance
 +// attenuation, position, direction).
-+enum { kVitaXfPos = 0, kVitaXfNrm = 64, kVitaXfPost = 96, kVitaXfLight = 160, kVitaXfRows = 200 };
++enum { kVitaXfSecPos = 0, kVitaXfSecNrm, kVitaXfSecPost, kVitaXfSecLight, kVitaXfSecs };
++enum { kVitaXfPosRows = 64, kVitaXfNrmRows = 32, kVitaXfPostRows = 64, kVitaXfLightRows = 40 };
  struct UniformCache {
      bool init;
      int tevreg[16], konst[16], alpharef[2];
@@ -853,7 +878,7 @@ index 2c62b5e..bb1cdec 100644
      mutable UniformCache uc;
  };
  bool shaderHasEarlyFragmentTests();
-@@ -321,6 +329,49 @@ uint64_t hashBytes(const void* data, size_t n, uint64_t seed = 0);
+@@ -321,6 +332,49 @@ uint64_t hashBytes(const void* data, size_t n, uint64_t seed = 0);
  [[noreturn]] void fatal(const char* fmt, ...);
  void logmsg(const char* fmt, ...);
  
@@ -999,7 +1024,7 @@ index 86098b1..e47fd0d 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..be5b0e5 100644
+index 0ec1bf2..82b3e8a 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -50,6 +50,14 @@ static bool statsEnv() {
@@ -1017,6 +1042,15 @@ index 0ec1bf2..be5b0e5 100644
  struct GxTimer {
      double* acc;
      double t0;
+@@ -130,7 +138,7 @@ static GLuint s_overlayProg;
+ static GLint s_overlayRect, s_overlayWindow;
+ static GXPCStats s_lastFrameStats;
+ static bool s_ready = false;
+-static bool s_xfDirty = true;
++static uint32_t s_xfDirty = ~0u;  // XF memory sections to stream again (bit per kVitaXfSec*)
+ 
+ // Append-only stream of per-draw data (vertices, indices, the XF block) in
+ // one GL buffer, a batch's pieces written through one unsynchronized map. The
 @@ -143,6 +151,11 @@ struct StreamPiece {
      const void* data;
      size_t bytes, align;
@@ -1118,7 +1152,22 @@ index 0ec1bf2..be5b0e5 100644
      return vao;
  }
  
-@@ -363,6 +415,23 @@ void traceFrameAdvance();
+@@ -357,12 +409,37 @@ struct Xfb {
+ static std::unordered_map<const void*, Xfb> s_xfbs;
+ static const void* s_lastXfb = nullptr;
+ 
+-void markXfMemDirty() { s_xfDirty = true; }
++void markXfMemDirty(uint32_t addr) {
++#ifdef __vita__
++    s_xfDirty |= 1u << (addr < 0x400 ? kVitaXfSecPos : addr < 0x500 ? kVitaXfSecNrm
++                        : addr < 0x600 ? kVitaXfSecPost : kVitaXfSecLight);
++#else
++    (void)addr;
++    s_xfDirty = ~0u;
++#endif
++}
+ FILE* traceFile();
+ void traceFrameAdvance();
  void traceDraw(int prim, uint32_t nverts, uint32_t nidx, const HostVertex* v, int progId);
  void traceCopy(bool disp, int x, int y, int w, int h, const void* dest, uint32_t ctrl);
  void traceProbe();
@@ -1142,7 +1191,7 @@ index 0ec1bf2..be5b0e5 100644
  void (*g_displayCopyHook)(const void* xfb) = nullptr;
  bool rendererReady() { return s_ready; }
  
-@@ -384,6 +453,9 @@ static GLuint compileProgram(const char* vs, const char* fs) {
+@@ -384,6 +461,9 @@ static GLuint compileProgram(const char* vs, const char* fs) {
      GLuint p = glCreateProgram();
      glAttachShader(p, v);
      glAttachShader(p, f);
@@ -1152,7 +1201,7 @@ index 0ec1bf2..be5b0e5 100644
      glBindFragDataLocation(p, 0, "o_color");
      glLinkProgram(p);
      glDeleteShader(v);
-@@ -391,6 +463,46 @@ static GLuint compileProgram(const char* vs, const char* fs) {
+@@ -391,6 +471,46 @@ static GLuint compileProgram(const char* vs, const char* fs) {
      return p;
  }
  
@@ -1199,7 +1248,7 @@ index 0ec1bf2..be5b0e5 100644
  // EFB -> texture conversion.  The output is what sampling the GX texture of
  // the copy's format would return, so later draws can use it directly.
  static const char* kCopyVs = R"(#version 330 core
-@@ -452,12 +564,15 @@ void main() {
+@@ -452,12 +572,15 @@ void main() {
  }
  )";
  
@@ -1215,7 +1264,7 @@ index 0ec1bf2..be5b0e5 100644
  static const char* kEncodeFs = R"(#version 330 core
  uniform sampler2D u_src;
  uniform ivec4 u_size;  // tw, th (the texels the game sees), ow, oh (the copy texture)
-@@ -507,6 +622,7 @@ void main() {
+@@ -507,6 +630,7 @@ void main() {
    o_color = vec4(float(byteAt(k)), float(byteAt(k + 1)), float(byteAt(k + 2)), float(byteAt(k + 3))) / 255.0;
  }
  )";
@@ -1223,7 +1272,7 @@ index 0ec1bf2..be5b0e5 100644
  static GLuint s_encProg, s_encFbo, s_encTex;
  static GLint s_encUSize, s_encULayout, s_encUBytes;
  static int s_encRows = 0;
-@@ -526,6 +642,22 @@ static int s_encRows = 0;
+@@ -526,6 +650,22 @@ static int s_encRows = 0;
  // no smaller than the viewport there is nothing to upscale, and both scale as
  // bilinear does.
  // SMS_ASPECT=stretch fills the window; integer keeps whole multiples of 640x528.
@@ -1246,7 +1295,7 @@ index 0ec1bf2..be5b0e5 100644
  static const char* kPostVs = R"(#version 330 core
  uniform int u_flip;
  out vec2 v_uv;
-@@ -918,6 +1050,24 @@ static void postInit() {
+@@ -918,6 +1058,24 @@ static void postInit() {
          if (v >= 0.3f && v <= 3.0f) s_post.gamma = v;
      }
      if (const char* e = getenv("SMS_ASPECT")) s_post.aspect = !strcmp(e, "stretch") ? 1 : !strcmp(e, "integer") ? 2 : 0;
@@ -1271,7 +1320,7 @@ index 0ec1bf2..be5b0e5 100644
      s_fxaaProg = compileProgram(kPostVs, kFxaaFs);
      glUseProgram(s_fxaaProg);
      glUniform1i(glGetUniformLocation(s_fxaaProg, "u_tex"), 0);
-@@ -1089,7 +1239,12 @@ static void postPresent(GLuint tex, int w, int h, int ox, int oy, int vw, int vh
+@@ -1089,7 +1247,12 @@ static void postPresent(GLuint tex, int w, int h, int ox, int oy, int vw, int vh
  }
  
  void rendererInit(float efbScale) {
@@ -1284,7 +1333,7 @@ index 0ec1bf2..be5b0e5 100644
      g_gxStats = g_gxStats || statsEnv();  // settings.txt is read after static initialisation
      const char* renderer = (const char*)glGetString(GL_RENDERER);
      logmsg("OpenGL %s, renderer %s (%s)", (const char*)glGetString(GL_VERSION), renderer,
-@@ -1110,6 +1265,7 @@ void rendererInit(float efbScale) {
+@@ -1110,6 +1273,7 @@ void rendererInit(float efbScale) {
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
@@ -1292,7 +1341,7 @@ index 0ec1bf2..be5b0e5 100644
      glGenTextures(1, &s_efbDepth);
      glBindTexture(GL_TEXTURE_2D, s_efbDepth);
      glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, W, H, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
-@@ -1118,6 +1274,7 @@ void rendererInit(float efbScale) {
+@@ -1118,6 +1282,7 @@ void rendererInit(float efbScale) {
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
      if (const char* e = getenv("SMS_MSAA")) s_msaa = atoi(e);
@@ -1300,7 +1349,7 @@ index 0ec1bf2..be5b0e5 100644
      if (s_msaa > 1) {
          GLint maxSamples = 0;
          glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);
-@@ -1151,7 +1308,9 @@ void rendererInit(float efbScale) {
+@@ -1151,7 +1316,9 @@ void rendererInit(float efbScale) {
      if (!s_msaa) {
          glBindFramebuffer(GL_FRAMEBUFFER, s_efbFbo);
          glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_efbColor, 0);
@@ -1310,7 +1359,7 @@ index 0ec1bf2..be5b0e5 100644
      }
      if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) logmsg("EFB framebuffer incomplete");
      glClearColor(0, 0, 0, 1);
-@@ -1162,7 +1321,7 @@ void rendererInit(float efbScale) {
+@@ -1162,7 +1329,7 @@ void rendererInit(float efbScale) {
      glcInvalidate();
      glGenVertexArrays(1, &s_vao);
      glcBindVertexArray(s_vao);
@@ -1319,7 +1368,7 @@ index 0ec1bf2..be5b0e5 100644
      // Values of the attributes a packed format leaves out (see vaoForFormat):
      // the same defaults the loader used to write into every vertex.
      glVertexAttrib4f(1, 0.0f, 0.0f, 1.0f, 1.0f);  // normal
-@@ -1176,12 +1335,31 @@ void rendererInit(float efbScale) {
+@@ -1176,12 +1343,31 @@ void rendererInit(float efbScale) {
      if (s_uboAlign < 16) s_uboAlign = 16;
  
      s_copyProg = compileProgram(kCopyVs, kCopyFs);
@@ -1351,7 +1400,7 @@ index 0ec1bf2..be5b0e5 100644
      s_encProg = compileProgram(kCopyVs, kEncodeFs);
      glUseProgram(s_encProg);
      glUniform1i(glGetUniformLocation(s_encProg, "u_src"), 0);
-@@ -1192,6 +1370,7 @@ void rendererInit(float efbScale) {
+@@ -1192,6 +1378,7 @@ void rendererInit(float efbScale) {
      s_encUBytes = glGetUniformLocation(s_encProg, "u_bytes");
      glGenFramebuffers(1, &s_encFbo);
      glGenVertexArrays(1, &s_copyVao);
@@ -1359,7 +1408,7 @@ index 0ec1bf2..be5b0e5 100644
      postInit();
      glcInvalidate();
      s_ready = true;
-@@ -1275,6 +1454,8 @@ void primitiveEnd(uint8_t op, uint32_t n) {
+@@ -1275,6 +1462,8 @@ void primitiveEnd(uint8_t op, uint32_t n) {
  
  void appendDecoded(PrimClass cls, uint32_t fmt, uint32_t stride, const uint8_t* verts, uint32_t n, const uint32_t* idx,
                     uint32_t nidx) {
@@ -1368,7 +1417,7 @@ index 0ec1bf2..be5b0e5 100644
      if (batchHasVertices() && (cls != s_bclass || fmt != s_bfmt)) flushBatch();
      s_bclass = cls;
      s_bfmt = fmt;
-@@ -1301,6 +1482,10 @@ void appendDecoded(PrimClass cls, uint32_t fmt, uint32_t stride, const uint8_t*
+@@ -1301,6 +1490,10 @@ void appendDecoded(PrimClass cls, uint32_t fmt, uint32_t stride, const uint8_t*
  static size_t s_arenaPos = 0;  // from the arena's start
  static uint32_t s_arenaGen = 1;
  
@@ -1379,7 +1428,7 @@ index 0ec1bf2..be5b0e5 100644
  bool arenaEnabled() {
      static int on = -1;
      if (on < 0) {
-@@ -1309,12 +1494,39 @@ bool arenaEnabled() {
+@@ -1309,12 +1502,39 @@ bool arenaEnabled() {
      }
      return on != 0;
  }
@@ -1419,7 +1468,7 @@ index 0ec1bf2..be5b0e5 100644
          flushBatch();
          GLsync done = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
          glClientWaitSync(done, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ull);
-@@ -1326,10 +1538,20 @@ bool arenaUpload(const uint8_t* verts, uint32_t n, uint32_t stride, const uint32
+@@ -1326,10 +1546,20 @@ bool arenaUpload(const uint8_t* verts, uint32_t n, uint32_t stride, const uint32
      const size_t vOff = (base + s_arenaPos + stride - 1) / stride * stride;
      const size_t iOff = (vOff + vbytes + 3) & ~size_t(3);
      s_stream.writeAt(vOff, verts, vbytes);
@@ -1441,7 +1490,7 @@ index 0ec1bf2..be5b0e5 100644
      out.iOff = iOff;
      return true;
  }
-@@ -1481,7 +1703,13 @@ static void applyGlState() {
+@@ -1481,7 +1711,13 @@ static void applyGlState() {
      };
      bool dstAlpha = ((cm1 >> 8) & 1) != 0;
      GLenum aSrc = GL_ONE, aDst = GL_ZERO;
@@ -1455,7 +1504,7 @@ index 0ec1bf2..be5b0e5 100644
          float bc = float(cm1 & 0xFF) / 255.0f;
          if (!(c.blendColor[3] == bc) || !(c.blendColor[0] == 0.0f)) {
              c.blendColor[0] = c.blendColor[1] = c.blendColor[2] = 0.0f;
-@@ -1560,7 +1788,11 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+@@ -1560,7 +1796,11 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
          iv[4 * i + 2] = sext11(bg & 0x7FF);
          iv[4 * i + 3] = sext11((ra >> 12) & 0x7FF);
      }
@@ -1467,7 +1516,7 @@ index 0ec1bf2..be5b0e5 100644
      for (int i = 0; i < 4; i++) {
          uint32_t ra = g.kreg[2 * i], bg = g.kreg[2 * i + 1];
          iv[4 * i + 0] = int(ra & 0xFF);
-@@ -1568,7 +1800,11 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+@@ -1568,7 +1808,11 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
          iv[4 * i + 2] = int(bg & 0xFF);
          iv[4 * i + 3] = int((ra >> 12) & 0xFF);
      }
@@ -1479,7 +1528,7 @@ index 0ec1bf2..be5b0e5 100644
  
      // manual texcoord scaling: coordinates are in units of the given size
      float ts[16];
-@@ -1591,7 +1827,30 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+@@ -1591,7 +1835,30 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
      UNI(uTexSize, texsize, tsz, glUniform2fv(sp->uTexSize, 8, tsz));
      uint32_t ac = g.bp[BP_ALPHACOMPARE];
      GLint ar[2] = {GLint(ac & 0xFF), GLint((ac >> 8) & 0xFF)};
@@ -1510,7 +1559,7 @@ index 0ec1bf2..be5b0e5 100644
  
      // fog
      uint32_t f0 = g.bp[BP_FOG0], f1 = g.bp[BP_FOG1], f2 = g.bp[BP_FOG2], f3 = g.bp[BP_FOG3];
-@@ -1626,7 +1885,18 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+@@ -1626,7 +1893,18 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
          row0[3] = float(sc);  // the scale's exponent: the shader shifts by it
          row1[3] = 0.0f;
      }
@@ -1529,7 +1578,7 @@ index 0ec1bf2..be5b0e5 100644
  
      float efb[2] = {float(s_efbW), float(EFB_H)};
      UNI(uEfb, efb, efb, glUniform2fv(sp->uEfb, 1, efb));
-@@ -1795,16 +2065,6 @@ static bool s_pixCurPooled = false;
+@@ -1795,16 +2073,6 @@ static bool s_pixCurPooled = false;
  static std::vector<GLuint> s_queryPool;
  static std::vector<std::pair<GLuint, bool>> s_pixPending;  // ended queries of this count, pooled?
  
@@ -1546,7 +1595,7 @@ index 0ec1bf2..be5b0e5 100644
  static void pixReleasePending() {
      for (auto& q : s_pixPending)
          if (q.second) s_queryPool.push_back(q.first);
-@@ -1816,6 +2076,27 @@ static uint64_t queryResult(GLuint q) {
+@@ -1816,6 +2084,27 @@ static uint64_t queryResult(GLuint q) {
      glGetQueryObjectuiv(q, GL_QUERY_RESULT, &n);
      return n;
  }
@@ -1574,7 +1623,7 @@ index 0ec1bf2..be5b0e5 100644
  
  void pixMetricClear() {
      flushBatch();
-@@ -1843,8 +2124,8 @@ void pixMetricClear() {
+@@ -1843,8 +2132,8 @@ void pixMetricClear() {
      s_pixSamples = 0;
      s_pixTris = 0;
      s_pixTaint = !asyncReads() || s_mqSlot >= kMetricSlots;
@@ -1585,7 +1634,7 @@ index 0ec1bf2..be5b0e5 100644
  }
  
  uint32_t pixMetricRead() {
-@@ -1877,7 +2158,8 @@ uint32_t pixMetricRead() {
+@@ -1877,7 +2166,8 @@ uint32_t pixMetricRead() {
      s_pixTaint = true;
      s_pixCur = poolQuery();
      s_pixCurPooled = true;
@@ -1595,7 +1644,7 @@ index 0ec1bf2..be5b0e5 100644
      uint64_t v = uint64_t(double(samples) / (double(s_scale) * double(s_scale))) + uint64_t(s_pixTris) * 4;
      return v > 0xFFFFFFFFu ? 0xFFFFFFFFu : uint32_t(v);
  }
-@@ -1906,13 +2188,17 @@ static void pixMetricPause() {
+@@ -1906,13 +2196,17 @@ static void pixMetricPause() {
          glEndQuery(GL_SAMPLES_PASSED);
          s_pixPending.emplace_back(s_pixCur, s_pixCurPooled);
          s_pixTaint = true;  // this count now spans several queries
@@ -1614,7 +1663,7 @@ index 0ec1bf2..be5b0e5 100644
      }
  }
  
-@@ -2021,19 +2307,153 @@ static void resetBatch() {
+@@ -2021,19 +2315,153 @@ static void resetBatch() {
      s_barenaVerts = s_barenaIdx = 0;
  }
  
@@ -1768,7 +1817,7 @@ index 0ec1bf2..be5b0e5 100644
      float texW[8] = {0}, texH[8] = {0};
      uint32_t used = 0;
      uint32_t gen = g.bp[BP_GENMODE];
-@@ -2048,8 +2468,12 @@ void flushBatch() {
+@@ -2048,8 +2476,12 @@ void flushBatch() {
          GxTimer tt(&s_texSeconds);
          bindTextureMap(m, &texW[m], &texH[m]);
      }
@@ -1781,7 +1830,7 @@ index 0ec1bf2..be5b0e5 100644
  
      uint32_t matA = g.xfReg[XFR_MATIDX_A], matB = g.xfReg[XFR_MATIDX_B];
      uint8_t defMtx[12] = {
-@@ -2057,6 +2481,9 @@ void flushBatch() {
+@@ -2057,6 +2489,9 @@ void flushBatch() {
          uint8_t((matA >> 24) & 63), uint8_t(matB & 63), uint8_t((matB >> 6) & 63), uint8_t((matB >> 12) & 63),
          uint8_t((matB >> 18) & 63), 0, 0, 0,
      };
@@ -1791,37 +1840,54 @@ index 0ec1bf2..be5b0e5 100644
      if (!(s_bfmt & VF_MTX)) {  // the batch's default matrix indices, as a constant attribute
          static uint32_t cur[3] = {~0u, ~0u, ~0u};
          uint32_t m[3];
-@@ -2066,8 +2493,13 @@ void flushBatch() {
+@@ -2066,39 +2501,121 @@ void flushBatch() {
              glVertexAttribI4ui(14, m[0], m[1], m[2], 0);
          }
      }
+-    // this batch's XF block (when it changed), vertices and indices, in one map
 +#endif
-     // this batch's XF block (when it changed), vertices and indices, in one map
++    // this batch's XF memory (the parts that changed), vertices and indices, in one map
 +#ifdef __vita__
-+    static float xfBlock[kVitaXfRows * 4];  // in the Vita's layout (gx_shader_vita.inc)
++    // in the Vita's layout (gx_shader_vita.inc), a buffer per section
++    static float xfPos[kVitaXfPosRows * 4], xfNrm[kVitaXfNrmRows * 4], xfPost[kVitaXfPostRows * 4],
++        xfLight[kVitaXfLightRows * 4];
++    static const void* const kXfData[kVitaXfSecs] = {xfPos, xfNrm, xfPost, xfLight};
++    static const size_t kXfBytes[kVitaXfSecs] = {sizeof xfPos, sizeof xfNrm, sizeof xfPost, sizeof xfLight};
++    static size_t s_xfOffset[kVitaXfSecs] = {};
++    const size_t xfAll = sizeof xfPos + sizeof xfNrm + sizeof xfPost + sizeof xfLight;
++    const uint32_t kXfAllMask = (1u << kVitaXfSecs) - 1;
 +#else
      static uint32_t xfBlock[736];
-+#endif
      static size_t s_xfOffset = 0;
-     StreamPiece pc[3];
+-    StreamPiece pc[3];
++    const size_t xfAll = sizeof(xfBlock);
++#endif
++    StreamPiece pc[kVitaXfSecs + 2];
      int np = 0;
-@@ -2076,11 +2508,38 @@ void flushBatch() {
-     // block still bound: write it again with this batch.
-     if (s_stream.wouldWrap(worst)) s_xfDirty = true;
-     bool xfWritten = s_xfDirty;
+-    size_t worst = sizeof(xfBlock) + size_t(s_uboAlign) + s_bdata.size + s_bstride + s_bidx.size * 4 + 4;
+-    // Starting a new lap of the stream overwrites older data, possibly the
+-    // block still bound: write it again with this batch.
+-    if (s_stream.wouldWrap(worst)) s_xfDirty = true;
+-    bool xfWritten = s_xfDirty;
++    size_t worst = xfAll + 4 * size_t(s_uboAlign) + s_bdata.size + s_bstride + s_bidx.size * 4 + 4;
++    // Starting a new lap of the stream overwrites older data, possibly what
++    // is still bound: write all of it again with this batch.
++    if (s_stream.wouldWrap(worst)) s_xfDirty = ~0u;
++    const uint32_t xfWritten = s_xfDirty;
 +    if (s_xfDirty) zoneCount(ZONE_N_XFDIRTY);
-     if (s_xfDirty) {
 +#ifdef __vita__
-+        // float4 rows: matrices, normal matrices (xyz), post matrices, lights
-+        memcpy(xfBlock + kVitaXfPos * 4, &g.xfMem[0], 256 * 4);
-+        for (int r = 0; r < 32; r++) {
-+            memcpy(xfBlock + (kVitaXfNrm + r) * 4, &g.xfMem[0x400 + r * 3], 12);
-+            xfBlock[(kVitaXfNrm + r) * 4 + 3] = 0.0f;
++    int xfPiece[kVitaXfSecs];
++    if (s_xfDirty & (1u << kVitaXfSecPos)) memcpy(xfPos, &g.xfMem[0], sizeof xfPos);
++    if (s_xfDirty & (1u << kVitaXfSecNrm))
++        for (int r = 0; r < kVitaXfNrmRows; r++) {  // xyz rows
++            memcpy(xfNrm + r * 4, &g.xfMem[0x400 + r * 3], 12);
++            xfNrm[r * 4 + 3] = 0.0f;
 +        }
-+        memcpy(xfBlock + kVitaXfPost * 4, &g.xfMem[0x500], 256 * 4);
++    if (s_xfDirty & (1u << kVitaXfSecPost)) memcpy(xfPost, &g.xfMem[0x500], sizeof xfPost);
++    if (s_xfDirty & (1u << kVitaXfSecLight))
 +        for (int l = 0; l < 8; l++) {
 +            const uint32_t* w = &g.xfMem[0x600 + l * 16];
-+            float* o = xfBlock + (kVitaXfLight + l * 5) * 4;
++            float* o = xfLight + l * 5 * 4;
 +            o[0] = float((w[3] >> 24) & 255) / 255.0f;
 +            o[1] = float((w[3] >> 16) & 255) / 255.0f;
 +            o[2] = float((w[3] >> 8) & 255) / 255.0f;
@@ -1835,19 +1901,30 @@ index 0ec1bf2..be5b0e5 100644
 +            memcpy(o + 16, w + 13, 12); // direction
 +            o[19] = 0.0f;
 +        }
++    for (int sec = 0; sec < kVitaXfSecs; sec++) {
++        xfPiece[sec] = -1;
++        if (!(s_xfDirty & (1u << sec))) continue;
++        xfPiece[sec] = np;
++        pc[np++] = {kXfData[sec], kXfBytes[sec], size_t(s_uboAlign), 0};
++    }
++    s_xfDirty = 0;
 +#else
+     if (s_xfDirty) {
          memcpy(xfBlock, &g.xfMem[0], 256 * 4);
          memcpy(xfBlock + 256, &g.xfMem[0x400], 96 * 4);
          memcpy(xfBlock + 352, &g.xfMem[0x500], 256 * 4);
          memcpy(xfBlock + 608, &g.xfMem[0x600], 128 * 4);
-+#endif
          pc[np++] = {xfBlock, sizeof(xfBlock), size_t(s_uboAlign), 0};
-         s_xfDirty = false;
+-        s_xfDirty = false;
++        s_xfDirty = 0;
      }
-@@ -2088,17 +2547,39 @@ void flushBatch() {
++#endif
+     const bool streamed = s_bidx.size != 0;
      if (streamed) {
          pc[np++] = {s_bdata.data, s_bdata.size, s_bstride, 0};
          pc[np++] = {s_bidx.data, s_bidx.size * 4, 4, 0};
+-    }
+-    if (np) s_stream.appendAll(pc, np);
 +#ifdef __vita__
 +        pc[np - 1].baseOf = np - 2;  // absolute indices: no base vertex
 +        pc[np - 1].baseStride = s_bstride;
@@ -1860,13 +1937,23 @@ index 0ec1bf2..be5b0e5 100644
 +            zoneCount(ZONE_N_STREAM_KB, uint32_t(bytes >> 10));
 +        }
 +        s_stream.appendAll(pc, np);
-     }
--    if (np) s_stream.appendAll(pc, np);
++    }
++#ifdef __vita__
++    const bool rebindAll = g_glc.uniformBuffer == ~0u;
++    for (int sec = 0; sec < kVitaXfSecs; sec++) {
++        if (xfPiece[sec] >= 0) s_xfOffset[sec] = pc[xfPiece[sec]].at;
++        if (xfPiece[sec] >= 0 || rebindAll)
++            glBindBufferRange(GL_UNIFORM_BUFFER, GLuint(sec), s_stream.buf, GLintptr(s_xfOffset[sec]),
++                              GLsizeiptr(kXfBytes[sec]));
++    }
++    if (rebindAll || (xfWritten & kXfAllMask)) g_glc.uniformBuffer = s_stream.buf;
++#else
      if (xfWritten) s_xfOffset = pc[0].at;
      if (xfWritten || g_glc.uniformBuffer == ~0u) {
          glBindBufferRange(GL_UNIFORM_BUFFER, 0, s_stream.buf, GLintptr(s_xfOffset), sizeof(xfBlock));
          g_glc.uniformBuffer = s_stream.buf;  // the range bind also sets the generic binding
      }
++#endif
 +    zStream.stop();
 +    ZoneTimer zDraw(ZONE_FLUSH_DRAW);
      const size_t vOff = streamed ? pc[np - 2].at : 0, iOff = streamed ? pc[np - 1].at : 0;
@@ -1885,7 +1972,7 @@ index 0ec1bf2..be5b0e5 100644
      // The batch's index ranges in order: (VAO, byte offset of the indices, count, base vertex).
      struct Range {
          GLuint vao;
-@@ -2174,6 +2655,7 @@ void flushBatch() {
+@@ -2174,6 +2691,7 @@ void flushBatch() {
              i = j;
          }
      }
@@ -1893,7 +1980,7 @@ index 0ec1bf2..be5b0e5 100644
      s_stats.draws++;
      s_flushes++;
      s_drawGen++;
-@@ -2183,6 +2665,20 @@ void flushBatch() {
+@@ -2183,6 +2701,20 @@ void flushBatch() {
          hv.resize(s_bcount);
          for (uint32_t i = 0; i < s_bcount; i++) unpackVertex(s_bfmt, s_bdata.data + size_t(i) * s_bstride, defMtx, hv[i]);
          traceDraw(int(s_bclass), s_bcount, uint32_t(s_bidx.size), hv.data(), sp->id);
@@ -1914,7 +2001,7 @@ index 0ec1bf2..be5b0e5 100644
      }
      resetBatch();
      if (traceFile()) {
-@@ -2247,6 +2743,20 @@ static void clearRect(int x0, int x1, int y, int h) {
+@@ -2247,6 +2779,20 @@ static void clearRect(int x0, int x1, int y, int h) {
      glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
  }
  
@@ -1935,7 +2022,7 @@ index 0ec1bf2..be5b0e5 100644
  // GXCopyTex stores into main memory on the hardware, and the game reads some
  // copies back on the CPU: Delfino's goop is cleaned by drawing into the EFB
  // and copying into the pollution texture, whose bytes TPollutionLayer::
-@@ -2257,7 +2767,11 @@ static bool copyWriteBackEnabled() {
+@@ -2257,7 +2803,11 @@ static bool copyWriteBackEnabled() {
      static int on = -1;
      if (on < 0) {
          const char* e = getenv("SMS_GX_COPY_WRITEBACK");
@@ -1947,7 +2034,7 @@ index 0ec1bf2..be5b0e5 100644
      }
      return on != 0;
  }
-@@ -2415,6 +2929,25 @@ static void writeBackCopy(const void* dest, GLuint tex, int ow, int oh, int tw,
+@@ -2415,6 +2965,25 @@ static void writeBackCopy(const void* dest, GLuint tex, int ow, int oh, int tw,
      uint32_t bytes = texLevelBytes(layout, uint32_t(tw), uint32_t(th));
      if (!bytes) return;
      efbCopySetBytes(dest, bytes);
@@ -1973,7 +2060,7 @@ index 0ec1bf2..be5b0e5 100644
      const int rows = encodeCopy(tex, ow, oh, tw, th, layout, bytes);
      const uint32_t readBytes = uint32_t(rows) * 1024;
      if (!asyncReads() || copyVerify()) {
-@@ -2490,6 +3023,8 @@ static void prefetchWriteBacks() {
+@@ -2490,6 +3059,8 @@ static void prefetchWriteBacks() {
  }
  
  static void prefetchPeeks();
@@ -1982,7 +2069,7 @@ index 0ec1bf2..be5b0e5 100644
  static void copyEfb(uint32_t ctrl) {
      GxTimer timer;
      GxTimer tc(&s_copySeconds);
-@@ -2536,6 +3071,10 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2536,6 +3107,10 @@ static void copyEfb(uint32_t ctrl) {
      glDisable(GL_CLIP_DISTANCE0 + 1);
      glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
  
@@ -1993,7 +2080,7 @@ index 0ec1bf2..be5b0e5 100644
      if (disp) {
          Xfb& xfb = s_xfbs[dest];
          const int y0 = scaled(y), sw = x1 - x0, sh = scaled(y + h) - y0;
-@@ -2548,10 +3087,30 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2548,10 +3123,30 @@ static void copyEfb(uint32_t ctrl) {
              xfb.w = sw;
              xfb.h = sh;
          }
@@ -2024,7 +2111,7 @@ index 0ec1bf2..be5b0e5 100644
          s_lastXfb = dest;
          s_stats.efbCopies++;
      } else {
-@@ -2580,8 +3139,12 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2580,8 +3175,12 @@ static void copyEfb(uint32_t ctrl) {
          efbCopyRegister(dest, tex, ow, oh, mode);
          // s_efbColor (s_efbDepth for depth copies), sampled below, holds the current EFB
          efbReadFbo(x0, scaled(y), x1, scaled(y + h), zcopy ? GL_DEPTH_BUFFER_BIT : GL_COLOR_BUFFER_BIT);
@@ -2037,7 +2124,7 @@ index 0ec1bf2..be5b0e5 100644
          glViewport(0, 0, ow, oh);
          glUseProgram(s_copyProg);
          glActiveTexture(GL_TEXTURE1);
-@@ -2596,6 +3159,12 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2596,6 +3195,12 @@ static void copyEfb(uint32_t ctrl) {
          glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
          glBindVertexArray(s_vao);
          s_stats.efbCopies++;
@@ -2050,7 +2137,7 @@ index 0ec1bf2..be5b0e5 100644
          writeBackCopy(dest, tex, ow, oh, tw, th, copyLayout(fmt, zcopy));
      }
      if (clear) clearRect(x0, x1, y, h);
-@@ -2617,6 +3186,7 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2617,6 +3222,7 @@ static void copyEfb(uint32_t ctrl) {
  void executeCopy(uint32_t ctrl) {
      if (!s_ready) return;
      flushBatch();
@@ -2058,7 +2145,7 @@ index 0ec1bf2..be5b0e5 100644
      glcInvalidate();  // copies, clears and write-backs set GL state directly
      pixMetricPause();
      struct Resume { ~Resume() { pixMetricResume(); } } resume;
-@@ -2797,6 +3367,20 @@ static GLuint peekSource(bool depth) {
+@@ -2797,6 +3403,20 @@ static GLuint peekSource(bool depth) {
  
  // Returns the raw texel: RGBA bytes packed little-endian, or the 32-bit depth.
  static uint32_t peekRaw(int x, int y, bool depth) {
@@ -2079,7 +2166,7 @@ index 0ec1bf2..be5b0e5 100644
      if (s_efbW != EFB_W && x >= 0) x = int((float(x) + 0.5f) * s_wide);  // the game camera's coordinates: stretched
      flushBatch();
      glcInvalidate();
-@@ -3020,6 +3604,25 @@ void GXPC_GetTimes(GXPCTimes* out) {
+@@ -3020,6 +3640,25 @@ void GXPC_GetTimes(GXPCTimes* out) {
  }
  
  void GXPC_SetDetailedTimers(int on) { g_gxStats = on || statsEnv(); }
@@ -2320,10 +2407,10 @@ index 4c90bee..a60565c 100644
      recordKey(key);
 diff --git a/platform/gx/src/gx_shader_vita.inc b/platform/gx/src/gx_shader_vita.inc
 new file mode 100644
-index 0000000..88eb6ee
+index 0000000..4236c27
 --- /dev/null
 +++ b/platform/gx/src/gx_shader_vita.inc
-@@ -0,0 +1,478 @@
+@@ -0,0 +1,480 @@
 +// The PS Vita's shader generator (included by gx_shader.cpp on __vita__): the
 +// same XF/BP state as the GLSL one turned into Cg for vitaGL, which compiles
 +// it with the Vita's own shader compiler.
@@ -2333,11 +2420,12 @@ index 0000000..88eb6ee
 +//     floor() where the hardware shifts, wrap256() where it keeps 8 bits, so
 +//     the colours come out as the integer version's. (The Vita's GPU has no
 +//     integer bit operations to speak of.)
-+//   - The XF block (gx_render.cpp, flushBatch) is laid out for the Vita in
-+//     float4 rows: the position/texture matrices (64 rows), the normal matrices
-+//     (32 rows, xyz), the post-transform matrices (64 rows) and each light as
-+//     5 rows (colour as floats, cosine and distance attenuation, position,
-+//     direction), at kVitaXf* below.
++//   - XF memory (gx_render.cpp, flushBatch) is laid out for the Vita in
++//     float4 rows, as four uniform buffers each streamed only when it changed:
++//     xfp the position/texture matrices (64 rows), xfn the normal matrices
++//     (32 rows, xyz), xfq the post-transform matrices (64 rows) and xfl each
++//     light as 5 rows (colour as floats, cosine and distance attenuation,
++//     position, direction).
 +//   - Matrix indices arrive as two attributes of 4 unsigned bytes each (the
 +//     position matrix and texture matrices 0-6); texture matrix 7's is the
 +//     draw's default (u_mtx7). A format without per-vertex indices takes the
@@ -2392,24 +2480,24 @@ index 0000000..88eb6ee
 +
 +// ------------------------------------------------------------------ vertex shader
 +static void emitLightVita(std::string& s, uint32_t ctrl, const char* comp, int light) {
-+    const int L = kVitaXfLight + light * 5;  // colour, A, K, position, direction
++    const int L = light * 5;  // xfl: colour, A, K, position, direction
 +    uint32_t diff = (ctrl >> 7) & 3;
 +    bool attn = (ctrl >> 9) & 1, spot = (ctrl >> 10) & 1;
 +    const char* dfn = diff == 0 ? "1.0" : diff == 1 ? "dot(N, Ld)" : "max(dot(N, Ld), 0.0)";
 +    if (!attn) {
-+        s += strf("    { float3 Ld = normalize(xf[%d].xyz - vpos); lsum%s += (%s) * xf[%d]%s; }\n", L + 3, comp, dfn, L,
++        s += strf("    { float3 Ld = normalize(xfl[%d].xyz - vpos); lsum%s += (%s) * xfl[%d]%s; }\n", L + 3, comp, dfn, L,
 +                  comp);
 +    } else if (spot) {
-+        s += strf("    { float3 Ld = xf[%d].xyz - vpos; float d2 = dot(Ld, Ld); float d = sqrt(d2); Ld /= d;\n"
-+                  "      float cs = max(dot(Ld, xf[%d].xyz), 0.0); float3 a = xf[%d].xyz; float3 kk = xf[%d].xyz;\n"
++        s += strf("    { float3 Ld = xfl[%d].xyz - vpos; float d2 = dot(Ld, Ld); float d = sqrt(d2); Ld /= d;\n"
++                  "      float cs = max(dot(Ld, xfl[%d].xyz), 0.0); float3 a = xfl[%d].xyz; float3 kk = xfl[%d].xyz;\n"
 +                  "      float at = max(a.x + a.y * cs + a.z * cs * cs, 0.0) / max(kk.x + kk.y * d + kk.z * d2, 1e-30);\n"
-+                  "      lsum%s += at * (%s) * xf[%d]%s; }\n",
++                  "      lsum%s += at * (%s) * xfl[%d]%s; }\n",
 +                  L + 3, L + 4, L + 1, L + 2, comp, dfn, L, comp);
 +    } else {
-+        s += strf("    { float3 Ld = normalize(xf[%d].xyz); float nl = dot(N, Ld);\n"
-+                  "      float t = nl > 0.0 ? max(dot(N, xf[%d].xyz), 0.0) : 0.0; float3 a = xf[%d].xyz; float3 kk = xf[%d].xyz;\n"
++        s += strf("    { float3 Ld = normalize(xfl[%d].xyz); float nl = dot(N, Ld);\n"
++                  "      float t = nl > 0.0 ? max(dot(N, xfl[%d].xyz), 0.0) : 0.0; float3 a = xfl[%d].xyz; float3 kk = xfl[%d].xyz;\n"
 +                  "      float at = max(a.x + a.y * t + a.z * t * t, 0.0) / max(kk.x + kk.y * t + kk.z * t * t, 1e-30);\n"
-+                  "      lsum%s += at * (%s) * xf[%d]%s; }\n",
++                  "      lsum%s += at * (%s) * xfl[%d]%s; }\n",
 +                  L + 3, L + 4, L + 1, L + 2, comp, dfn, L, comp);
 +    }
 +}
@@ -2455,8 +2543,11 @@ index 0000000..88eb6ee
 +    }
 +
 +    std::string s;
-+    // the block as an array bound to buffer 0 (the compiler takes no GLSL-style block)
-+    s += strf("uniform float4 xf[%d] : BUFFER[0];\n", int(kVitaXfRows));
++    // XF memory as arrays in buffers 0-3 (the compiler takes no GLSL-style
++    // block; vitaGL binds BUFFER[n] to binding n: vita/vitagl-patches/0003)
++    s += strf("uniform float4 xfp[%d] : BUFFER[0];\nuniform float4 xfn[%d] : BUFFER[1];\n"
++              "uniform float4 xfq[%d] : BUFFER[2];\nuniform float4 xfl[%d] : BUFFER[3];\n",
++              int(kVitaXfPosRows), int(kVitaXfNrmRows), int(kVitaXfPostRows), int(kVitaXfLightRows));
 +    s += "uniform float4 u_proj[2];\nuniform float4 u_vp[2];\nuniform float2 u_efb;\nuniform float4 u_chan[4];\n"
 +         "uniform float u_mtx7;\nuniform float4 u_defmtx[2];\nuniform float u_mtxsel;\n";
 +    s += "void main(float3 a_pos";
@@ -2487,10 +2578,9 @@ index 0000000..88eb6ee
 +    // int(x + 0.5) read the next row: the index is floored first.
 +    s += "  int pm = int(floor(m0.x + 0.5));\n"
 +         "  float4 p = float4(a_pos, 1.0);\n"
-+         "  float3 vpos = float3(dot(xf[pm], p), dot(xf[pm + 1], p), dot(xf[pm + 2], p));\n";
++         "  float3 vpos = float3(dot(xfp[pm], p), dot(xfp[pm + 1], p), dot(xfp[pm + 2], p));\n";
 +    if (nrm) {
-+        s += strf("  int nm = %d + pm;\n", int(kVitaXfNrm));
-+        s += "  float3 N = float3(dot(xf[nm].xyz, a_nrm), dot(xf[nm + 1].xyz, a_nrm), dot(xf[nm + 2].xyz, a_nrm));\n"
++        s += "  float3 N = float3(dot(xfn[pm].xyz, a_nrm), dot(xfn[pm + 1].xyz, a_nrm), dot(xfn[pm + 2].xyz, a_nrm));\n"
 +             "  N = dot(N, N) > 0.0 ? normalize(N) : float3(0.0, 0.0, 1.0);\n";
 +    }
 +    s += "  float4 clp;\n"
@@ -2553,8 +2643,8 @@ index 0000000..88eb6ee
 +        static const char* const mi[8] = {"m0.y", "m0.z", "m0.w", "m1.x", "m1.y", "m1.z", "m1.w", "u_mtx7"};
 +        if (type == 0) {
 +            s += strf("  float3 t%u;\n  { float4 sv = %s; int tm = int(floor(%s + 0.5));\n"
-+                      "    t%u = float3(dot(xf[tm], sv), dot(xf[tm + 1], sv), %s);\n",
-+                      i, src.c_str(), mi[i], i, proj ? "dot(xf[tm + 2], sv)" : "1.0");
++                      "    t%u = float3(dot(xfp[tm], sv), dot(xfp[tm + 1], sv), %s);\n",
++                      i, src.c_str(), mi[i], i, proj ? "dot(xfp[tm + 2], sv)" : "1.0");
 +        } else if (type == 1) {
 +            // emboss: offset of the source coordinate (approximated as the source itself)
 +            s += strf("  float3 t%u;\n  { t%u = t%u;\n", i, i, embSrc < i ? embSrc : 0u);
@@ -2565,9 +2655,8 @@ index 0000000..88eb6ee
 +            uint32_t pt = k.post[i] & 63;
 +            bool norm = (k.post[i] >> 8) & 1;
 +            s += strf("    %s float4 pv = float4(t%u, 1.0);\n"
-+                      "    t%u = float3(dot(xf[%u], pv), dot(xf[%u], pv), dot(xf[%u], pv));\n",
-+                      norm ? strf("t%u = normalize(t%u);", i, i).c_str() : "", i, i, kVitaXfPost + pt,
-+                      kVitaXfPost + pt + 1, kVitaXfPost + pt + 2);
++                      "    t%u = float3(dot(xfq[%u], pv), dot(xfq[%u], pv), dot(xfq[%u], pv));\n",
++                      norm ? strf("t%u = normalize(t%u);", i, i).c_str() : "", i, i, pt, pt + 1, pt + 2);
 +        }
 +        s += "  }\n";
 +        if (out) s += strf("  v_tc%u = float4(t%u, 1.0);\n", i, i);

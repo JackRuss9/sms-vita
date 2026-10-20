@@ -1,0 +1,22 @@
+diff --git a/source/custom_shaders.c b/source/custom_shaders.c
+index b8525b4..c609979 100644
+--- a/source/custom_shaders.c
++++ b/source/custom_shaders.c
+@@ -2485,7 +2485,7 @@ void glLinkProgram(GLuint progr) {
+ 			u->chain = p->frag_ubos;
+ 			u->idx = sceGxmProgramParameterGetResourceIndex(param);
+ 			u->ptr = (const SceGxmProgramParameter *)get_block_details(p->fshader->unif_blk, u->idx);
+-			u->bind = 0;
++			u->bind = u->idx < UBOS_NUM ? u->idx : 0; // BUFFER[n] starts at binding n (sms-vita)
+ 			u->alias = NULL;
+ 			p->frag_ubos = u;
+ 		}
+@@ -2588,7 +2588,7 @@ void glLinkProgram(GLuint progr) {
+ 			u->chain = p->vert_ubos;
+ 			u->idx = sceGxmProgramParameterGetResourceIndex(param);
+ 			u->ptr = (const SceGxmProgramParameter *)get_block_details(p->vshader->unif_blk, u->idx);
+-			u->bind = 0;
++			u->bind = u->idx < UBOS_NUM ? u->idx : 0; // BUFFER[n] starts at binding n (sms-vita)
+ 			u->alias = has_block_alias(p->frag_ubos, ((block_uniform *)u->ptr)->name);
+ 			p->vert_ubos = u;
+ 		}

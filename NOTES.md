@@ -74,8 +74,12 @@ from here in a new session.
    copy 11, uniforms 9, dl replay 8.7, textures 8, program 6.5, dl check
    6.5, flush own 5.7, decode 4.6, glstate 3.1 ms. vitaGL puts the CPU-written
    GPU data (our ring, its per-draw uniform pool) in UNCACHED RAM unless
-   vglUseCachedMem: hence slow streaming. Test: SMS_VITA_CACHED_MEM=1. Next
-   if needed: split the XF block into UBOs by section (only dirty ones).
+   vglUseCachedMem: hence slow streaming. SMS_VITA_CACHED_MEM=1 (ae74421):
+   no gain (5.6-6.4 fps, stream still ~12 ms, draw ~20), left off.
+   Then: XF memory as four uniform buffers (xfp positions/texture matrices
+   1 KB, xfn normals 0.5 KB, xfq post 1 KB, xfl lights 0.6 KB; BUFFER[n] ->
+   binding n via vita/vitagl-patches/0003), each streamed only when its
+   section changed (markXfMemDirty(addr) sets a bit per section).
    Older: ~10 fps at the airport, ~18 at the file select. EFB copies
    take ~30% of GPU-side time, "unk3C" ~25 ms; draws ~20%.
 4. Movies play fine with sound (user, SMS_SKIP_MOVIES off); the screen dimmed
