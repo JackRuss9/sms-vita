@@ -149,6 +149,7 @@ int report_thread(SceSize, void*)
 		        100 * (t.draws - lastT.draws) / wall, 100 * (t.textures - lastT.textures) / wall,
 		        100 * (t.copies - lastT.copies) / wall, 100 * (t.peeks - lastT.peeks) / wall, st.draws,
 		        st.vertices, st.textureUploads, st.shaderCompiles);
+		const double gxSec = t.gx - lastT.gx;
 		lastT = t;
 		// The frame's stages, in milliseconds per displayed frame.
 		const uint32_t nf = frames - lastFrames ? frames - lastFrames : 1;
@@ -174,8 +175,13 @@ int report_thread(SceSize, void*)
 			unsigned zc[32];
 			const int nz = GXPC_GetZones(zn, zs, zc, 32);
 			if (nz > 0) {
-				char zl[1024];
-				int zu = snprintf(zl, sizeof zl, "[vita] zones per frame:");
+				char zl[1400];
+				double zsum = 0;
+				for (int i = 0; i < nz; i++)
+					zsum += zs[i];
+				const double gxMs = 1000.0 * gxSec / nf;
+				int zu = snprintf(zl, sizeof zl, "[vita] zones per frame (gx %.1f ms, outside the zones %.1f):", gxMs,
+				                  gxMs - zsum * 1000.0 / nf);
 				for (int i = 0; i < nz && zu < (int)sizeof zl; i++) {
 					if (zs[i] > 0)
 						zu += snprintf(zl + zu, sizeof zl - zu, " %s %.1f ms (x%.0f)", zn[i], zs[i] * 1000.0 / nf,

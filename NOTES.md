@@ -63,6 +63,12 @@ from here in a new session.
    monoSeconds 1.4% self (the detailed timers, on since vita_perf turned
    them on every report: now only with SMS_VITA_PERF_DETAIL=1, and
    monoSeconds uses sceKernelGetProcessTimeWide).
+   Zones (build 3253cc8, inclusive, Delfino, ~790 draws): flush 67 ms
+   (program 6.6, glstate 3.3, textures 7.7, uniforms 8.5, stream 13.5,
+   draw 22.3), dl replay 23 (x1180, likely holds nested flushes), dl check
+   9.4, copy 11, decode 4.7; BP writes 31k, CP 17k, XF words 42k a frame.
+   Zones are now exclusive (nested ones pause the outer), with arena and
+   stream counters.
    Older: ~10 fps at the airport, ~18 at the file select. EFB copies
    take ~30% of GPU-side time, "unk3C" ~25 ms; draws ~20%.
 4. Movies play fine with sound (user, SMS_SKIP_MOVIES off); the screen dimmed
