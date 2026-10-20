@@ -281,6 +281,27 @@ void probeIndexing()
 		bool buffer, attr;
 		const char* vs;
 	} kTests[] = {
+		// controls: a constant (7), the index itself from the uniform and
+		// from the attribute, literal indices
+		{"control: constant 7", true, false,
+		 "uniform float4 xf[64] : BUFFER[0];\nuniform float u_i;\n"
+		 "void main(float2 a_pos, out float4 o : POSITION, out float4 c : COLOR0) {\n"
+		 "  c = float4(7.0 / 255.0, 0.0, 0.0, 1.0); o = float4(a_pos, 0.0, 1.0); }"},
+		{"control: uniform index value", true, false,
+		 "uniform float u_i;\n"
+		 "void main(float2 a_pos, out float4 o : POSITION, out float4 c : COLOR0) {\n"
+		 "  c = float4(u_i / 255.0, 0.0, 0.0, 1.0); o = float4(a_pos, 0.0, 1.0); }"},
+		{"control: attribute index value", true, true,
+		 "void main(float2 a_pos, float4 a_i, out float4 o : POSITION, out float4 c : COLOR0) {\n"
+		 "  c = float4(a_i.x / 255.0, 0.0, 0.0, 1.0); o = float4(a_pos, 0.0, 1.0); }"},
+		{"control: buffer, literal 5", true, false,
+		 "uniform float4 xf[64] : BUFFER[0];\n"
+		 "void main(float2 a_pos, out float4 o : POSITION, out float4 c : COLOR0) {\n"
+		 "  c = xf[5]; o = float4(a_pos, 0.0, 1.0); }"},
+		{"control: default uniform, literal 5", false, false,
+		 "uniform float4 xd[64];\n"
+		 "void main(float2 a_pos, out float4 o : POSITION, out float4 c : COLOR0) {\n"
+		 "  c = xd[5]; o = float4(a_pos, 0.0, 1.0); }"},
 		{"buffer, uniform index", true, false,
 		 "uniform float4 xf[64] : BUFFER[0];\nuniform float u_i;\n"
 		 "void main(float2 a_pos, out float4 o : POSITION, out float4 c : COLOR0) {\n"
@@ -338,7 +359,7 @@ void probeIndexing()
 		glGetShaderiv(vs, GL_COMPILE_STATUS, &okv);
 		glGetShaderiv(fs, GL_COMPILE_STATUS, &okf);
 		if (!okv || !okf) {
-			fprintf(stderr, "[vita] index probe: %-34s did not compile\n", t.what);
+			fprintf(stderr, "[vita] index probe: %-36s did not compile\n", t.what);
 			continue;
 		}
 		GLuint p = glCreateProgram();
@@ -351,6 +372,7 @@ void probeIndexing()
 		glUseProgram(p);
 		if (!t.buffer)
 			glUniform4fv(glGetUniformLocation(p, "xd"), 64, rows);
+		glBindBufferBase(GL_UNIFORM_BUFFER, 0, ubo);
 		GLint ui = glGetUniformLocation(p, "u_i");
 		glEnableVertexAttribArray(0);
 		glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, 0);
@@ -364,7 +386,7 @@ void probeIndexing()
 		}
 		uint8_t px[16] = {0};
 		glReadPixels(0, 0, 4, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
-		fprintf(stderr, "[vita] index probe: %-34s index 0,1,5,33 read rows %u,%u,%u,%u\n", t.what, px[0], px[4], px[8],
+		fprintf(stderr, "[vita] index probe: %-36s index 0,1,5,33 gave %u,%u,%u,%u\n", t.what, px[0], px[4], px[8],
 		        px[12]);
 		glUseProgram(0);
 		glDeleteProgram(p);

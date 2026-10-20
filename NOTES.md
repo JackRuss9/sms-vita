@@ -28,7 +28,8 @@ from here in a new session.
    (skinning and texture matrix 33 both broke, index 0 works). With
    SMS_VITA_SHADER_PROBE=1 the log's "index probe" lines show which row the
    GPU reads for indices 0,1,5,33 (buffer vs default uniform array, uniform
-   vs attribute index); the fix follows from them.
+   vs attribute index). First run: every case read 0, so the probe now has
+   controls (a constant, the index values themselves, literal indices).
 2. The talk balloon above Peach should show a "B"; it is missing.
 3. Performance: ~10 fps at the airport, ~18 at the file select. EFB copies
    take ~30% of GPU-side time, "unk3C" ~25 ms; draws ~20%.
