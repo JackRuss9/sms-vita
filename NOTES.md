@@ -69,6 +69,13 @@ from here in a new session.
    9.4, copy 11, decode 4.7; BP writes 31k, CP 17k, XF words 42k a frame.
    Zones are now exclusive (nested ones pause the outer), with arena and
    stream counters.
+   Exclusive zones (21bbea4, Delfino, ~790 draws): draw 22, stream 13.5
+   (1.95 MB a frame: almost all the XF block, 3.2 KB x ~590 dirty draws),
+   copy 11, uniforms 9, dl replay 8.7, textures 8, program 6.5, dl check
+   6.5, flush own 5.7, decode 4.6, glstate 3.1 ms. vitaGL puts the CPU-written
+   GPU data (our ring, its per-draw uniform pool) in UNCACHED RAM unless
+   vglUseCachedMem: hence slow streaming. Test: SMS_VITA_CACHED_MEM=1. Next
+   if needed: split the XF block into UBOs by section (only dirty ones).
    Older: ~10 fps at the airport, ~18 at the file select. EFB copies
    take ~30% of GPU-side time, "unk3C" ~25 ms; draws ~20%.
 4. Movies play fine with sound (user, SMS_SKIP_MOVIES off); the screen dimmed

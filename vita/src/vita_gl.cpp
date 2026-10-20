@@ -432,6 +432,17 @@ extern "C" int sms_vita_gl_init(void)
 	// Everything the game's own heap (newlib) left, less 32 MiB for threads
 	// and the system. (Its result says whether the resolution had to be
 	// lowered, not whether it started.)
+	// SMS_VITA_CACHED_MEM=1: the memory the CPU writes for the GPU (vertex
+	// and uniform data, the stream ring) is cached. Uncached, the CPU's writes
+	// to it are slow (about 2 MB a frame); whether the GPU then always sees
+	// them is what the test is for.
+	{
+		const char* cm = getenv("SMS_VITA_CACHED_MEM");
+		if (cm && *cm && strcmp(cm, "0") != 0) {
+			vglUseCachedMem(GL_TRUE);
+			fprintf(stderr, "[vita] GL: cached memory for the GPU's data\n");
+		}
+	}
 	if (vglInitExtended(0, 960, 544, 32 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE))
 		fprintf(stderr, "[vita] GL: vitaGL lowered the screen resolution\n");
 	// No waiting for the screen's refresh: the game paces itself.

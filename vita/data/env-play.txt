@@ -10,6 +10,8 @@ SMS_SKIP_MOVIES=1
 # SMS_GX_SCALE=0.75
 # Graphics calls on a second processor core (experimental, no gain so far):
 # SMS_VITA_GL_THREAD=1
+# Faster CPU writes of the GPU's data (experimental: look for glitches):
+# SMS_VITA_CACHED_MEM=1
 # Measurements in sms.log: the graphics layer's parts (zones), and the
 # detailed breakdown (slows the game a little):
 # SMS_GX_ZONES=1
