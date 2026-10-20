@@ -11,6 +11,11 @@ if(NOT DEFINED CMAKE_TOOLCHAIN_FILE AND DEFINED ENV{VITASDK})
 endif()
 project(sms_vita VERSION 0.1.0 LANGUAGES C CXX)
 
+# the commit built (build.sh passes it), logged at start-up
+set(SMS_VITA_COMMIT "unknown" CACHE STRING "commit being built")
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/vita/src/vita_main.cpp PROPERTIES
+  COMPILE_DEFINITIONS "SMS_VITA_COMMIT=\"${SMS_VITA_COMMIT}\"")
+
 if(NOT VITA)
   message(FATAL_ERROR "Configure with VitaSDK: -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake (or use ./build.sh)")
 endif()

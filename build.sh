@@ -64,7 +64,8 @@ pad=$(cat "$B/text_pad" 2>/dev/null || echo 0)
 for attempt in 1 2 3; do
   echo "== Configuring (code segment padding: $pad bytes)"
   cmake -S . -B "$B" -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" \
-    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMS_VITA_TEXT_PAD="$pad" -DSMS_VITA_PROFILE="$PROFILE"
+    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMS_VITA_TEXT_PAD="$pad" -DSMS_VITA_PROFILE="$PROFILE" \
+    -DSMS_VITA_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
   echo "== Building with $JOBS jobs"
   set +e
   cmake --build "$B" -j "$JOBS" 2>&1 | tee "$B/last-build.log"

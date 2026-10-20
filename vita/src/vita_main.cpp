@@ -107,6 +107,10 @@ void raise_clocks()
 	scePowerSetBusClockFrequency(222);
 	scePowerSetGpuClockFrequency(222);
 	scePowerSetGpuXbarClockFrequency(166);
+#ifndef SMS_VITA_COMMIT
+#define SMS_VITA_COMMIT "unknown"
+#endif
+	fprintf(stderr, "[vita] build %s\n", SMS_VITA_COMMIT);
 	fprintf(stderr, "[vita] clocks: cpu %d MHz, bus %d MHz, gpu %d MHz, xbar %d MHz\n",
 	        scePowerGetArmClockFrequency(), scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency(),
 	        scePowerGetGpuXbarClockFrequency());
