@@ -18,13 +18,11 @@ from here in a new session.
 - Audio is mixed (DSP HLE on its own thread) but not output yet.
 
 ## Open problems
-1. Airport heat haze: draws that sample the half-size screen copy through
-   indirect texturing (trace draws ~208/209: sea plane and sky quad) put a
-   shifted picture in the upper half (left half flat blue, right half
-   grey). The copy itself is right (trace pictures), the texture matrices
-   are right; the indirect offsets are the suspect. Debug view 3 zeroes the
-   indirect offsets; traces now log the indirect matrices and texture
-   scales ("indirect:" line, printed just before its draw's "== draw" line).
+1. Airport heat haze (being tested): the projected texture coordinates'
+   divisor (third component of a 3-component TEXCOORD varying) reached the
+   fragment shader wrong (the result radiated from the screen centre, the
+   indirect offsets were ruled out with debug view 3). Texture coordinate
+   varyings are now float4 (gx_shader_vita.inc); to be confirmed on the Vita.
 2. The talk balloon above Peach should show a "B"; it is missing.
 3. Performance: ~10 fps at the airport, ~18 at the file select. EFB copies
    take ~30% of GPU-side time, "unk3C" ~25 ms; draws ~20%.

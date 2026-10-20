@@ -1743,10 +1743,10 @@ index 4c90bee..a60565c 100644
      recordKey(key);
 diff --git a/platform/gx/src/gx_shader_vita.inc b/platform/gx/src/gx_shader_vita.inc
 new file mode 100644
-index 0000000..fa7de3f
+index 0000000..0714ecc
 --- /dev/null
 +++ b/platform/gx/src/gx_shader_vita.inc
-@@ -0,0 +1,474 @@
+@@ -0,0 +1,476 @@
 +// The PS Vita's shader generator (included by gx_shader.cpp on __vita__): the
 +// same XF/BP state as the GLSL one turned into Cg for vitaGL, which compiles
 +// it with the Vita's own shader compiler.
@@ -1896,7 +1896,9 @@ index 0000000..fa7de3f
 +    if (use.c0) s += ", out float4 v_c0 : COLOR0";
 +    if (use.c1) s += ", out float4 v_c1 : COLOR1";
 +    for (int t = 0; t < 8; t++)
-+        if (use.coords & (1u << t)) s += strf(", out float3 v_tc%d : TEXCOORD%d", t, t);
++        // four components: with three, the fragment shader's z (a projected
++        // coordinate's divisor) did not arrive (the airport's heat haze)
++        if (use.coords & (1u << t)) s += strf(", out float4 v_tc%d : TEXCOORD%d", t, t);
 +    if (k.fogType) s += ", out float2 v_z : TEXCOORD8";
 +    s += ") {\n";
 +    // The indices come per vertex (u_mtxsel 1) or are the draw's defaults:
@@ -1954,7 +1956,7 @@ index 0000000..fa7de3f
 +    for (uint32_t i = 0; i < 8; i++) {
 +        const bool out = (use.coords >> i) & 1;
 +        if (i >= k.numTexGens) {
-+            if (out) s += strf("  v_tc%u = float3(a_tex%u, 1.0);\n", i, i);
++            if (out) s += strf("  v_tc%u = float4(a_tex%u, 1.0, 1.0);\n", i, i);
 +            continue;
 +        }
 +        uint32_t tg = k.texgen[i];
@@ -1989,7 +1991,7 @@ index 0000000..fa7de3f
 +                      kVitaXfPost + pt + 1, kVitaXfPost + pt + 2);
 +        }
 +        s += "  }\n";
-+        if (out) s += strf("  v_tc%u = t%u;\n", i, i);
++        if (out) s += strf("  v_tc%u = float4(t%u, 1.0);\n", i, i);
 +    }
 +    s += "}\n";
 +    return s;
@@ -2001,7 +2003,7 @@ index 0000000..fa7de3f
 +    "float3 wrap256(float3 v) { return v - 256.0 * floor(v * (1.0 / 256.0)); }\n"
 +    "float wrap256(float v) { return v - 256.0 * floor(v * (1.0 / 256.0)); }\n"
 +    "float4 texi(float4 c) { return floor(saturate(c) * 255.0 + 0.5); }\n"
-+    "float2 projc(float3 t) { return t.xy / (t.z == 0.0 ? 1.0 : t.z); }\n"
++    "float2 projc(float4 t) { return t.xy / (t.z == 0.0 ? 1.0 : t.z); }\n"
 +    "float3 lerp3(float3 a, float3 b, float3 c) { float3 c2 = c + floor(c * (1.0 / 128.0));\n"
 +    "  return floor((a * (256.0 - c2) + b * c2 + 128.0) * (1.0 / 256.0)); }\n"
 +    "float lerp1(float a, float b, float c) { float c2 = c + floor(c * (1.0 / 128.0));\n"
@@ -2038,7 +2040,7 @@ index 0000000..fa7de3f
 +    if (use.c0) args += ", float4 v_c0 : COLOR0";
 +    if (use.c1) args += ", float4 v_c1 : COLOR1";
 +    for (int t = 0; t < 8; t++)
-+        if (use.coords & (1u << t)) args += strf(", float3 v_tc%d : TEXCOORD%d", t, t);
++        if (use.coords & (1u << t)) args += strf(", float4 v_tc%d : TEXCOORD%d", t, t);
 +    if (k.fogType) args += ", float2 v_z : TEXCOORD8";
 +    s += args.empty() ? "" : args.substr(2);
 +    s += ") : COLOR {\n";
