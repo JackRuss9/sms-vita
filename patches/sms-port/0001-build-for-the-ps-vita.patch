@@ -2407,10 +2407,10 @@ index 4c90bee..a60565c 100644
      recordKey(key);
 diff --git a/platform/gx/src/gx_shader_vita.inc b/platform/gx/src/gx_shader_vita.inc
 new file mode 100644
-index 0000000..4236c27
+index 0000000..ca03e94
 --- /dev/null
 +++ b/platform/gx/src/gx_shader_vita.inc
-@@ -0,0 +1,480 @@
+@@ -0,0 +1,505 @@
 +// The PS Vita's shader generator (included by gx_shader.cpp on __vita__): the
 +// same XF/BP state as the GLSL one turned into Cg for vitaGL, which compiles
 +// it with the Vita's own shader compiler.
@@ -2694,6 +2694,31 @@ index 0000000..4236c27
 +    return alpha ? "255.0" : "float3(255.0, 255.0, 255.0)";
 +}
 +
++// An indirect stage's texture offset (`off`, in texels) from its indirect
++// lookup (ind<n>), as code for one block (the hardware's integer arithmetic,
++// see the GLSL generator).
++static std::string indOffsetCode(const ShaderKey& k, uint32_t ind) {
++    uint32_t bt = ind & 3, fmt = (ind >> 2) & 3, bias = (ind >> 4) & 7, mid = (ind >> 9) & 15;
++    static const int fmtSize[4] = {256, 32, 16, 8};
++    const uint32_t b = bt < k.numInd ? bt : 0;
++    std::string s = strf("    float3 iv = ind%u - %d.0 * floor(ind%u * (1.0 / %d.0));\n", b, fmtSize[fmt], b, fmtSize[fmt]);
++    int bv = fmt == 0 ? -128 : 1;
++    s += strf("    iv += float3(%d.0, %d.0, %d.0);\n", (bias & 1) ? bv : 0, (bias & 2) ? bv : 0, (bias & 4) ? bv : 0);
++    if (mid >= 1 && mid <= 3) {
++        uint32_t m = mid - 1;
++        s += strf("    float3 m0 = floor(u_indmtx[%u].xyz * 1024.0 + 0.5), m1 = floor(u_indmtx[%u].xyz * 1024.0 + 0.5);\n"
++                  "    float2 it = floor(float2(dot(m0, iv), dot(m1, iv)) * 0.125);\n"
++                  "    float sc = u_indmtx[%u].w;\n"
++                  "    it = sc >= 24.0 ? float2(0.0, 0.0) : sc >= 0.0 ? it * exp2(sc) : floor(it * exp2(sc));\n"
++                  "    it = it - 16777216.0 * floor((it + 8388608.0) * (1.0 / 16777216.0));\n"
++                  "    float2 off = it * (1.0 / 128.0);\n",
++                  m * 2, m * 2 + 1, m * 2);
++    } else {
++        s += "    float2 off = float2(0.0, 0.0);\n";
++    }
++    return s;
++}
++
 +static std::string genFS(const ShaderKey& k) {
 +    const VitaUse use = vitaUse(k);
 +    std::string s = kVitaFsHelpers;
@@ -2725,6 +2750,23 @@ index 0000000..4236c27
 +        s += strf("  float3 ind%u = texi(tex2D(u_tex%u, projc(v_tc%u) / float2(%d.0, %d.0))).abg;\n", i, map, coord,
 +                  1 << (ss & 15), 1 << ((ss >> 4) & 15));
 +    }
++    // Each indirect offset (its texture, format, bias and matrix) computed
++    // once, before the stages: several stages often share one, and repeating
++    // it made the compiler fail on long programs ("fatal internal error").
++    std::vector<std::string> offCodes;
++    auto offIndex = [&](const std::string& code) {
++        for (size_t i = 0; i < offCodes.size(); i++)
++            if (offCodes[i] == code) return int(i);
++        return -1;
++    };
++    for (uint32_t st = 0; st < k.numStages; st++) {
++        if (!((k.order[st] >> 6) & 1) || !k.ind[st]) continue;
++        std::string code = indOffsetCode(k, k.ind[st]);
++        if (offIndex(code) >= 0) continue;
++        s += strf("  float2 off%d;\n  {\n", int(offCodes.size())) + code +
++             strf("    off%d = off;\n  }\n", int(offCodes.size()));
++        offCodes.push_back(code);
++    }
 +    uint32_t lastDest = 0, lastA = 0;
 +    for (uint32_t st = 0; st < k.numStages; st++) {
 +        uint32_t ord = k.order[st];
@@ -2735,31 +2777,14 @@ index 0000000..4236c27
 +        uint32_t ind = k.ind[st];
 +        if (en) {
 +            if (ind) {
-+                uint32_t bt = ind & 3, fmt = (ind >> 2) & 3, bias = (ind >> 4) & 7, bs = (ind >> 7) & 3,
-+                         mid = (ind >> 9) & 15, sw = (ind >> 13) & 7, tw = (ind >> 16) & 7, fb = (ind >> 20) & 1;
-+                static const int fmtSize[4] = {256, 32, 16, 8};
++                uint32_t bt = ind & 3, bs = (ind >> 7) & 3, sw = (ind >> 13) & 7, tw = (ind >> 16) & 7,
++                         fb = (ind >> 20) & 1;
 +                const uint32_t b = bt < k.numInd ? bt : 0;
-+                s += strf("    float3 iv = ind%u - %d.0 * floor(ind%u * (1.0 / %d.0));\n", b, fmtSize[fmt], b, fmtSize[fmt]);
 +                if (bs) {
 +                    const char c = "xxyz"[bs];
 +                    s += strf("    bumpA = ind%u.%c - (ind%u.%c - 8.0 * floor(ind%u.%c * 0.125));\n", b, c, b, c, b, c);
 +                }
-+                int bv = fmt == 0 ? -128 : 1;
-+                s += strf("    iv += float3(%d.0, %d.0, %d.0);\n", (bias & 1) ? bv : 0, (bias & 2) ? bv : 0,
-+                          (bias & 4) ? bv : 0);
-+                if (mid >= 1 && mid <= 3) {
-+                    // the hardware's integer offset (see the GLSL generator)
-+                    uint32_t m = mid - 1;
-+                    s += strf("    float3 m0 = floor(u_indmtx[%u].xyz * 1024.0 + 0.5), m1 = floor(u_indmtx[%u].xyz * 1024.0 + 0.5);\n"
-+                              "    float2 it = floor(float2(dot(m0, iv), dot(m1, iv)) * 0.125);\n"
-+                              "    float sc = u_indmtx[%u].w;\n"
-+                              "    it = sc >= 24.0 ? float2(0.0, 0.0) : sc >= 0.0 ? it * exp2(sc) : floor(it * exp2(sc));\n"
-+                              "    it = it - 16777216.0 * floor((it + 8388608.0) * (1.0 / 16777216.0));\n"
-+                              "    float2 off = it * (1.0 / 128.0);\n",
-+                              m * 2, m * 2 + 1, m * 2);
-+                } else {
-+                    s += "    float2 off = float2(0.0, 0.0);\n";
-+                }
++                s += strf("    float2 off = off%d;\n", offIndex(indOffsetCode(k, ind)));
 +                s += strf("    float2 tcx = projc(v_tc%u) * u_texscale[%u] * u_texsize[%u];\n", coord, coord, map);
 +                static const int wrapSize[8] = {0, 256, 128, 64, 32, 16, 0, 0};
 +                if (sw == 6) s += "    tcx.x = 0.0;\n";

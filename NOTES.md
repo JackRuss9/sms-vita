@@ -94,6 +94,14 @@ from here in a new session.
    and at 6 fps every frame is late. Measured now as "(frame wait)" and
    "(late yield)" in the perf line; SMS_VI_LATE_YIELD=<fraction> (default
    0.25) to test 0.
+   Shader compiler failures (log of 1471c7d, Delfino -> Bianco Hills): a
+   7-stage fragment shader with three indirect stages failed with "fatal
+   internal error", and every shader after it failed the same way (the "M"
+   graffiti, the episode select's pieces, then a crash in Bianco Hills,
+   pc link 0x812f9716 in that build, not symbolized). Now each indirect
+   offset is computed once before the stages (shorter programs), and
+   vitaGL restarts the compiler after a failure and retries once at -O2
+   without fast maths (vita/vitagl-patches/0005).
    Note: "move (x4.0)": at ~6 fps the game runs ~4 simulation ticks a drawn
    frame; rendering (gx list ~73 + gx post ~42 ms) is what costs.
    Older: ~10 fps at the airport, ~18 at the file select. EFB copies
