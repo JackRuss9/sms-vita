@@ -40,7 +40,12 @@ from here in a new session.
    Vita. vitaGL ignores MAX_LEVEL/MAX_LOD, so its levels past the game's
    last one (averages) made a white band in the distance; they are now
    point-sampled reductions of the game's last level.
-3. Performance: ~10 fps at the airport, ~18 at the file select. EFB copies
+3. Performance (main work now). Measurement switches: SMS_GX_SCALE (0.5-1,
+   lower internal resolution), SMS_VITA_NULL_GL=1 (CPU only), SMS_OS_SPIN_US
+   (scheduler spin, default 100; 0 never spins); the perf line '(swap)' is
+   the time in vglSwapBuffers (GPU wait). Before: Delfino ~7-9 fps, Main
+   thread busy ~55%, T2-T12 4% each, gx ~68% of which copies ~40%.
+   Older: ~10 fps at the airport, ~18 at the file select. EFB copies
    take ~30% of GPU-side time, "unk3C" ~25 ms; draws ~20%.
 4. Movies play fine with sound (user, SMS_SKIP_MOVIES off); the screen dimmed
    during them: sceKernelPowerTick every 60 frames now (vita_gl.cpp swap).
@@ -56,6 +61,9 @@ from here in a new session.
    0x52000; read the .psp2dmp (gunzip) THREAD_INFO (0xc8-byte entries, stop
    reason 0x30004 = data abort, PC at word 30) and THREAD_REG_INFO (tid,
    r0-r12, sp, lr, pc, cpsr); return addresses: odd words on the stack.
+
+- Save states: Select + R / Select + L (vita_pad.cpp); on the Vita written
+  synchronously from live memory (savestate.cpp, no 40 MiB copies).
 
 ## Options (env.txt)
 - SMS_ASPECT=stretch: the 4:3 picture over the whole screen.

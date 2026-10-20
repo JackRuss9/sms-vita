@@ -23,8 +23,14 @@ slow one.
 | Square / Triangle | X / Y |
 | R / L | R / L (full press: FLUDD stands and aims) |
 | touch held on the rear pad | R light press (FLUDD sprays while Mario runs) |
+| Select + R / Select + L | save a state (in the pause menu: the state menu) / load the newest state |
 | Start / Select | Start / Z |
 | D-pad | D-pad |
+
+Save states are kept in `ux0:data/sms/savestates/`; saving one pauses the
+game for a moment while it is compressed and written.
+
+SMS_GX_SCALE=0.75 (0.5 to 1) draws fewer pixels: faster, softer picture.
 
 Screen: SMS_ASPECT=stretch in env.txt stretches the 4:3 picture over the
 whole screen; SMS_WIDESCREEN=16:9 renders a wider view instead (more to draw).

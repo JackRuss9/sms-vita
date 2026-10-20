@@ -7,6 +7,7 @@
 //   Square       X                    Triangle     Y
 //   R            R (full press)       L            L (full press)
 //   rear touch   R (light press)
+//   Select + R   save a state (pause menu: the state menu); Select + L: load the newest
 //   Start        Start                Select       Z
 //   D-pad        D-pad
 //
@@ -80,13 +81,14 @@ int8_t axis(uint8_t v, bool invert)
 	return (int8_t)d;
 }
 
-bool g_init, g_touching, g_touchingFront, g_rHeld, g_rLight, g_debugTouch;
+bool g_init, g_touching, g_touchingFront, g_rHeld, g_rLight, g_debugTouch, g_saveCombo, g_loadCombo;
 int g_softRMode = 3;  // 0 always full, 1 always light, 2 by the stick, 3 full + rear touch light
 
 } // namespace
 
 extern "C" int sms_vita_gx_debug = 0;
 extern "C" void GXPC_TraceNextFrame(const char* path);  // sms-port gx_trace.cpp
+extern "C" void port_savestate_hotkey(int action);       // sms-port platform/savestate
 
 extern "C" void sms_vita_pad_read(void* status)
 {
@@ -140,6 +142,19 @@ extern "C" void sms_vita_pad_read(void* status)
 		{SCE_CTRL_UP, PAD_BUTTON_UP},      {SCE_CTRL_DOWN, PAD_BUTTON_DOWN}, {SCE_CTRL_LEFT, PAD_BUTTON_LEFT},
 		{SCE_CTRL_RIGHT, PAD_BUTTON_RIGHT},
 	};
+	// Save states (the port's, platform/savestate): Select + R saves one (in
+	// the pause menu, opens the state menu); Select + L loads the newest.
+	// While Select is held with L or R, none of the three reach the game.
+	const bool sel = c.buttons & SCE_CTRL_SELECT;
+	const bool saveCombo = sel && (c.buttons & SCE_CTRL_RTRIGGER), loadCombo = sel && (c.buttons & SCE_CTRL_LTRIGGER);
+	if (saveCombo && !g_saveCombo)
+		port_savestate_hotkey(0);  // PORT_SAVESTATE_HOTKEY_SAVE
+	if (loadCombo && !g_loadCombo)
+		port_savestate_hotkey(1);  // PORT_SAVESTATE_HOTKEY_LOAD_NEWEST
+	g_saveCombo = saveCombo;
+	g_loadCombo = loadCombo;
+	if (sel && (c.buttons & (SCE_CTRL_LTRIGGER | SCE_CTRL_RTRIGGER)))
+		c.buttons &= ~(SCE_CTRL_SELECT | SCE_CTRL_LTRIGGER | SCE_CTRL_RTRIGGER);
 	for (const auto& m : kMap)
 		if (c.buttons & m.vita)
 			s.button |= m.gc;

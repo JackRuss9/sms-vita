@@ -32,7 +32,10 @@ namespace {
 // Time per stage of the game's frame (TMarDirector::direct, decomp-patches
 // zzzzzzz-vita-90-director-timers), in microseconds since the last report.
 const char* const kStages[] = {"hits",   "move",   "unk30", "movement", "anim", "last tick",
-                               "unk40",  "unk38",  "unk3C", "gx list",  "silhouette", "gx post"};
+                               "unk40",  "unk38",  "unk3C", "gx list",  "silhouette", "gx post",
+                               // vglSwapBuffers (vita_gl.cpp), inside a stage above: waits for the GPU
+                               "(swap)"};
+constexpr int kSwapStage = 12;
 constexpr int kStageCount = sizeof kStages / sizeof kStages[0];
 std::atomic<uint64_t> g_stage[kStageCount];
 std::atomic<uint32_t> g_stageCalls[kStageCount];
@@ -144,7 +147,8 @@ int report_thread(SceSize, void*)
 			const uint64_t us = g_stage[i].exchange(0);
 			const uint32_t calls = g_stageCalls[i].exchange(0);
 			const double ms = us / 1000.0 / nf;
-			sum += ms;
+			if (i != kSwapStage)
+				sum += ms;
 			if (calls)
 				su += snprintf(stages + su, sizeof stages - su, " %s %.1f (x%.1f)", kStages[i], ms, (double)calls / nf);
 		}

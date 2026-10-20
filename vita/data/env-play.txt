@@ -6,6 +6,8 @@ SMS_SKIP_MOVIES=1
 # Screen: a wider view (slower), or the 4:3 picture stretched:
 # SMS_WIDESCREEN=16:9
 # SMS_ASPECT=stretch
+# Internal resolution, 0.5 to 1 (lower: faster, blurrier):
+# SMS_GX_SCALE=0.75
 # Sound volume, 0-100 (SMS_AUDIO=0: no sound):
 # SMS_VOLUME=100
 # FLUDD. Default: R full press (stand and aim), a touch held on the rear pad
@@ -14,3 +16,5 @@ SMS_SKIP_MOVIES=1
 # SMS_VITA_SOFT_R=1
 # Touch debug tools (rear: debug views; front: trace a frame):
 # SMS_VITA_DEBUG_TOUCH=1
+# Save states: Select + R saves (in the pause menu: opens the state menu),
+# Select + L loads the newest.

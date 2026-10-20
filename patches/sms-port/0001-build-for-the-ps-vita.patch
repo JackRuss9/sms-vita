@@ -642,7 +642,7 @@ index 2c62b5e..d05ae0a 100644
  };
  bool shaderHasEarlyFragmentTests();
 diff --git a/platform/gx/src/gx_platform.cpp b/platform/gx/src/gx_platform.cpp
-index 86098b1..c78aa64 100644
+index 86098b1..5c0b4a2 100644
 --- a/platform/gx/src/gx_platform.cpp
 +++ b/platform/gx/src/gx_platform.cpp
 @@ -664,6 +664,13 @@ void onDisplayCopy(const void* xfb) {
@@ -668,7 +668,21 @@ index 86098b1..c78aa64 100644
  int GXPC_RequestQuit(void) {
  #ifdef SMS_GX_HAVE_SDL2
      if (s_mode != MODE_WINDOW || !s_window) return 0;
-@@ -796,6 +803,14 @@ int GXPC_InitAuto(float efbScale) {
+@@ -758,7 +765,13 @@ uint32_t GXPC_FrameCount(void) { return s_frame; }
+ 
+ int GXPC_InitAuto(float efbScale) {
+     if (rendererReady()) return 1;
++#ifdef __vita__
++    // On the Vita, below 1 too: fewer pixels to draw and copy (0.5 to 1).
++    if (const char* e = getenv("SMS_GX_SCALE"))
++        efbScale = atof(e) >= 0.5 ? std::min(1.0f, float(atof(e))) : efbScale;
++#else
+     if (const char* e = getenv("SMS_GX_SCALE")) efbScale = atof(e) >= 1.0 ? std::min(8.0f, float(atof(e))) : efbScale;
++#endif
+     if (envTrue("SMS_VSYNC")) s_vsync = strcmp(getenv("SMS_VSYNC"), "adaptive") == 0 ? -1 : 1;
+     bool headless;
+     if (s_forceHeadless >= 0) headless = s_forceHeadless != 0;
+@@ -796,6 +809,14 @@ int GXPC_InitAuto(float efbScale) {
          logmsg("headless OpenGL context ready");
          return 1;
      }
@@ -683,7 +697,7 @@ index 86098b1..c78aa64 100644
  #endif
      (void)headless;
      logmsg("no OpenGL context could be created; rendering is disabled");
-@@ -803,6 +818,21 @@ int GXPC_InitAuto(float efbScale) {
+@@ -803,6 +824,21 @@ int GXPC_InitAuto(float efbScale) {
  }
  
  void GXPC_Present(const void* xfb) {
@@ -706,7 +720,7 @@ index 86098b1..c78aa64 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..267fd54 100644
+index 0ec1bf2..9ab7394 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -143,6 +143,11 @@ struct StreamPiece {
@@ -963,7 +977,20 @@ index 0ec1bf2..267fd54 100644
      s_fxaaProg = compileProgram(kPostVs, kFxaaFs);
      glUseProgram(s_fxaaProg);
      glUniform1i(glGetUniformLocation(s_fxaaProg, "u_tex"), 0);
-@@ -1110,6 +1252,7 @@ void rendererInit(float efbScale) {
+@@ -1089,7 +1231,12 @@ static void postPresent(GLuint tex, int w, int h, int ox, int oy, int vw, int vh
+ }
+ 
+ void rendererInit(float efbScale) {
++#ifdef __vita__
++    s_scale = efbScale < 0.5f ? 0.5f : efbScale;  // below 1: fewer pixels (SMS_GX_SCALE)
++    if (s_scale != 1.0f) logmsg("internal resolution: %.2f times the GameCube's", double(s_scale));
++#else
+     s_scale = efbScale < 1.0f ? 1.0f : efbScale;
++#endif
+     g_gxStats = g_gxStats || statsEnv();  // settings.txt is read after static initialisation
+     const char* renderer = (const char*)glGetString(GL_RENDERER);
+     logmsg("OpenGL %s, renderer %s (%s)", (const char*)glGetString(GL_VERSION), renderer,
+@@ -1110,6 +1257,7 @@ void rendererInit(float efbScale) {
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
@@ -971,7 +998,7 @@ index 0ec1bf2..267fd54 100644
      glGenTextures(1, &s_efbDepth);
      glBindTexture(GL_TEXTURE_2D, s_efbDepth);
      glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, W, H, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
-@@ -1118,6 +1261,7 @@ void rendererInit(float efbScale) {
+@@ -1118,6 +1266,7 @@ void rendererInit(float efbScale) {
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
      if (const char* e = getenv("SMS_MSAA")) s_msaa = atoi(e);
@@ -979,7 +1006,7 @@ index 0ec1bf2..267fd54 100644
      if (s_msaa > 1) {
          GLint maxSamples = 0;
          glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);
-@@ -1151,7 +1295,9 @@ void rendererInit(float efbScale) {
+@@ -1151,7 +1300,9 @@ void rendererInit(float efbScale) {
      if (!s_msaa) {
          glBindFramebuffer(GL_FRAMEBUFFER, s_efbFbo);
          glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_efbColor, 0);
@@ -989,7 +1016,7 @@ index 0ec1bf2..267fd54 100644
      }
      if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) logmsg("EFB framebuffer incomplete");
      glClearColor(0, 0, 0, 1);
-@@ -1162,7 +1308,7 @@ void rendererInit(float efbScale) {
+@@ -1162,7 +1313,7 @@ void rendererInit(float efbScale) {
      glcInvalidate();
      glGenVertexArrays(1, &s_vao);
      glcBindVertexArray(s_vao);
@@ -998,7 +1025,7 @@ index 0ec1bf2..267fd54 100644
      // Values of the attributes a packed format leaves out (see vaoForFormat):
      // the same defaults the loader used to write into every vertex.
      glVertexAttrib4f(1, 0.0f, 0.0f, 1.0f, 1.0f);  // normal
-@@ -1176,12 +1322,31 @@ void rendererInit(float efbScale) {
+@@ -1176,12 +1327,31 @@ void rendererInit(float efbScale) {
      if (s_uboAlign < 16) s_uboAlign = 16;
  
      s_copyProg = compileProgram(kCopyVs, kCopyFs);
@@ -1030,7 +1057,7 @@ index 0ec1bf2..267fd54 100644
      s_encProg = compileProgram(kCopyVs, kEncodeFs);
      glUseProgram(s_encProg);
      glUniform1i(glGetUniformLocation(s_encProg, "u_src"), 0);
-@@ -1192,6 +1357,7 @@ void rendererInit(float efbScale) {
+@@ -1192,6 +1362,7 @@ void rendererInit(float efbScale) {
      s_encUBytes = glGetUniformLocation(s_encProg, "u_bytes");
      glGenFramebuffers(1, &s_encFbo);
      glGenVertexArrays(1, &s_copyVao);
@@ -1038,7 +1065,7 @@ index 0ec1bf2..267fd54 100644
      postInit();
      glcInvalidate();
      s_ready = true;
-@@ -1301,6 +1467,10 @@ void appendDecoded(PrimClass cls, uint32_t fmt, uint32_t stride, const uint8_t*
+@@ -1301,6 +1472,10 @@ void appendDecoded(PrimClass cls, uint32_t fmt, uint32_t stride, const uint8_t*
  static size_t s_arenaPos = 0;  // from the arena's start
  static uint32_t s_arenaGen = 1;
  
@@ -1049,7 +1076,7 @@ index 0ec1bf2..267fd54 100644
  bool arenaEnabled() {
      static int on = -1;
      if (on < 0) {
-@@ -1309,6 +1479,30 @@ bool arenaEnabled() {
+@@ -1309,6 +1484,30 @@ bool arenaEnabled() {
      }
      return on != 0;
  }
@@ -1080,7 +1107,7 @@ index 0ec1bf2..267fd54 100644
  uint32_t arenaGeneration() { return s_arenaGen; }
  
  bool arenaUpload(const uint8_t* verts, uint32_t n, uint32_t stride, const uint32_t* idx, uint32_t nidx, ArenaRef& out) {
-@@ -1326,10 +1520,20 @@ bool arenaUpload(const uint8_t* verts, uint32_t n, uint32_t stride, const uint32
+@@ -1326,10 +1525,20 @@ bool arenaUpload(const uint8_t* verts, uint32_t n, uint32_t stride, const uint32
      const size_t vOff = (base + s_arenaPos + stride - 1) / stride * stride;
      const size_t iOff = (vOff + vbytes + 3) & ~size_t(3);
      s_stream.writeAt(vOff, verts, vbytes);
@@ -1102,7 +1129,7 @@ index 0ec1bf2..267fd54 100644
      out.iOff = iOff;
      return true;
  }
-@@ -1481,7 +1685,13 @@ static void applyGlState() {
+@@ -1481,7 +1690,13 @@ static void applyGlState() {
      };
      bool dstAlpha = ((cm1 >> 8) & 1) != 0;
      GLenum aSrc = GL_ONE, aDst = GL_ZERO;
@@ -1116,7 +1143,7 @@ index 0ec1bf2..267fd54 100644
          float bc = float(cm1 & 0xFF) / 255.0f;
          if (!(c.blendColor[3] == bc) || !(c.blendColor[0] == 0.0f)) {
              c.blendColor[0] = c.blendColor[1] = c.blendColor[2] = 0.0f;
-@@ -1560,7 +1770,11 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+@@ -1560,7 +1775,11 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
          iv[4 * i + 2] = sext11(bg & 0x7FF);
          iv[4 * i + 3] = sext11((ra >> 12) & 0x7FF);
      }
@@ -1128,7 +1155,7 @@ index 0ec1bf2..267fd54 100644
      for (int i = 0; i < 4; i++) {
          uint32_t ra = g.kreg[2 * i], bg = g.kreg[2 * i + 1];
          iv[4 * i + 0] = int(ra & 0xFF);
-@@ -1568,7 +1782,11 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+@@ -1568,7 +1787,11 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
          iv[4 * i + 2] = int(bg & 0xFF);
          iv[4 * i + 3] = int((ra >> 12) & 0xFF);
      }
@@ -1140,7 +1167,7 @@ index 0ec1bf2..267fd54 100644
  
      // manual texcoord scaling: coordinates are in units of the given size
      float ts[16];
-@@ -1591,7 +1809,30 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+@@ -1591,7 +1814,30 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
      UNI(uTexSize, texsize, tsz, glUniform2fv(sp->uTexSize, 8, tsz));
      uint32_t ac = g.bp[BP_ALPHACOMPARE];
      GLint ar[2] = {GLint(ac & 0xFF), GLint((ac >> 8) & 0xFF)};
@@ -1171,7 +1198,7 @@ index 0ec1bf2..267fd54 100644
  
      // fog
      uint32_t f0 = g.bp[BP_FOG0], f1 = g.bp[BP_FOG1], f2 = g.bp[BP_FOG2], f3 = g.bp[BP_FOG3];
-@@ -1626,7 +1867,18 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+@@ -1626,7 +1872,18 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
          row0[3] = float(sc);  // the scale's exponent: the shader shifts by it
          row1[3] = 0.0f;
      }
@@ -1190,7 +1217,7 @@ index 0ec1bf2..267fd54 100644
  
      float efb[2] = {float(s_efbW), float(EFB_H)};
      UNI(uEfb, efb, efb, glUniform2fv(sp->uEfb, 1, efb));
-@@ -1795,16 +2047,6 @@ static bool s_pixCurPooled = false;
+@@ -1795,16 +2052,6 @@ static bool s_pixCurPooled = false;
  static std::vector<GLuint> s_queryPool;
  static std::vector<std::pair<GLuint, bool>> s_pixPending;  // ended queries of this count, pooled?
  
@@ -1207,7 +1234,7 @@ index 0ec1bf2..267fd54 100644
  static void pixReleasePending() {
      for (auto& q : s_pixPending)
          if (q.second) s_queryPool.push_back(q.first);
-@@ -1816,6 +2058,27 @@ static uint64_t queryResult(GLuint q) {
+@@ -1816,6 +2063,27 @@ static uint64_t queryResult(GLuint q) {
      glGetQueryObjectuiv(q, GL_QUERY_RESULT, &n);
      return n;
  }
@@ -1235,7 +1262,7 @@ index 0ec1bf2..267fd54 100644
  
  void pixMetricClear() {
      flushBatch();
-@@ -1843,8 +2106,8 @@ void pixMetricClear() {
+@@ -1843,8 +2111,8 @@ void pixMetricClear() {
      s_pixSamples = 0;
      s_pixTris = 0;
      s_pixTaint = !asyncReads() || s_mqSlot >= kMetricSlots;
@@ -1246,7 +1273,7 @@ index 0ec1bf2..267fd54 100644
  }
  
  uint32_t pixMetricRead() {
-@@ -1877,7 +2140,8 @@ uint32_t pixMetricRead() {
+@@ -1877,7 +2145,8 @@ uint32_t pixMetricRead() {
      s_pixTaint = true;
      s_pixCur = poolQuery();
      s_pixCurPooled = true;
@@ -1256,7 +1283,7 @@ index 0ec1bf2..267fd54 100644
      uint64_t v = uint64_t(double(samples) / (double(s_scale) * double(s_scale))) + uint64_t(s_pixTris) * 4;
      return v > 0xFFFFFFFFu ? 0xFFFFFFFFu : uint32_t(v);
  }
-@@ -1906,13 +2170,17 @@ static void pixMetricPause() {
+@@ -1906,13 +2175,17 @@ static void pixMetricPause() {
          glEndQuery(GL_SAMPLES_PASSED);
          s_pixPending.emplace_back(s_pixCur, s_pixCurPooled);
          s_pixTaint = true;  // this count now spans several queries
@@ -1275,7 +1302,7 @@ index 0ec1bf2..267fd54 100644
      }
  }
  
-@@ -2021,15 +2289,143 @@ static void resetBatch() {
+@@ -2021,15 +2294,143 @@ static void resetBatch() {
      s_barenaVerts = s_barenaIdx = 0;
  }
  
@@ -1419,7 +1446,7 @@ index 0ec1bf2..267fd54 100644
      glcUseProgram(sp->prog);
      applyGlState();
  
-@@ -2057,6 +2453,9 @@ void flushBatch() {
+@@ -2057,6 +2458,9 @@ void flushBatch() {
          uint8_t((matA >> 24) & 63), uint8_t(matB & 63), uint8_t((matB >> 6) & 63), uint8_t((matB >> 12) & 63),
          uint8_t((matB >> 18) & 63), 0, 0, 0,
      };
@@ -1429,7 +1456,7 @@ index 0ec1bf2..267fd54 100644
      if (!(s_bfmt & VF_MTX)) {  // the batch's default matrix indices, as a constant attribute
          static uint32_t cur[3] = {~0u, ~0u, ~0u};
          uint32_t m[3];
-@@ -2066,8 +2465,13 @@ void flushBatch() {
+@@ -2066,8 +2470,13 @@ void flushBatch() {
              glVertexAttribI4ui(14, m[0], m[1], m[2], 0);
          }
      }
@@ -1443,7 +1470,7 @@ index 0ec1bf2..267fd54 100644
      static size_t s_xfOffset = 0;
      StreamPiece pc[3];
      int np = 0;
-@@ -2077,10 +2481,36 @@ void flushBatch() {
+@@ -2077,10 +2486,36 @@ void flushBatch() {
      if (s_stream.wouldWrap(worst)) s_xfDirty = true;
      bool xfWritten = s_xfDirty;
      if (s_xfDirty) {
@@ -1480,7 +1507,7 @@ index 0ec1bf2..267fd54 100644
          pc[np++] = {xfBlock, sizeof(xfBlock), size_t(s_uboAlign), 0};
          s_xfDirty = false;
      }
-@@ -2088,6 +2518,10 @@ void flushBatch() {
+@@ -2088,6 +2523,10 @@ void flushBatch() {
      if (streamed) {
          pc[np++] = {s_bdata.data, s_bdata.size, s_bstride, 0};
          pc[np++] = {s_bidx.data, s_bidx.size * 4, 4, 0};
@@ -1491,7 +1518,7 @@ index 0ec1bf2..267fd54 100644
      }
      if (np) s_stream.appendAll(pc, np);
      if (xfWritten) s_xfOffset = pc[0].at;
-@@ -2096,9 +2530,18 @@ void flushBatch() {
+@@ -2096,9 +2535,18 @@ void flushBatch() {
          g_glc.uniformBuffer = s_stream.buf;  // the range bind also sets the generic binding
      }
      const size_t vOff = streamed ? pc[np - 2].at : 0, iOff = streamed ? pc[np - 1].at : 0;
@@ -1510,7 +1537,7 @@ index 0ec1bf2..267fd54 100644
      // The batch's index ranges in order: (VAO, byte offset of the indices, count, base vertex).
      struct Range {
          GLuint vao;
-@@ -2183,6 +2626,20 @@ void flushBatch() {
+@@ -2183,6 +2631,20 @@ void flushBatch() {
          hv.resize(s_bcount);
          for (uint32_t i = 0; i < s_bcount; i++) unpackVertex(s_bfmt, s_bdata.data + size_t(i) * s_bstride, defMtx, hv[i]);
          traceDraw(int(s_bclass), s_bcount, uint32_t(s_bidx.size), hv.data(), sp->id);
@@ -1531,7 +1558,7 @@ index 0ec1bf2..267fd54 100644
      }
      resetBatch();
      if (traceFile()) {
-@@ -2247,6 +2704,20 @@ static void clearRect(int x0, int x1, int y, int h) {
+@@ -2247,6 +2709,20 @@ static void clearRect(int x0, int x1, int y, int h) {
      glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
  }
  
@@ -1552,7 +1579,7 @@ index 0ec1bf2..267fd54 100644
  // GXCopyTex stores into main memory on the hardware, and the game reads some
  // copies back on the CPU: Delfino's goop is cleaned by drawing into the EFB
  // and copying into the pollution texture, whose bytes TPollutionLayer::
-@@ -2257,7 +2728,11 @@ static bool copyWriteBackEnabled() {
+@@ -2257,7 +2733,11 @@ static bool copyWriteBackEnabled() {
      static int on = -1;
      if (on < 0) {
          const char* e = getenv("SMS_GX_COPY_WRITEBACK");
@@ -1564,7 +1591,7 @@ index 0ec1bf2..267fd54 100644
      }
      return on != 0;
  }
-@@ -2415,6 +2890,25 @@ static void writeBackCopy(const void* dest, GLuint tex, int ow, int oh, int tw,
+@@ -2415,6 +2895,25 @@ static void writeBackCopy(const void* dest, GLuint tex, int ow, int oh, int tw,
      uint32_t bytes = texLevelBytes(layout, uint32_t(tw), uint32_t(th));
      if (!bytes) return;
      efbCopySetBytes(dest, bytes);
@@ -1590,7 +1617,7 @@ index 0ec1bf2..267fd54 100644
      const int rows = encodeCopy(tex, ow, oh, tw, th, layout, bytes);
      const uint32_t readBytes = uint32_t(rows) * 1024;
      if (!asyncReads() || copyVerify()) {
-@@ -2490,6 +2984,8 @@ static void prefetchWriteBacks() {
+@@ -2490,6 +2989,8 @@ static void prefetchWriteBacks() {
  }
  
  static void prefetchPeeks();
@@ -1599,7 +1626,7 @@ index 0ec1bf2..267fd54 100644
  static void copyEfb(uint32_t ctrl) {
      GxTimer timer;
      GxTimer tc(&s_copySeconds);
-@@ -2536,6 +3032,10 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2536,6 +3037,10 @@ static void copyEfb(uint32_t ctrl) {
      glDisable(GL_CLIP_DISTANCE0 + 1);
      glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
  
@@ -1610,7 +1637,7 @@ index 0ec1bf2..267fd54 100644
      if (disp) {
          Xfb& xfb = s_xfbs[dest];
          const int y0 = scaled(y), sw = x1 - x0, sh = scaled(y + h) - y0;
-@@ -2548,10 +3048,30 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2548,10 +3053,30 @@ static void copyEfb(uint32_t ctrl) {
              xfb.w = sw;
              xfb.h = sh;
          }
@@ -1641,7 +1668,7 @@ index 0ec1bf2..267fd54 100644
          s_lastXfb = dest;
          s_stats.efbCopies++;
      } else {
-@@ -2580,8 +3100,12 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2580,8 +3105,12 @@ static void copyEfb(uint32_t ctrl) {
          efbCopyRegister(dest, tex, ow, oh, mode);
          // s_efbColor (s_efbDepth for depth copies), sampled below, holds the current EFB
          efbReadFbo(x0, scaled(y), x1, scaled(y + h), zcopy ? GL_DEPTH_BUFFER_BIT : GL_COLOR_BUFFER_BIT);
@@ -1654,7 +1681,7 @@ index 0ec1bf2..267fd54 100644
          glViewport(0, 0, ow, oh);
          glUseProgram(s_copyProg);
          glActiveTexture(GL_TEXTURE1);
-@@ -2596,6 +3120,12 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2596,6 +3125,12 @@ static void copyEfb(uint32_t ctrl) {
          glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
          glBindVertexArray(s_vao);
          s_stats.efbCopies++;
@@ -1667,7 +1694,7 @@ index 0ec1bf2..267fd54 100644
          writeBackCopy(dest, tex, ow, oh, tw, th, copyLayout(fmt, zcopy));
      }
      if (clear) clearRect(x0, x1, y, h);
-@@ -2797,6 +3327,20 @@ static GLuint peekSource(bool depth) {
+@@ -2797,6 +3332,20 @@ static GLuint peekSource(bool depth) {
  
  // Returns the raw texel: RGBA bytes packed little-endian, or the 32-bit depth.
  static uint32_t peekRaw(int x, int y, bool depth) {
@@ -2715,10 +2742,35 @@ index b3a27d9..2ffd5fe 100644
  	localtime_r(&now, &lt);
  	s64 local = (s64)now + lt.tm_gmtoff - 946684800LL;
 diff --git a/platform/os/os_thread.cpp b/platform/os/os_thread.cpp
-index 61b058a..8f58e7f 100644
+index 61b058a..7a1e1ae 100644
 --- a/platform/os/os_thread.cpp
 +++ b/platform/os/os_thread.cpp
-@@ -910,3 +910,7 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
+@@ -227,11 +227,23 @@ static inline void cpu_relax()
+ // answer) goes straight to sleep, trying a spin again every 16th switch:
+ // spinning there only burns power, which a handheld's GPU shares.
+ const u64 kSpinNs = 100000;
++// SMS_OS_SPIN_US: how long, in microseconds (0: never spin; a measurement).
++u64 spin_ns()
++{
++	static long long v = -1;
++	if (v < 0) {
++		const char* e = getenv("SMS_OS_SPIN_US");
++		v = e && *e ? atoll(e) * 1000 : (long long)kSpinNs;
++	}
++	return (u64)v;
++}
+ 
+ // True if the turn came while spinning.
+ bool spin_for_turn(OSThread* self)
+ {
+-	const u64 until = spin_clock_ns() + kSpinNs;
++	if (!spin_ns())
++		return false;
++	const u64 until = spin_clock_ns() + spin_ns();
+ 	for (int i = 1;; i++) {
+ 		if (g_cur_spin.load(std::memory_order_acquire) == self)
+ 			return true;
+@@ -910,3 +922,7 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
  extern "C" void OSSignalCond(OSCond* c) { OSWakeupThread(&c->queue); }
  
  extern "C" double port_idle_seconds(void) { return g_idle_seconds; }
@@ -2727,10 +2779,25 @@ index 61b058a..8f58e7f 100644
 +// scheduler enabled): the DSP worker (audio/dsp_hle.cpp) waits this way.
 +extern "C" int port_os_can_block(void) { return !g_in_irq && !g_sched_disabled && g_cur != NULL; }
 diff --git a/platform/pad/pad.cpp b/platform/pad/pad.cpp
-index 833c67d..ac5255b 100644
+index 833c67d..53fb1ca 100644
 --- a/platform/pad/pad.cpp
 +++ b/platform/pad/pad.cpp
-@@ -855,6 +855,10 @@ extern "C" __attribute__((weak)) int port_trace_pad_read(struct PADStatus* statu
+@@ -807,6 +807,14 @@ extern "C" int port_pad_savestate_labels(int style, char labels[2][16])
+ 	};
+ 	init();
+ 	labels[0][0] = labels[1][0] = 0;
++#ifdef __vita__
++	// the Vita's controls (vita/src/vita_pad.cpp): Select + R saves (in the
++	// pause menu, opens the state menu), Select + L loads the newest
++	(void)style;
++	snprintf(labels[0], 16, "SELECT");
++	snprintf(labels[1], 16, "R");
++	return 2;
++#endif
+ 	const bool keyboard = style == 0;
+ 	if (keyboard ? !g_nbind[C_SAVESTATE] : !g_npbind[C_SAVESTATE])
+ 		return 0;
+@@ -855,6 +863,10 @@ extern "C" __attribute__((weak)) int port_trace_pad_read(struct PADStatus* statu
  // Extensions (ext/, src/port_include/port_ext.h) may change what was read.
  extern "C" __attribute__((weak)) void port_ext_pad_read(void* status);
  
@@ -2741,7 +2808,7 @@ index 833c67d..ac5255b 100644
  extern "C" u32 PADRead(PADStatus* status)
  {
  	// A .dtm movie (platform/trace, SMS_MOVIE) replaces live input, and is
-@@ -972,6 +976,9 @@ extern "C" u32 PADRead(PADStatus* status)
+@@ -972,6 +984,9 @@ extern "C" u32 PADRead(PADStatus* status)
  	cy          = cy ? cy : pcy;
  	s.substickX = (s8)(g_invert_cx ? -cx : cx);
  	s.substickY = (s8)(g_invert_cy ? -cy : cy);
@@ -2854,6 +2921,68 @@ index cf7b14a..bee138d 100644
  #else
  	void* p = map_exact(want, port_mem1_size);
  	if (p != want) {
+diff --git a/platform/savestate/savestate.cpp b/platform/savestate/savestate.cpp
+index 33a62af..836bf0c 100644
+--- a/platform/savestate/savestate.cpp
++++ b/platform/savestate/savestate.cpp
+@@ -32,6 +32,7 @@
+ #include <strings.h>
+ #include <sys/stat.h>
+ #include <time.h>
++#include <new>
+ 
+ #define STBI_ONLY_PNG
+ #define STB_IMAGE_STATIC
+@@ -564,6 +565,49 @@ int port_savestate_save(const PortSaveStatePortable* portable)
+ 		job->small.push_back(savestate::make_chunk("THMB", png.data(), png.size(), false));
+ 	job->small.push_back(savestate::make_chunk("INFO", &info, sizeof info, false));
+ 	job->small.push_back(savestate::make_chunk("PORT", portable, sizeof *portable, false));
++#ifdef __vita__
++	// The Vita has no room for copies of MEM1 and ARAM (40 MiB): compress
++	// them straight from the game's memory and write the file here, on the
++	// game's thread between two frames (the game waits a moment).
++	bool roomy = true;
++	if (exact) try {
++		const std::vector<ThreadSig> threads = thread_sigs();
++		job->small.push_back(
++		    savestate::make_chunk("THRD", threads.data(), threads.size() * sizeof(ThreadSig), false));
++		job->small.push_back(savestate::make_chunk("MEM1", port_mem1_base, port_mem1_size, true));
++		job->small.back().stored.shrink_to_fit();
++		u32 aramSize;
++		u32* alloc;
++		const u8* aram = port_ar_memory(&aramSize, &alloc);
++		job->small.push_back(savestate::make_chunk("ARAM", aram, aram ? aramSize : 0, true));
++		job->small.back().stored.shrink_to_fit();
++		std::vector<uint8_t> globals;
++		globals.reserve(info.globalsSize);
++		for (uint32_t i = 0; i < range_count(); i++) {
++			const u8* a = (const u8*)(uintptr_t)kRanges.ranges[i][0];
++			const u8* b = (const u8*)(uintptr_t)kRanges.ranges[i][1];
++			globals.insert(globals.end(), a, b);
++		}
++		job->small.push_back(savestate::make_chunk("GLOB", globals.data(), globals.size(), true));
++	} catch (const std::bad_alloc&) {
++		roomy = false;
++	}
++	if (!roomy) {
++		port_log("[savestate] not enough memory to save %s\n", job->path.c_str());
++		set_message("Not enough memory to save the state");
++		delete job;
++		g_writing = false;
++		return 0;
++	}
++	port_log("[savestate] saving %s (%s)\n", job->path.c_str(), exact ? "exact" : "position only");
++	const bool ok = savestate::write_file(job->path, job->small);
++	set_message(ok ? "State saved" : "Could not save the state");
++	if (!ok)
++		port_log("[savestate] writing %s failed\n", job->path.c_str());
++	delete job;
++	g_writing = false;
++	return ok ? 1 : 0;
++#endif
+ 	if (exact) {
+ 		const std::vector<ThreadSig> threads = thread_sigs();
+ 		job->small.push_back(
 diff --git a/src/port_host.h b/src/port_host.h
 index f71ddd5..5aeb5cc 100644
 --- a/src/port_host.h

@@ -492,13 +492,18 @@ static void drawDebugMark(int n)
 		glBindFramebuffer(GL_FRAMEBUFFER, fb);
 }
 
+extern "C" unsigned long long sms_vita_prof_now(void);           // vita_perf.cpp
+extern "C" void sms_vita_prof_add(int stage, unsigned long long since);
+
 extern "C" void sms_vita_gl_swap(void)
 {
 	if (!g_ready)
 		return;
 	if (sms_vita_gx_debug > 0)
 		drawDebugMark(sms_vita_gx_debug);
+	const unsigned long long t0 = sms_vita_prof_now();
 	vglSwapBuffers(GL_FALSE);
+	sms_vita_prof_add(12, t0);  // "(swap)" in the perf report
 	// Keep the screen bright and the Vita awake while the game shows frames:
 	// without buttons pressed (a movie, a cutscene) the system dimmed the
 	// screen. Once every 60 frames resets its dim, screen-off and sleep timers.
