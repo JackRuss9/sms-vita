@@ -1024,7 +1024,7 @@ index 86098b1..e47fd0d 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..82b3e8a 100644
+index 0ec1bf2..0e75e2f 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -50,6 +50,14 @@ static bool statsEnv() {
@@ -2166,7 +2166,29 @@ index 0ec1bf2..82b3e8a 100644
      if (s_efbW != EFB_W && x >= 0) x = int((float(x) + 0.5f) * s_wide);  // the game camera's coordinates: stretched
      flushBatch();
      glcInvalidate();
-@@ -3020,6 +3640,25 @@ void GXPC_GetTimes(GXPCTimes* out) {
+@@ -2930,11 +3550,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
+     *w = it->second.w;
+     *h = it->second.h;
+     if (!rgba) return 1;
++#ifdef __vita__
++    // vitaGL waits for the GPU before a read only when the framebuffer read
++    // is the one being drawn to: finish the queued work first, or the
++    // picture is read before it is drawn (the save states' empty pictures).
++    glFinish();
++    bindCopyTarget(it->second.tex, *w, *h);
++#else
+     glBindFramebuffer(GL_FRAMEBUFFER, s_tmpFbo);
+     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, it->second.tex, 0);
++#endif
+     glPixelStorei(GL_PACK_ALIGNMENT, 1);
+     glReadPixels(0, 0, *w, *h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
++    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+     glBindFramebuffer(GL_FRAMEBUFFER, s_efbFbo);
++    glcInvalidate();
+     return 1;
+ }
+ 
+@@ -3020,6 +3650,25 @@ void GXPC_GetTimes(GXPCTimes* out) {
  }
  
  void GXPC_SetDetailedTimers(int on) { g_gxStats = on || statsEnv(); }
@@ -2192,6 +2214,25 @@ index 0ec1bf2..82b3e8a 100644
  void GXPC_SetIdleClock(double (*idleSeconds)(void)) { s_idleClock = idleSeconds; }
  
  void GXPC_DrawOverlay(const uint8_t* rgba, int w, int h, int x, int y, int scale, int winW, int winH) {
+diff --git a/platform/gx/src/gx_savestate_overlay.cpp b/platform/gx/src/gx_savestate_overlay.cpp
+index 857db8f..fd58482 100644
+--- a/platform/gx/src/gx_savestate_overlay.cpp
++++ b/platform/gx/src/gx_savestate_overlay.cpp
+@@ -85,6 +85,14 @@ extern "C" uint8_t* GXPC_SaveStateThumbnail(size_t* size) {
+             for (int c = 0; c < 3; c++) o[c] = uint8_t(sum[c] / n);
+             o[3] = 255;
+         }
++    {  // what the picture holds (sms.log): an empty one is all one colour
++        unsigned long long sum[3] = {0, 0, 0};
++        for (size_t i = 0; i < small.size(); i += 4)
++            for (int c = 0; c < 3; c++) sum[c] += small[i + c];
++        const unsigned long long n = small.size() / 4 ? small.size() / 4 : 1;
++        gx::logmsg("save state picture %dx%d from %dx%d, average colour %llu,%llu,%llu", tw, th, w, h, sum[0] / n,
++               sum[1] / n, sum[2] / n);
++    }
+     int len = 0;
+     unsigned char* png = stbi_write_png_to_mem(small.data(), tw * 4, tw, th, 4, &len);
+     if (!png) return nullptr;
 diff --git a/platform/gx/src/gx_shader.cpp b/platform/gx/src/gx_shader.cpp
 index 4c90bee..a60565c 100644
 --- a/platform/gx/src/gx_shader.cpp
@@ -3426,7 +3467,7 @@ index cf7b14a..bee138d 100644
  	void* p = map_exact(want, port_mem1_size);
  	if (p != want) {
 diff --git a/platform/savestate/savestate.cpp b/platform/savestate/savestate.cpp
-index 33a62af..e77936f 100644
+index 33a62af..57c1639 100644
 --- a/platform/savestate/savestate.cpp
 +++ b/platform/savestate/savestate.cpp
 @@ -32,6 +32,7 @@
@@ -3465,7 +3506,15 @@ index 33a62af..e77936f 100644
  uint32_t range_count()
  {
  	const uint32_t n = kRanges.count;
-@@ -564,6 +579,41 @@ int port_savestate_save(const PortSaveStatePortable* portable)
+@@ -342,6 +357,7 @@ std::vector<uint8_t> thumbnail()
+ 		png.assign(data, data + size);
+ 		free(data);
+ 	}
++	port_log("[savestate] picture: %u bytes of PNG\n", (unsigned)png.size());
+ 	return png;
+ }
+ 
+@@ -564,6 +580,41 @@ int port_savestate_save(const PortSaveStatePortable* portable)
  		job->small.push_back(savestate::make_chunk("THMB", png.data(), png.size(), false));
  	job->small.push_back(savestate::make_chunk("INFO", &info, sizeof info, false));
  	job->small.push_back(savestate::make_chunk("PORT", portable, sizeof *portable, false));
@@ -3507,7 +3556,7 @@ index 33a62af..e77936f 100644
  	if (exact) {
  		const std::vector<ThreadSig> threads = thread_sigs();
  		job->small.push_back(
-@@ -575,8 +625,8 @@ int port_savestate_save(const PortSaveStatePortable* portable)
+@@ -575,8 +626,8 @@ int port_savestate_save(const PortSaveStatePortable* portable)
  			job->aram.assign(aram, aram + aramSize);
  		job->globals.reserve(info.globalsSize);
  		for (uint32_t i = 0; i < range_count(); i++) {
@@ -3518,7 +3567,7 @@ index 33a62af..e77936f 100644
  			job->globals.insert(job->globals.end(), a, b);
  		}
  	}
-@@ -661,7 +711,7 @@ int port_savestate_load_exact(const char* path, PortSaveStatePortable* portable,
+@@ -661,7 +712,7 @@ int port_savestate_load_exact(const char* path, PortSaveStatePortable* portable,
  	}
  	size_t at = 0;
  	for (uint32_t i = 0; i < range_count(); i++) {
@@ -3527,6 +3576,15 @@ index 33a62af..e77936f 100644
  		const size_t len = (size_t)(kRanges.ranges[i][1] - kRanges.ranges[i][0]);
  		memcpy(start, globals.data() + at, len);
  		at += len;
+@@ -793,6 +844,8 @@ extern "C" const void* port_savestate_picture(int index, int slot, int* w, int*
+ 		}
+ 		if (rgba)
+ 			stbi_image_free(rgba);
++		if (!s.w)
++			port_log("[savestate] no picture for %s (%u bytes of PNG)\n", info->path, (unsigned)size);
+ 	}
+ 	if (!s.w)
+ 		return nullptr;
 diff --git a/platform/vi/vi.cpp b/platform/vi/vi.cpp
 index aa242bd..0658994 100644
 --- a/platform/vi/vi.cpp

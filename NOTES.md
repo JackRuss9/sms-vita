@@ -102,6 +102,13 @@ from here in a new session.
    offset is computed once before the stages (shorter programs), and
    vitaGL restarts the compiler after a failure and retries once at -O2
    without fast maths (vita/vitagl-patches/0005).
+   0ff2be9 fixed it (user: the graffiti, the episode select's Shines and
+   Bianco Hills all work, no crash).
+   Save state pictures came out empty on the Vita: GXPC_ReadXFB read the
+   frame without waiting for the GPU (vitaGL waits only when the read
+   framebuffer is the one in use). Now glFinish first, through the copy
+   target's framebuffer; sms.log logs each picture's size and average
+   colour, and a state whose picture does not decode.
    Note: "move (x4.0)": at ~6 fps the game runs ~4 simulation ticks a drawn
    frame; rendering (gx list ~73 + gx post ~42 ms) is what costs.
    Older: ~10 fps at the airport, ~18 at the file select. EFB copies
