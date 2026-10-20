@@ -26,6 +26,7 @@ struct GXPCStats {
 extern "C" void GXPC_GetTimes(GXPCTimes* out);
 extern "C" void GXPC_SetDetailedTimers(int on);
 extern "C" void GXPC_GetLastFrameStats(GXPCStats* out);
+extern "C" int GXPC_GetZones(const char** names, double* seconds, unsigned* calls, int max);
 
 namespace {
 
@@ -166,6 +167,25 @@ int report_thread(SceSize, void*)
 		if (su < (int)sizeof stages)
 			snprintf(stages + su, sizeof stages - su, "; stages %.1f of %.1f ms", sum, 1000.0 * seconds / nf);
 		fprintf(stderr, "%s\n", stages);
+		// SMS_GX_ZONES=1: the graphics layer's zones, per displayed frame
+		{
+			const char* zn[32];
+			double zs[32];
+			unsigned zc[32];
+			const int nz = GXPC_GetZones(zn, zs, zc, 32);
+			if (nz > 0) {
+				char zl[1024];
+				int zu = snprintf(zl, sizeof zl, "[vita] zones per frame:");
+				for (int i = 0; i < nz && zu < (int)sizeof zl; i++) {
+					if (zs[i] > 0)
+						zu += snprintf(zl + zu, sizeof zl - zu, " %s %.1f ms (x%.0f)", zn[i], zs[i] * 1000.0 / nf,
+						               (double)zc[i] / nf);
+					else if (zc[i])
+						zu += snprintf(zl + zu, sizeof zl - zu, " %s x%.0f", zn[i], (double)zc[i] / nf);
+				}
+				fprintf(stderr, "%s\n", zl);
+			}
+		}
 		last = now;
 		lastFrames = frames;
 	}

@@ -8,8 +8,12 @@ SMS_SKIP_MOVIES=1
 # SMS_ASPECT=stretch
 # Internal resolution, 0.5 to 1 (lower: faster, blurrier):
 # SMS_GX_SCALE=0.75
-# Graphics calls on a second processor core (experimental):
+# Graphics calls on a second processor core (experimental, no gain so far):
 # SMS_VITA_GL_THREAD=1
+# Measurements in sms.log: the graphics layer's parts (zones), and the
+# detailed breakdown (slows the game a little):
+# SMS_GX_ZONES=1
+# SMS_VITA_PERF_DETAIL=1
 # Sound volume, 0-100 (SMS_AUDIO=0: no sound):
 # SMS_VOLUME=100
 # FLUDD. Default: R full press (stand and aim), a touch held on the rear pad
