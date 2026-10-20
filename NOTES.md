@@ -87,6 +87,13 @@ from here in a new session.
    The airport-like stage 15 scene (~120-180 draws, 9-12 fps): Main only
    35-45% busy and copies 35-55 ms a frame (3 copies): the CPU waits for
    the GPU there, so that scene is GPU-bound (SMS_GX_SCALE should help).
+   bf7021e (layout cache): draw 22.5 -> ~21 ms; fps the same (6.17).
+   Frames sit at ~162 ms with the stages at ~150: port_vi_frame_wait gives
+   a late frame's lower-priority threads up to a quarter frame (8.3 ms at
+   30 fps, held until the next interrupt after it) via port_os_run_lower,
+   and at 6 fps every frame is late. Measured now as "(frame wait)" and
+   "(late yield)" in the perf line; SMS_VI_LATE_YIELD=<fraction> (default
+   0.25) to test 0.
    Note: "move (x4.0)": at ~6 fps the game runs ~4 simulation ticks a drawn
    frame; rendering (gx list ~73 + gx post ~42 ms) is what costs.
    Older: ~10 fps at the airport, ~18 at the file select. EFB copies

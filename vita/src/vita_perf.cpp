@@ -35,7 +35,10 @@ namespace {
 const char* const kStages[] = {"hits",   "move",   "unk30", "movement", "anim", "last tick",
                                "unk40",  "unk38",  "unk3C", "gx list",  "silhouette", "gx post",
                                // vglSwapBuffers (vita_gl.cpp), inside a stage above: waits for the GPU
-                               "(swap)"};
+                               "(swap)",
+                               // port_vi_frame_wait (sms-port vi.cpp), between frames: all of it, and
+                               // the late frame's share given to lower-priority threads
+                               "(frame wait)", "(late yield)"};
 constexpr int kSwapStage = 12;
 constexpr int kStageCount = sizeof kStages / sizeof kStages[0];
 std::atomic<uint64_t> g_stage[kStageCount];
@@ -160,7 +163,7 @@ int report_thread(SceSize, void*)
 			const uint64_t us = g_stage[i].exchange(0);
 			const uint32_t calls = g_stageCalls[i].exchange(0);
 			const double ms = us / 1000.0 / nf;
-			if (i != kSwapStage)
+			if (i < kSwapStage)
 				sum += ms;
 			if (calls)
 				su += snprintf(stages + su, sizeof stages - su, " %s %.1f (x%.1f)", kStages[i], ms, (double)calls / nf);
