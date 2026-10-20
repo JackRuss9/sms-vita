@@ -157,8 +157,12 @@ __attribute__((constructor(101))) static void vita_start(void)
 	set_default("SMS_FRAME_RATE", "30");
 	// No HD texture packs: they are far larger than the Vita's memory.
 	set_default("SMS_TEXTURE_PACKS", "0");
-	// OpenGL calls on the game's own thread (no separate GL thread yet).
-	set_default("SMS_GX_GL_THREAD", "0");
+	// sms_gx's GL thread stays off unless SMS_VITA_GL_THREAD asks for it (the
+	// Vita path starts it itself, gx_platform.cpp)
+	{
+		const char* gt = getenv("SMS_VITA_GL_THREAD");
+		set_default("SMS_GX_GL_THREAD", gt && *gt && strcmp(gt, "0") != 0 ? "1" : "0");
+	}
 	set_default("SMS_QUIET_STUBS", "1");
 	if (!getenv("SMS_DISC_IMAGE") && !getenv("SMS_DISC_ROOT")) {
 		const std::string disc = find_disc_image();
