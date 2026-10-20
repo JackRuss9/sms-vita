@@ -74,6 +74,7 @@ To use your own: `python3 vita/livearea/make.py icon.png background.png`
 | `vita/vitagl-patches/` | our changes to vitaGL |
 | `vita/include/` | headers newlib lacks (dlfcn.h, execinfo.h, sys/mman.h) |
 | `vita/data/` | files for `ux0:data/sms/`: `env.txt` (all settings), a test script |
+| `LICENSE` | this project's licence, with the notices of the projects it builds on |
 | `vita/livearea/` | the home screen pictures (Nintendo artwork), and `make.py` for others |
 
 The structure and parts of `vita/` follow [sms-switch](https://github.com/chasem-dev/sms-switch)
@@ -112,3 +113,18 @@ GX calls directly instead of through the command pipe, and running the
 graphics on a second core in parallel with the game. Estimates, Delfino:
 ~9-10 fps with tuning and visual cuts (draw distance, far animation), ~12-15
 with that rewrite. NOTES.md has the measurements.
+
+## Legal
+
+This is an unofficial fan project, not affiliated with or endorsed by
+Nintendo. It contains no game code, data, art or audio from Super Mario
+Sunshine: it builds on the open-source PC port, and you need your own copy
+of the game (a disc image you made from a disc you own). Please do not share
+disc images or built `.vpk` files (a build contains the compiled game code).
+
+This repository is under the MIT licence (`LICENSE`), with the notices of the
+projects it builds on. `build.sh` downloads its dependencies, each under its
+own licence: the PC port (MIT) and its decompilation (CC0), vitaGL (LGPL 2.1),
+vitaShaRK, SceShaccCgExt and math-neon. The system shader compiler
+(`libshacccg.suprx`) is Sony's: it is not included and is taken from your own
+console with ShaRKBR33D.
