@@ -632,7 +632,7 @@ index 86098b1..c78aa64 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..7308b5b 100644
+index 0ec1bf2..2ac56f7 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -143,6 +143,11 @@ struct StreamPiece {
@@ -1335,7 +1335,28 @@ index 0ec1bf2..7308b5b 100644
      // The batch's index ranges in order: (VAO, byte offset of the indices, count, base vertex).
      struct Range {
          GLuint vao;
-@@ -2247,6 +2665,20 @@ static void clearRect(int x0, int x1, int y, int h) {
+@@ -2183,6 +2601,20 @@ void flushBatch() {
+         hv.resize(s_bcount);
+         for (uint32_t i = 0; i < s_bcount; i++) unpackVertex(s_bfmt, s_bdata.data + size_t(i) * s_bstride, defMtx, hv[i]);
+         traceDraw(int(s_bclass), s_bcount, uint32_t(s_bidx.size), hv.data(), sp->id);
++        // a draw that samples an EFB copy: the EFB after it, as a picture
++        bool fromCopy = false;
++        for (int m = 0; m < 8; m++) {
++            int cw = 0, chh = 0;
++            if ((used & (1u << m)) && efbCopyLookup(g.texImage[m], &cw, &chh)) fromCopy = true;
++        }
++        if (fromCopy) {
++            static int n = 0;
++            char name[64];
++            snprintf(name, sizeof name, "gx_trace_efb_after%d.ppm", n++);
++            glBindFramebuffer(GL_FRAMEBUFFER, s_efbFbo);
++            traceDumpBound(name, scaled(s_efbW), scaled(EFB_H));
++            glcInvalidate();
++        }
+     }
+     resetBatch();
+     if (traceFile()) {
+@@ -2247,6 +2679,20 @@ static void clearRect(int x0, int x1, int y, int h) {
      glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
  }
  
@@ -1356,7 +1377,7 @@ index 0ec1bf2..7308b5b 100644
  // GXCopyTex stores into main memory on the hardware, and the game reads some
  // copies back on the CPU: Delfino's goop is cleaned by drawing into the EFB
  // and copying into the pollution texture, whose bytes TPollutionLayer::
-@@ -2257,7 +2689,11 @@ static bool copyWriteBackEnabled() {
+@@ -2257,7 +2703,11 @@ static bool copyWriteBackEnabled() {
      static int on = -1;
      if (on < 0) {
          const char* e = getenv("SMS_GX_COPY_WRITEBACK");
@@ -1368,7 +1389,7 @@ index 0ec1bf2..7308b5b 100644
      }
      return on != 0;
  }
-@@ -2415,6 +2851,25 @@ static void writeBackCopy(const void* dest, GLuint tex, int ow, int oh, int tw,
+@@ -2415,6 +2865,25 @@ static void writeBackCopy(const void* dest, GLuint tex, int ow, int oh, int tw,
      uint32_t bytes = texLevelBytes(layout, uint32_t(tw), uint32_t(th));
      if (!bytes) return;
      efbCopySetBytes(dest, bytes);
@@ -1394,7 +1415,7 @@ index 0ec1bf2..7308b5b 100644
      const int rows = encodeCopy(tex, ow, oh, tw, th, layout, bytes);
      const uint32_t readBytes = uint32_t(rows) * 1024;
      if (!asyncReads() || copyVerify()) {
-@@ -2490,6 +2945,8 @@ static void prefetchWriteBacks() {
+@@ -2490,6 +2959,8 @@ static void prefetchWriteBacks() {
  }
  
  static void prefetchPeeks();
@@ -1403,7 +1424,7 @@ index 0ec1bf2..7308b5b 100644
  static void copyEfb(uint32_t ctrl) {
      GxTimer timer;
      GxTimer tc(&s_copySeconds);
-@@ -2536,6 +2993,10 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2536,6 +3007,10 @@ static void copyEfb(uint32_t ctrl) {
      glDisable(GL_CLIP_DISTANCE0 + 1);
      glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
  
@@ -1414,7 +1435,7 @@ index 0ec1bf2..7308b5b 100644
      if (disp) {
          Xfb& xfb = s_xfbs[dest];
          const int y0 = scaled(y), sw = x1 - x0, sh = scaled(y + h) - y0;
-@@ -2548,10 +3009,30 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2548,10 +3023,30 @@ static void copyEfb(uint32_t ctrl) {
              xfb.w = sw;
              xfb.h = sh;
          }
@@ -1445,7 +1466,7 @@ index 0ec1bf2..7308b5b 100644
          s_lastXfb = dest;
          s_stats.efbCopies++;
      } else {
-@@ -2580,8 +3061,12 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2580,8 +3075,12 @@ static void copyEfb(uint32_t ctrl) {
          efbCopyRegister(dest, tex, ow, oh, mode);
          // s_efbColor (s_efbDepth for depth copies), sampled below, holds the current EFB
          efbReadFbo(x0, scaled(y), x1, scaled(y + h), zcopy ? GL_DEPTH_BUFFER_BIT : GL_COLOR_BUFFER_BIT);
@@ -1458,7 +1479,7 @@ index 0ec1bf2..7308b5b 100644
          glViewport(0, 0, ow, oh);
          glUseProgram(s_copyProg);
          glActiveTexture(GL_TEXTURE1);
-@@ -2596,6 +3081,12 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2596,6 +3095,12 @@ static void copyEfb(uint32_t ctrl) {
          glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
          glBindVertexArray(s_vao);
          s_stats.efbCopies++;
@@ -1471,7 +1492,7 @@ index 0ec1bf2..7308b5b 100644
          writeBackCopy(dest, tex, ow, oh, tw, th, copyLayout(fmt, zcopy));
      }
      if (clear) clearRect(x0, x1, y, h);
-@@ -2797,6 +3288,20 @@ static GLuint peekSource(bool depth) {
+@@ -2797,6 +3302,20 @@ static GLuint peekSource(bool depth) {
  
  // Returns the raw texel: RGBA bytes packed little-endian, or the 32-bit depth.
  static uint32_t peekRaw(int x, int y, bool depth) {
@@ -2216,7 +2237,7 @@ index 871d672..1c4df17 100644
          hiresNoteOriginal(e.hires, std::move(coverage));
          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
 diff --git a/platform/gx/src/gx_trace.cpp b/platform/gx/src/gx_trace.cpp
-index b06ea1d..bb9654a 100644
+index b06ea1d..a59c77e 100644
 --- a/platform/gx/src/gx_trace.cpp
 +++ b/platform/gx/src/gx_trace.cpp
 @@ -8,6 +8,7 @@
@@ -2312,7 +2333,14 @@ index b06ea1d..bb9654a 100644
          while (e && *e && n < 16) {
              int x, y;
              if (sscanf(e, "%d,%d", &x, &y) != 2) break;
-@@ -286,9 +328,11 @@ void traceProbe() {
+@@ -280,15 +322,18 @@ void traceProbe() {
+             e = strchr(e, ';');
+             if (e) e++;
+         }
++        logmsg("trace probes: %d points", n);
+     }
+     if (!n) return;
+     fprintf(f, "  probe:");
      for (int i = 0; i < n; i++) {
          FILE* saved = s_file;
          s_file = nullptr;  // keep the peeks' own trace lines out of the probe
