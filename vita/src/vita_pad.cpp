@@ -20,7 +20,7 @@
 //      matrix (the Vita draws them melted)
 //   2  as 0, but transformed to a matrix other than the draw's default one,
 //      which the GPU reads from each vertex
-//   3  as 0, and display lists drawn without the arena (copied into each batch)
+//   3  as 0, without indirect texture offsets (the heat haze's distortion)
 // SMS_VITA_GX_DEBUG=n starts in view n.
 //
 // A tap on the front touch screen writes a trace of the next frame's draws
