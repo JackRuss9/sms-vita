@@ -457,7 +457,7 @@ index 1cc2e06..1ade594 100644
      target_compile_definitions(sms_gx PRIVATE SMS_GX_HAVE_SDL2=1)
      target_link_libraries(sms_gx PUBLIC SDL2::SDL2)
 diff --git a/platform/gx/src/gx_fifo.cpp b/platform/gx/src/gx_fifo.cpp
-index 2f9d083..3faaf0d 100644
+index 2f9d083..3db87ef 100644
 --- a/platform/gx/src/gx_fifo.cpp
 +++ b/platform/gx/src/gx_fifo.cpp
 @@ -58,6 +58,50 @@ void fatal(const char* fmt, ...) {
@@ -519,11 +519,30 @@ index 2f9d083..3faaf0d 100644
  
  // Default window: MEM1 mapped at the GameCube's own cached base, which is what
  // the unmodified OSCachedToPhysical macro (addr - 0x80000000) assumes.
+@@ -1257,7 +1302,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+         const bool arena = arenaEnabled() && !traceFile();  // traces list the batch's own vertices
+         for (DlRun& r : e.runs) {
+             const uint32_t nidx = uint32_t(r.idx.size());
+-            if (arena && nidx &&
++            if (arena && nidx && arenaTakesFormat(r.fmt) &&
+                 (r.arena.gen == arenaGeneration() ||
+                  arenaUpload(r.verts.data(), r.nverts, r.stride, r.idx.data(), nidx, r.arena)))
+                 appendArena(r.cls, r.fmt, r.stride, r.arena, r.nverts, nidx, r.verts.data());
 diff --git a/platform/gx/src/gx_internal.h b/platform/gx/src/gx_internal.h
-index 2c62b5e..2c6f041 100644
+index 2c62b5e..d05ae0a 100644
 --- a/platform/gx/src/gx_internal.h
 +++ b/platform/gx/src/gx_internal.h
-@@ -268,17 +268,22 @@ const uint8_t* promptImage(int glyph, int* style);
+@@ -191,6 +191,9 @@ struct ArenaRef {
+     size_t iOff = 0;   // byte offset of its indices
+ };
+ bool arenaEnabled();
++// Whether runs of this packed vertex format may be drawn from the arena (the
++// Vita transforms skinned vertices on the CPU, which needs them in the batch).
++bool arenaTakesFormat(uint32_t fmt);
+ uint32_t arenaGeneration();
+ bool arenaUpload(const uint8_t* verts, uint32_t count, uint32_t stride, const uint32_t* idx, uint32_t nidx, ArenaRef& out);
+ // Like appendDecoded, drawing a run stored by arenaUpload; `verts` is its CPU
+@@ -268,17 +271,22 @@ const uint8_t* promptImage(int glyph, int* style);
  // ---------------------------------------------------------------- shaders (gx_shader.cpp)
  // The uniform values a program was last given (uploadUniforms skips the ones
  // that did not change; `init` is false until the first upload).
@@ -613,7 +632,7 @@ index 86098b1..c78aa64 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..4e4f530 100644
+index 0ec1bf2..e779ace 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -143,6 +143,11 @@ struct StreamPiece {
@@ -921,7 +940,7 @@ index 0ec1bf2..4e4f530 100644
      postInit();
      glcInvalidate();
      s_ready = true;
-@@ -1301,12 +1450,19 @@ void appendDecoded(PrimClass cls, uint32_t fmt, uint32_t stride, const uint8_t*
+@@ -1301,14 +1450,44 @@ void appendDecoded(PrimClass cls, uint32_t fmt, uint32_t stride, const uint8_t*
  static size_t s_arenaPos = 0;  // from the arena's start
  static uint32_t s_arenaGen = 1;
  
@@ -936,12 +955,37 @@ index 0ec1bf2..4e4f530 100644
          on = !(e && e[0] == '0');
      }
 +#ifdef __vita__
-+    if (sms_vita_gx_debug != 0) return false;
++    if (sms_vita_gx_debug == 3) return false;
 +#endif
      return on != 0;
  }
++
++#ifdef __vita__
++// Skinned draws (vertices with their own matrix indices) are transformed on
++// the CPU (vitaCpuSkin): the Vita's GPU did not pick each vertex's matrix
++// right. Debug view 1 (vita_pad.cpp) and SMS_VITA_GPU_SKIN=1 use the GPU.
++static bool vitaGpuSkinning() {
++    static int env = -1;
++    if (env < 0) {
++        const char* e = getenv("SMS_VITA_GPU_SKIN");
++        env = e && e[0] == '1';
++    }
++    return env || sms_vita_gx_debug == 1;
++}
++#endif
++
++bool arenaTakesFormat(uint32_t fmt) {
++#ifdef __vita__
++    if ((fmt & VF_MTX) && !vitaGpuSkinning()) return false;
++#else
++    (void)fmt;
++#endif
++    return true;
++}
  uint32_t arenaGeneration() { return s_arenaGen; }
-@@ -1326,10 +1482,20 @@ bool arenaUpload(const uint8_t* verts, uint32_t n, uint32_t stride, const uint32
+ 
+ bool arenaUpload(const uint8_t* verts, uint32_t n, uint32_t stride, const uint32_t* idx, uint32_t nidx, ArenaRef& out) {
+@@ -1326,10 +1505,20 @@ bool arenaUpload(const uint8_t* verts, uint32_t n, uint32_t stride, const uint32
      const size_t vOff = (base + s_arenaPos + stride - 1) / stride * stride;
      const size_t iOff = (vOff + vbytes + 3) & ~size_t(3);
      s_stream.writeAt(vOff, verts, vbytes);
@@ -963,7 +1007,7 @@ index 0ec1bf2..4e4f530 100644
      out.iOff = iOff;
      return true;
  }
-@@ -1560,7 +1726,11 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+@@ -1560,7 +1749,11 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
          iv[4 * i + 2] = sext11(bg & 0x7FF);
          iv[4 * i + 3] = sext11((ra >> 12) & 0x7FF);
      }
@@ -975,7 +1019,7 @@ index 0ec1bf2..4e4f530 100644
      for (int i = 0; i < 4; i++) {
          uint32_t ra = g.kreg[2 * i], bg = g.kreg[2 * i + 1];
          iv[4 * i + 0] = int(ra & 0xFF);
-@@ -1568,7 +1738,11 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+@@ -1568,7 +1761,11 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
          iv[4 * i + 2] = int(bg & 0xFF);
          iv[4 * i + 3] = int((ra >> 12) & 0xFF);
      }
@@ -987,7 +1031,7 @@ index 0ec1bf2..4e4f530 100644
  
      // manual texcoord scaling: coordinates are in units of the given size
      float ts[16];
-@@ -1591,7 +1765,25 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+@@ -1591,7 +1788,26 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
      UNI(uTexSize, texsize, tsz, glUniform2fv(sp->uTexSize, 8, tsz));
      uint32_t ac = g.bp[BP_ALPHACOMPARE];
      GLint ar[2] = {GLint(ac & 0xFF), GLint((ac >> 8) & 0xFF)};
@@ -1004,7 +1048,8 @@ index 0ec1bf2..4e4f530 100644
 +        float dm[8] = {float(ma & 63),         float((ma >> 6) & 63),  float((ma >> 12) & 63), float((ma >> 18) & 63),
 +                       float((ma >> 24) & 63), float(mb & 63),         float((mb >> 6) & 63),  float((mb >> 12) & 63)};
 +        UNI(uDefMtx, defmtx, dm, glUniform4fv(sp->uDefMtx, 2, dm));
-+        float sel[1] = {(s_bfmt & VF_MTX) && sms_vita_gx_debug != 2 ? 1.0f : 0.0f};
++        // skinned vertices arrive transformed to the default matrix (vitaCpuSkin)
++        float sel[1] = {(s_bfmt & VF_MTX) && (vitaGpuSkinning() || sms_vita_gx_debug == 2) ? 1.0f : 0.0f};
 +        UNI(uMtxSel, mtxsel, sel, glUniform1fv(sp->uMtxSel, 1, sel));
 +    }
 +#else
@@ -1013,7 +1058,7 @@ index 0ec1bf2..4e4f530 100644
  
      // fog
      uint32_t f0 = g.bp[BP_FOG0], f1 = g.bp[BP_FOG1], f2 = g.bp[BP_FOG2], f3 = g.bp[BP_FOG3];
-@@ -2021,15 +2213,119 @@ static void resetBatch() {
+@@ -2021,15 +2237,143 @@ static void resetBatch() {
      s_barenaVerts = s_barenaIdx = 0;
  }
  
@@ -1042,43 +1087,54 @@ index 0ec1bf2..4e4f530 100644
 +    return true;
 +}
 +
-+// Debug views 2 and 3 (vita_pad.cpp): the batch's vertices transformed on the
-+// CPU by their own matrices, then back by the inverse of the draw's default
-+// one, and their indices set to the default: the GPU's transform then puts
-+// them where their own matrices would.
-+static void vitaCpuSkin() {
++// Skinned vertices transformed on the CPU by their own matrices, then back by
++// the inverse of matrix row `to`, and their indices set to `to`: the GPU's
++// transform by that one matrix puts them where their own matrices would.
++// Normals likewise with the normal matrices.
++static void vitaCpuSkin(uint32_t to) {
 +    const VtxFmtLayout& l = vtxFmtLayout(s_bfmt);
-+    const uint32_t def = g.xfReg[XFR_MATIDX_A] & 63;
 +    float d3[9], di[9], n3[9], ni[9];
 +    for (int r = 0; r < 3; r++)
 +        for (int c = 0; c < 3; c++) {
-+            d3[r * 3 + c] = xfMemF(def * 4 + r * 4 + c);
-+            n3[r * 3 + c] = xfMemF(0x400 + def * 3 + r * 3 + c);
++            d3[r * 3 + c] = xfMemF(to * 4 + r * 4 + c);
++            n3[r * 3 + c] = xfMemF(0x400 + to * 3 + r * 3 + c);
 +        }
 +    if (!invert3(d3, di)) return;
 +    const bool nrm = (s_bfmt & VF_NRM) && invert3(n3, ni);
-+    const float t[3] = {xfMemF(def * 4 + 3), xfMemF(def * 4 + 7), xfMemF(def * 4 + 11)};
++    const bool nbt = nrm && (s_bfmt & VF_NBT);
++    const float t[3] = {xfMemF(to * 4 + 3), xfMemF(to * 4 + 7), xfMemF(to * 4 + 11)};
++    auto rotate = [&](uint8_t* at, uint32_t idx) {  // a normal (or binormal, tangent)
++        float p[3], q[3];
++        memcpy(p, at, 12);
++        for (int r = 0; r < 3; r++) {
++            const uint32_t w = 0x400 + idx * 3 + r * 3;
++            q[r] = xfMemF(w) * p[0] + xfMemF(w + 1) * p[1] + xfMemF(w + 2) * p[2];
++        }
++        for (int r = 0; r < 3; r++) p[r] = ni[r * 3] * q[0] + ni[r * 3 + 1] * q[1] + ni[r * 3 + 2] * q[2];
++        memcpy(at, p, 12);
++    };
++    uint32_t last = ~0u;
++    float m[12];
 +    for (uint32_t v = 0; v < s_bcount; v++) {
 +        uint8_t* vx = s_bdata.data + size_t(v) * s_bstride;
 +        const uint32_t idx = vx[l.mtx] & 63;
++        if (idx != last) {
++            memcpy(m, &g.xfMem[idx * 4], 48);
++            last = idx;
++        }
 +        float p[3], q[3];
 +        memcpy(p, vx, 12);
-+        for (int r = 0; r < 3; r++) {
-+            const uint32_t w = idx * 4 + r * 4;
-+            q[r] = xfMemF(w) * p[0] + xfMemF(w + 1) * p[1] + xfMemF(w + 2) * p[2] + xfMemF(w + 3) - t[r];
-+        }
++        for (int r = 0; r < 3; r++) q[r] = m[r * 4] * p[0] + m[r * 4 + 1] * p[1] + m[r * 4 + 2] * p[2] + m[r * 4 + 3] - t[r];
 +        for (int r = 0; r < 3; r++) p[r] = di[r * 3] * q[0] + di[r * 3 + 1] * q[1] + di[r * 3 + 2] * q[2];
 +        memcpy(vx, p, 12);
-+        if (nrm) {
-+            memcpy(p, vx + l.nrm, 12);
-+            for (int r = 0; r < 3; r++) {
-+                const uint32_t w = 0x400 + idx * 3 + r * 3;
-+                q[r] = xfMemF(w) * p[0] + xfMemF(w + 1) * p[1] + xfMemF(w + 2) * p[2];
++        if (nrm && idx != to) {
++            rotate(vx + l.nrm, idx);
++            if (nbt) {
++                rotate(vx + l.nrm + 12, idx);
++                rotate(vx + l.nrm + 24, idx);
 +            }
-+            for (int r = 0; r < 3; r++) p[r] = ni[r * 3] * q[0] + ni[r * 3 + 1] * q[1] + ni[r * 3 + 2] * q[2];
-+            memcpy(vx + l.nrm, p, 12);
 +        }
-+        vx[l.mtx] = uint8_t(def);
++        vx[l.mtx] = uint8_t(to);
 +    }
 +}
 +
@@ -1117,7 +1173,20 @@ index 0ec1bf2..4e4f530 100644
 +#ifdef __vita__
 +    if (s_bfmt & VF_MTX) {
 +        vitaLogMtxIndices();
-+        if (sms_vita_gx_debug >= 2 && s_bcount) vitaCpuSkin();
++        if (!vitaGpuSkinning() && s_bcount) {
++            uint32_t to = g.xfReg[XFR_MATIDX_A] & 63;
++            if (sms_vita_gx_debug == 2) {  // a row other than the default, read per vertex
++                const VtxFmtLayout& l = vtxFmtLayout(s_bfmt);
++                for (uint32_t v = 0; v < s_bcount; v++) {
++                    const uint32_t i = s_bdata.data[size_t(v) * s_bstride + l.mtx] & 63;
++                    if (i != to) {
++                        to = i;
++                        break;
++                    }
++                }
++            }
++            vitaCpuSkin(to);
++        }
 +    }
 +#endif
      GxTimer timer;
@@ -1133,7 +1202,7 @@ index 0ec1bf2..4e4f530 100644
      glcUseProgram(sp->prog);
      applyGlState();
  
-@@ -2057,6 +2353,9 @@ void flushBatch() {
+@@ -2057,6 +2401,9 @@ void flushBatch() {
          uint8_t((matA >> 24) & 63), uint8_t(matB & 63), uint8_t((matB >> 6) & 63), uint8_t((matB >> 12) & 63),
          uint8_t((matB >> 18) & 63), 0, 0, 0,
      };
@@ -1143,7 +1212,7 @@ index 0ec1bf2..4e4f530 100644
      if (!(s_bfmt & VF_MTX)) {  // the batch's default matrix indices, as a constant attribute
          static uint32_t cur[3] = {~0u, ~0u, ~0u};
          uint32_t m[3];
-@@ -2066,8 +2365,13 @@ void flushBatch() {
+@@ -2066,8 +2413,13 @@ void flushBatch() {
              glVertexAttribI4ui(14, m[0], m[1], m[2], 0);
          }
      }
@@ -1157,7 +1226,7 @@ index 0ec1bf2..4e4f530 100644
      static size_t s_xfOffset = 0;
      StreamPiece pc[3];
      int np = 0;
-@@ -2077,10 +2381,36 @@ void flushBatch() {
+@@ -2077,10 +2429,36 @@ void flushBatch() {
      if (s_stream.wouldWrap(worst)) s_xfDirty = true;
      bool xfWritten = s_xfDirty;
      if (s_xfDirty) {
@@ -1194,7 +1263,7 @@ index 0ec1bf2..4e4f530 100644
          pc[np++] = {xfBlock, sizeof(xfBlock), size_t(s_uboAlign), 0};
          s_xfDirty = false;
      }
-@@ -2088,6 +2418,10 @@ void flushBatch() {
+@@ -2088,6 +2466,10 @@ void flushBatch() {
      if (streamed) {
          pc[np++] = {s_bdata.data, s_bdata.size, s_bstride, 0};
          pc[np++] = {s_bidx.data, s_bidx.size * 4, 4, 0};
@@ -1205,7 +1274,7 @@ index 0ec1bf2..4e4f530 100644
      }
      if (np) s_stream.appendAll(pc, np);
      if (xfWritten) s_xfOffset = pc[0].at;
-@@ -2096,9 +2430,18 @@ void flushBatch() {
+@@ -2096,9 +2478,18 @@ void flushBatch() {
          g_glc.uniformBuffer = s_stream.buf;  // the range bind also sets the generic binding
      }
      const size_t vOff = streamed ? pc[np - 2].at : 0, iOff = streamed ? pc[np - 1].at : 0;
@@ -1224,7 +1293,7 @@ index 0ec1bf2..4e4f530 100644
      // The batch's index ranges in order: (VAO, byte offset of the indices, count, base vertex).
      struct Range {
          GLuint vao;
-@@ -2247,6 +2590,20 @@ static void clearRect(int x0, int x1, int y, int h) {
+@@ -2247,6 +2638,20 @@ static void clearRect(int x0, int x1, int y, int h) {
      glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
  }
  
@@ -1245,7 +1314,7 @@ index 0ec1bf2..4e4f530 100644
  // GXCopyTex stores into main memory on the hardware, and the game reads some
  // copies back on the CPU: Delfino's goop is cleaned by drawing into the EFB
  // and copying into the pollution texture, whose bytes TPollutionLayer::
-@@ -2257,7 +2614,11 @@ static bool copyWriteBackEnabled() {
+@@ -2257,7 +2662,11 @@ static bool copyWriteBackEnabled() {
      static int on = -1;
      if (on < 0) {
          const char* e = getenv("SMS_GX_COPY_WRITEBACK");
@@ -1257,7 +1326,7 @@ index 0ec1bf2..4e4f530 100644
      }
      return on != 0;
  }
-@@ -2415,6 +2776,25 @@ static void writeBackCopy(const void* dest, GLuint tex, int ow, int oh, int tw,
+@@ -2415,6 +2824,25 @@ static void writeBackCopy(const void* dest, GLuint tex, int ow, int oh, int tw,
      uint32_t bytes = texLevelBytes(layout, uint32_t(tw), uint32_t(th));
      if (!bytes) return;
      efbCopySetBytes(dest, bytes);
@@ -1283,7 +1352,7 @@ index 0ec1bf2..4e4f530 100644
      const int rows = encodeCopy(tex, ow, oh, tw, th, layout, bytes);
      const uint32_t readBytes = uint32_t(rows) * 1024;
      if (!asyncReads() || copyVerify()) {
-@@ -2490,6 +2870,8 @@ static void prefetchWriteBacks() {
+@@ -2490,6 +2918,8 @@ static void prefetchWriteBacks() {
  }
  
  static void prefetchPeeks();
@@ -1292,7 +1361,7 @@ index 0ec1bf2..4e4f530 100644
  static void copyEfb(uint32_t ctrl) {
      GxTimer timer;
      GxTimer tc(&s_copySeconds);
-@@ -2548,10 +2930,30 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2548,10 +2978,30 @@ static void copyEfb(uint32_t ctrl) {
              xfb.w = sw;
              xfb.h = sh;
          }
@@ -1323,7 +1392,7 @@ index 0ec1bf2..4e4f530 100644
          s_lastXfb = dest;
          s_stats.efbCopies++;
      } else {
-@@ -2580,8 +2982,12 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2580,8 +3030,12 @@ static void copyEfb(uint32_t ctrl) {
          efbCopyRegister(dest, tex, ow, oh, mode);
          // s_efbColor (s_efbDepth for depth copies), sampled below, holds the current EFB
          efbReadFbo(x0, scaled(y), x1, scaled(y + h), zcopy ? GL_DEPTH_BUFFER_BIT : GL_COLOR_BUFFER_BIT);
@@ -1336,7 +1405,7 @@ index 0ec1bf2..4e4f530 100644
          glViewport(0, 0, ow, oh);
          glUseProgram(s_copyProg);
          glActiveTexture(GL_TEXTURE1);
-@@ -2797,6 +3203,13 @@ static GLuint peekSource(bool depth) {
+@@ -2797,6 +3251,13 @@ static GLuint peekSource(bool depth) {
  
  // Returns the raw texel: RGBA bytes packed little-endian, or the 32-bit depth.
  static uint32_t peekRaw(int x, int y, bool depth) {

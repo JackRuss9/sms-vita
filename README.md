@@ -25,6 +25,9 @@ slow one.
 | Start / Select | Start / Z |
 | D-pad | D-pad |
 
+A tap on the rear touch pad cycles the renderer's debug views (their number
+shows as small squares in the top-left corner; see `vita/src/vita_pad.cpp`).
+
 ## Layout
 
 | Path | What it is |

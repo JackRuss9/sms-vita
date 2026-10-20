@@ -15,12 +15,12 @@
 // A tap on the rear touch pad cycles the renderer's debug views
 // (sms_vita_gx_debug, read by sms-port's gx_render.cpp; the number of the view
 // shows as that many small squares in the top-left corner):
-//   0  normal
-//   1  display lists drawn without the arena (copied into each batch)
-//   2  as 1, and skinned vertices transformed on the CPU; the GPU uses only
-//      the draw's default matrix
-//   3  as 2, but the GPU still reads each vertex's matrix index (all of them
-//      rewritten to the default one)
+//   0  normal (skinned characters transformed on the CPU)
+//   1  skinned characters transformed on the GPU, each vertex reading its own
+//      matrix (the Vita draws them melted)
+//   2  as 0, but transformed to a matrix other than the draw's default one,
+//      which the GPU reads from each vertex
+//   3  as 0, and display lists drawn without the arena (copied into each batch)
 // SMS_VITA_GX_DEBUG=n starts in view n.
 #include <psp2/ctrl.h>
 #include <psp2/touch.h>
