@@ -16,6 +16,7 @@
 #include <malloc.h>
 
 extern "C" uint32_t GXPC_FrameCount(void);
+extern "C" float GXPC_GetScale(void);
 // The graphics layer's own timers (sms-port platform/gx, gx_pc.h).
 struct GXPCTimes {
 	double gx, vertices, draws, textures, copies, peeks, gpuWait, present, swap, idle;
@@ -96,8 +97,8 @@ int report_thread(SceSize, void*)
 		const uint32_t frames = GXPC_FrameCount();
 		const double seconds = (now - last) / 1e6;
 		char line[768];
-		int used = snprintf(line, sizeof line, "[vita] perf over %.1f s: %.2f frames/s;", seconds,
-		                    seconds > 0 ? (frames - lastFrames) / seconds : 0.0);
+		int used = snprintf(line, sizeof line, "[vita] perf over %.1f s: %.2f frames/s (resolution %.0f%%);", seconds,
+		                    seconds > 0 ? (frames - lastFrames) / seconds : 0.0, 100.0 * GXPC_GetScale());
 		const int n = g_count.load() < kMaxThreads ? g_count.load() : kMaxThreads;
 		double total = 0;
 		for (int i = 0; i < n && used < (int)sizeof line; i++) {

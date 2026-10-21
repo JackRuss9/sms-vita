@@ -18,27 +18,38 @@
 extern "C" int port_cheat_god_mode, port_cheat_infinite_fludd, port_cheat_infinite_lives, port_cheat_moon_jump,
 	port_cheat_jump_height;
 extern "C" int sms_vita_show_fps;
+extern "C" void GXPC_SetScale(float scale);  // sms-port gx_render.cpp
+// Settings the menu also changes (vita_main.cpp reads them at start-up)
+extern "C" int sms_vita_scale_pct = 100;  // internal resolution, percent
+extern "C" int sms_vita_dualcore = 1;     // takes effect at the next start
 
 namespace {
 
 const char* const kFile = "ux0:data/sms/cheats.txt";
 
+enum Shown { ON_OFF, TIMES, PERCENT };
 struct Item {
 	const char* key;   // in cheats.txt
 	const char* label;
 	int* value;
 	const int* choices;  // the values it steps through
 	int count;
+	Shown shown;
+	void (*changed)(int);  // applies a change now (null: read where it is used)
 };
+void scaleChanged(int pct) { GXPC_SetScale(float(pct) / 100.0f); }
 const int kOnOff[] = {0, 1};
 const int kHeights[] = {1, 2, 4, 6};
+const int kScales[] = {100, 87, 75, 62, 50};
 const Item kItems[] = {
-	{"health", "INFINITE HEALTH", &port_cheat_god_mode, kOnOff, 2},
-	{"water", "INFINITE WATER", &port_cheat_infinite_fludd, kOnOff, 2},
-	{"lives", "INFINITE LIVES", &port_cheat_infinite_lives, kOnOff, 2},
-	{"moon_jump", "MOON JUMP (HOLD CROSS)", &port_cheat_moon_jump, kOnOff, 2},
-	{"jump_height", "JUMP HEIGHT", &port_cheat_jump_height, kHeights, 4},
-	{"show_fps", "SHOW FPS", &sms_vita_show_fps, kOnOff, 2},
+	{"health", "INFINITE HEALTH", &port_cheat_god_mode, kOnOff, 2, ON_OFF, nullptr},
+	{"water", "INFINITE WATER", &port_cheat_infinite_fludd, kOnOff, 2, ON_OFF, nullptr},
+	{"lives", "INFINITE LIVES", &port_cheat_infinite_lives, kOnOff, 2, ON_OFF, nullptr},
+	{"moon_jump", "MOON JUMP (HOLD CROSS)", &port_cheat_moon_jump, kOnOff, 2, ON_OFF, nullptr},
+	{"jump_height", "JUMP HEIGHT", &port_cheat_jump_height, kHeights, 4, TIMES, nullptr},
+	{"show_fps", "SHOW FPS", &sms_vita_show_fps, kOnOff, 2, ON_OFF, nullptr},
+	{"resolution", "RESOLUTION", &sms_vita_scale_pct, kScales, 5, PERCENT, scaleChanged},
+	{"dual_core", "DUAL CORE (NEXT START)", &sms_vita_dualcore, kOnOff, 2, ON_OFF, nullptr},
 };
 const int kCount = sizeof kItems / sizeof kItems[0];
 
@@ -66,7 +77,9 @@ void step(const Item& it, int dir)
 		i = 0;
 	i = (i + dir + it.count) % it.count;
 	*it.value = it.choices[i];
-	fprintf(stderr, "[vita] cheat %s = %d\n", it.key, *it.value);
+	fprintf(stderr, "[vita] menu: %s = %d\n", it.key, *it.value);
+	if (it.changed)
+		it.changed(*it.value);
 	save();
 }
 
@@ -80,6 +93,7 @@ const Glyph kFont[] = {
 	{'!', {0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04}},
 	{'(', {0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02}},
 	{')', {0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08}},
+	{'%', {0x19, 0x19, 0x02, 0x04, 0x08, 0x13, 0x13}},
 	{'+', {0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00}},
 	{',', {0x00, 0x00, 0x00, 0x00, 0x0C, 0x04, 0x08}},
 	{'-', {0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00}},
@@ -263,8 +277,10 @@ extern "C" void sms_vita_menu_draw(void)
 		color(1.0f, 1.0f, 1.0f);
 		text(x0 + pad, y, kItems[i].label);
 		char v[8];
-		if (kItems[i].choices == kOnOff)
+		if (kItems[i].shown == ON_OFF)
 			snprintf(v, sizeof v, "%s", *kItems[i].value ? "ON" : "OFF");
+		else if (kItems[i].shown == PERCENT)
+			snprintf(v, sizeof v, "%d%%", *kItems[i].value);
 		else
 			snprintf(v, sizeof v, "X%d", *kItems[i].value);
 		if (*kItems[i].value != kItems[i].choices[0])

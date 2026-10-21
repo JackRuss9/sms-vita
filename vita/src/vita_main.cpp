@@ -135,6 +135,7 @@ extern "C" int port_cheat_god_mode, port_cheat_infinite_fludd, port_cheat_infini
 	port_cheat_jump_height;
 
 extern "C" int sms_vita_show_fps;          // vita_gl.cpp
+extern "C" int sms_vita_scale_pct, sms_vita_dualcore;  // vita_menu.cpp
 extern "C" void sms_vita_menu_load(void);  // vita_menu.cpp
 
 static int env_int(const char* name, int def)
@@ -152,7 +153,17 @@ static void set_cheats()
 	const int jump = env_int("SMS_CHEAT_JUMP_HEIGHT", 1);
 	port_cheat_jump_height = jump == 2 || jump == 4 || jump == 6 ? jump : 1;
 	sms_vita_show_fps = env_int("SMS_VITA_SHOW_FPS", 1) != 0;
+	if (const char* s = getenv("SMS_GX_SCALE"))
+		sms_vita_scale_pct = int(atof(s) * 100.0 + 0.5);
+	sms_vita_dualcore = env_int("SMS_VITA_DUALCORE", 1) != 0;
 	sms_vita_menu_load();  // the cheat menu's saved choices win
+	// the menu's resolution and dual core, for the renderer and sms_gx
+	char scale[16];
+	snprintf(scale, sizeof scale, "%.3f", sms_vita_scale_pct / 100.0);
+	setenv("SMS_GX_SCALE", scale, 1);
+	setenv("SMS_VITA_DUALCORE", sms_vita_dualcore ? "1" : "0", 1);
+	fprintf(stderr, "[vita] settings: resolution %d%%, dual core %s, fps shown %d\n", sms_vita_scale_pct,
+	        sms_vita_dualcore ? "on" : "off", sms_vita_show_fps);
 	if (port_cheat_god_mode || port_cheat_infinite_fludd || port_cheat_infinite_lives || port_cheat_moon_jump ||
 	    port_cheat_jump_height != 1)
 		fprintf(stderr, "[vita] cheats: health %d, water %d, lives %d, moon jump %d, jump height x%d\n",
