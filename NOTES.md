@@ -232,6 +232,16 @@ SMS_VITA_DUALCORE, default on, Vita only):
   FAST SHADING (menu, next start; SMS_VITA_FAST_SHADING): texels and colours
   not rounded to 8-bit steps, TEV lerps as plain multiply-adds (MH3's fixed
   shading idea; may differ by one step in 255).
+- FAST SHADING test (3ac5175, Delfino 100%, dual core, no overlap): off
+  ~7.5 fps (render thread ~108 ms/frame), on ~8.2 fps (~97 ms/frame); no
+  colour change seen. Now the game's thread is the longer one: stages
+  ~92 ms + ~10 ms "(late yield)" (a lower-priority thread, T21 in the log,
+  takes the whole quarter frame every late frame) + ~13 ms waiting.
+  Next: FAST SHADING=2 (HALF): the TEV in half precision (types TEVF/TEVF3/
+  TEVF4 #defined in each program; comparisons stay float); fast mode's
+  wrap256 keeps -0.5..255.5 (no 0 -> 255 from a hair below 0) and its
+  comparison stages round their operands. Menu "LATE FRAME: BACKGROUND"
+  25/10/0% (port_vi_set_late_yield, live).
 - Risk: data the game rewrites every frame without double buffering can be
   read a frame late (flicker); compare with SMS_VITA_DUALCORE=0.
 - Perf line: "[vita] dual core: render thread N% busy, ms/frame; game

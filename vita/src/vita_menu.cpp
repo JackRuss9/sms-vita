@@ -20,18 +20,20 @@ extern "C" int port_cheat_god_mode, port_cheat_infinite_fludd, port_cheat_infini
 extern "C" int sms_vita_show_fps;
 extern "C" void GXPC_SetScale(float scale);  // sms-port gx_render.cpp
 extern "C" void GXPC_SetFrameOverlap(int on);  // sms-port gx_dualcore.cpp
+extern "C" void port_vi_set_late_yield(double share);  // sms-port vi.cpp
 // Settings the menu also changes (vita_main.cpp reads them at start-up)
 extern "C" int sms_vita_scale_pct = 100;  // internal resolution, percent
 extern "C" int sms_vita_dualcore = 1;     // takes effect at the next start
 extern "C" int sms_vita_overlap = 0;      // dual core: frame overlap
 extern "C" int sms_vita_glthread = 0;     // vitaGL on a thread of its own, at the next start
-extern "C" int sms_vita_fastshade = 0;    // simpler pixel shaders, at the next start
+extern "C" int sms_vita_fastshade = 0;    // simpler pixel shaders (2: in half precision), at the next start
+extern "C" int sms_vita_late_yield = 25;  // a late frame's share for background threads, percent
 
 namespace {
 
 const char* const kFile = "ux0:data/sms/cheats.txt";
 
-enum Shown { ON_OFF, TIMES, PERCENT };
+enum Shown { ON_OFF, TIMES, PERCENT, OFF_ON_HALF };
 struct Item {
 	const char* key;   // in cheats.txt
 	const char* label;
@@ -43,9 +45,12 @@ struct Item {
 };
 void scaleChanged(int pct) { GXPC_SetScale(float(pct) / 100.0f); }
 void overlapChanged(int on) { GXPC_SetFrameOverlap(on); }
+void lateYieldChanged(int pct) { port_vi_set_late_yield(pct / 100.0); }
 const int kOnOff[] = {0, 1};
 const int kHeights[] = {1, 2, 4, 6};
 const int kScales[] = {100, 87, 75, 62, 50};
+const int kFastShading[] = {0, 1, 2};
+const int kLateYield[] = {25, 10, 0};
 const Item kItems[] = {
 	{"health", "INFINITE HEALTH", &port_cheat_god_mode, kOnOff, 2, ON_OFF, nullptr},
 	{"water", "INFINITE WATER", &port_cheat_infinite_fludd, kOnOff, 2, ON_OFF, nullptr},
@@ -57,7 +62,8 @@ const Item kItems[] = {
 	{"dual_core", "DUAL CORE (NEXT START)", &sms_vita_dualcore, kOnOff, 2, ON_OFF, nullptr},
 	{"overlap", "FRAME OVERLAP (MAY SHAKE)", &sms_vita_overlap, kOnOff, 2, ON_OFF, overlapChanged},
 	{"gl_thread", "GL THREAD (NEXT START)", &sms_vita_glthread, kOnOff, 2, ON_OFF, nullptr},
-	{"fast_shading", "FAST SHADING (NEXT START)", &sms_vita_fastshade, kOnOff, 2, ON_OFF, nullptr},
+	{"fast_shading", "FAST SHADING (NEXT START)", &sms_vita_fastshade, kFastShading, 3, OFF_ON_HALF, nullptr},
+	{"late_yield", "LATE FRAME: BACKGROUND", &sms_vita_late_yield, kLateYield, 3, PERCENT, lateYieldChanged},
 };
 const int kCount = sizeof kItems / sizeof kItems[0];
 
@@ -289,6 +295,8 @@ extern "C" void sms_vita_menu_draw(void)
 		char v[8];
 		if (kItems[i].shown == ON_OFF)
 			snprintf(v, sizeof v, "%s", *kItems[i].value ? "ON" : "OFF");
+		else if (kItems[i].shown == OFF_ON_HALF)
+			snprintf(v, sizeof v, "%s", *kItems[i].value == 2 ? "HALF" : *kItems[i].value ? "ON" : "OFF");
 		else if (kItems[i].shown == PERCENT)
 			snprintf(v, sizeof v, "%d%%", *kItems[i].value);
 		else

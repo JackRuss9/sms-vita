@@ -4079,10 +4079,10 @@ index 4c90bee..a60565c 100644
      recordKey(key);
 diff --git a/platform/gx/src/gx_shader_vita.inc b/platform/gx/src/gx_shader_vita.inc
 new file mode 100644
-index 0000000..8ff3447
+index 0000000..d6adfd5
 --- /dev/null
 +++ b/platform/gx/src/gx_shader_vita.inc
-@@ -0,0 +1,533 @@
+@@ -0,0 +1,565 @@
 +// The PS Vita's shader generator (included by gx_shader.cpp on __vita__): the
 +// same XF/BP state as the GLSL one turned into Cg for vitaGL, which compiles
 +// it with the Vita's own shader compiler.
@@ -4338,35 +4338,44 @@ index 0000000..8ff3447
 +}
 +
 +// ------------------------------------------------------------------ fragment shader
-+// Colours are floats in 0..255 steps; see the header comment.
++// Colours are floats in 0..255 steps; see the header comment. TEVF, TEVF3 and
++// TEVF4 are the TEV's types: float, or half with SMS_VITA_FAST_SHADING=2.
++static const char* kVitaFsTypesFloat = "#define TEVF float\n#define TEVF3 float3\n#define TEVF4 float4\n";
++static const char* kVitaFsTypesHalf = "#define TEVF half\n#define TEVF3 half3\n#define TEVF4 half4\n";
 +static const char* kVitaFsHelpers =
-+    "float3 wrap256(float3 v) { return v - 256.0 * floor(v * (1.0 / 256.0)); }\n"
-+    "float wrap256(float v) { return v - 256.0 * floor(v * (1.0 / 256.0)); }\n"
-+    "float4 texi(float4 c) { return floor(saturate(c) * 255.0 + 0.5); }\n"
++    "TEVF3 wrap256(TEVF3 v) { return v - 256.0 * floor(v * (1.0 / 256.0)); }\n"
++    "TEVF wrap256(TEVF v) { return v - 256.0 * floor(v * (1.0 / 256.0)); }\n"
++    "TEVF4 texi(float4 c) { return TEVF4(floor(saturate(c) * 255.0 + 0.5)); }\n"
 +    "float2 projc(float4 t) { return t.xy / (t.z == 0.0 ? 1.0 : t.z); }\n"
-+    "float3 lerp3(float3 a, float3 b, float3 c) { float3 c2 = c + floor(c * (1.0 / 128.0));\n"
++    "TEVF3 lerp3(TEVF3 a, TEVF3 b, TEVF3 c) { TEVF3 c2 = c + floor(c * (1.0 / 128.0));\n"
 +    "  return floor((a * (256.0 - c2) + b * c2 + 128.0) * (1.0 / 256.0)); }\n"
-+    "float lerp1(float a, float b, float c) { float c2 = c + floor(c * (1.0 / 128.0));\n"
++    "TEVF lerp1(TEVF a, TEVF b, TEVF c) { TEVF c2 = c + floor(c * (1.0 / 128.0));\n"
 +    "  return floor((a * (256.0 - c2) + b * c2 + 128.0) * (1.0 / 256.0)); }\n";
 +// SMS_VITA_FAST_SHADING=1 (sms-vita's menu, next start): the texel and
 +// colour inputs are not rounded to whole 8-bit steps and the TEV's lerp is
 +// a plain multiply-add, as MH3's fixed shading does: fewer instructions per
-+// pixel, colours may differ by one step out of 255.
++// pixel, colours may differ by one step out of 255. Values are not whole
++// steps then, so the 8-bit wrap keeps -0.5..255.5 as it is (a value a hair
++// under 0 must not become 255) and comparison stages round their operands.
++// =2: the same in half precision (MH3's shaders use half too): whole steps
++// up to 2048 are exact in a half, more than the TEV's -1024..1023.
 +static const char* kVitaFsHelpersFast =
-+    "float3 wrap256(float3 v) { return v - 256.0 * floor(v * (1.0 / 256.0)); }\n"
-+    "float wrap256(float v) { return v - 256.0 * floor(v * (1.0 / 256.0)); }\n"
-+    "float4 texi(float4 c) { return saturate(c) * 255.0; }\n"
++    "TEVF3 wrap256(TEVF3 v) { return v - 256.0 * floor(v * (1.0 / 256.0) + (0.5 / 256.0)); }\n"
++    "TEVF wrap256(TEVF v) { return v - 256.0 * floor(v * (1.0 / 256.0) + (0.5 / 256.0)); }\n"
++    "TEVF4 texi(float4 c) { return TEVF4(saturate(c) * 255.0); }\n"
 +    "float2 projc(float4 t) { return t.xy / (t.z == 0.0 ? 1.0 : t.z); }\n"
-+    "float3 lerp3(float3 a, float3 b, float3 c) { return a + (b - a) * (c * (1.0 / 255.0)); }\n"
-+    "float lerp1(float a, float b, float c) { return a + (b - a) * (c * (1.0 / 255.0)); }\n";
-+static bool vitaFastShading() {
-+    static int on = -1;
-+    if (on < 0) {
++    "TEVF3 lerp3(TEVF3 a, TEVF3 b, TEVF3 c) { return a + (b - a) * (c * (1.0 / 255.0)); }\n"
++    "TEVF lerp1(TEVF a, TEVF b, TEVF c) { return a + (b - a) * (c * (1.0 / 255.0)); }\n";
++// 0: exact; 1: fast; 2: fast in half precision.
++static int vitaFastShading() {
++    static int level = -1;
++    if (level < 0) {
 +        const char* e = getenv("SMS_VITA_FAST_SHADING");
-+        on = e && *e && *e != '0';
-+        if (on) logmsg("fast shading: TEV inputs not rounded, plain lerps");
++        level = e && *e ? atoi(e) : 0;
++        if (level < 0 || level > 2) level = 0;
++        if (level) logmsg("fast shading: TEV inputs not rounded, plain lerps%s", level == 2 ? ", half precision" : "");
 +    }
-+    return on != 0;
++    return level;
 +}
 +// A TEV operand needs its low 8 bits taken (wrap256) only when it can be
 +// outside 0..255: the colour registers (cprev, creg0-2). Textures,
@@ -4377,8 +4386,8 @@ index 0000000..8ff3447
 +
 +static const char* kVitaColorArg[16] = {"cprev.rgb", "cprev.aaa", "creg0.rgb", "creg0.aaa", "creg1.rgb", "creg1.aaa",
 +                                        "creg2.rgb", "creg2.aaa", "tex.rgb",   "tex.aaa",   "ras.rgb",   "ras.aaa",
-+                                        "float3(255.0, 255.0, 255.0)", "float3(128.0, 128.0, 128.0)", "konst.rgb",
-+                                        "float3(0.0, 0.0, 0.0)"};
++                                        "TEVF3(255.0, 255.0, 255.0)", "TEVF3(128.0, 128.0, 128.0)", "konst.rgb",
++                                        "TEVF3(0.0, 0.0, 0.0)"};
 +static const char* kVitaAlphaArg[8] = {"cprev.a", "creg0.a", "creg1.a", "creg2.a", "tex.a", "ras.a", "konst.a", "0.0"};
 +
 +static std::string konstExprVita(uint32_t sel, bool alpha) {
@@ -4419,7 +4428,9 @@ index 0000000..8ff3447
 +
 +static std::string genFS(const ShaderKey& k) {
 +    const VitaUse use = vitaUse(k);
-+    std::string s = vitaFastShading() ? kVitaFsHelpersFast : kVitaFsHelpers;
++    const int fast = vitaFastShading();
++    std::string s = fast == 2 ? kVitaFsTypesHalf : kVitaFsTypesFloat;
++    s += fast ? kVitaFsHelpersFast : kVitaFsHelpers;
 +    s += "uniform float4 u_tevreg[4];\nuniform float4 u_konst[4];\nuniform float2 u_texscale[8];\n"
 +         "uniform float2 u_texsize[8];\nuniform float2 u_alpharef;\nuniform float4 u_fog;\nuniform float4 u_fogcolor;\n"
 +         "uniform float4 u_indmtx[6];\n";
@@ -4436,16 +4447,17 @@ index 0000000..8ff3447
 +    s += args.empty() ? "" : args.substr(2);
 +    s += ") : COLOR {\n";
 +    if (k.depthOnly) return s + "  return float4(0.0, 0.0, 0.0, 0.0);\n}\n";
-+    s += "  float4 cprev = u_tevreg[0], creg0 = u_tevreg[1], creg1 = u_tevreg[2], creg2 = u_tevreg[3];\n";
-+    if (use.c0) s += "  float4 ras0 = texi(v_c0);\n";
-+    if (use.c1) s += "  float4 ras1 = texi(v_c1);\n";
-+    s += "  float4 tex = float4(255.0, 255.0, 255.0, 255.0), ras = float4(0.0, 0.0, 0.0, 0.0), konst = ras;\n"
++    s += "  TEVF4 cprev = TEVF4(u_tevreg[0]), creg0 = TEVF4(u_tevreg[1]), creg1 = TEVF4(u_tevreg[2]),"
++         " creg2 = TEVF4(u_tevreg[3]);\n";
++    if (use.c0) s += "  TEVF4 ras0 = texi(v_c0);\n";
++    if (use.c1) s += "  TEVF4 ras1 = texi(v_c1);\n";
++    s += "  TEVF4 tex = TEVF4(255.0, 255.0, 255.0, 255.0), ras = TEVF4(0.0, 0.0, 0.0, 0.0), konst = ras;\n"
 +         "  float bumpA = 0.0; float2 prevTc = float2(0.0, 0.0);\n";
 +    // indirect texture lookups
 +    for (uint32_t i = 0; i < k.numInd; i++) {
 +        uint32_t map = (k.iref >> (6 * i)) & 7, coord = (k.iref >> (6 * i + 3)) & 7;
 +        uint32_t ss = (g.bp[i < 2 ? BP_RAS1_SS0 : BP_RAS1_SS1] >> ((i & 1) * 8)) & 0xFF;
-+        s += strf("  float3 ind%u = texi(tex2D(u_tex%u, projc(v_tc%u) / float2(%d.0, %d.0))).abg;\n", i, map, coord,
++        s += strf("  float3 ind%u = float3(texi(tex2D(u_tex%u, projc(v_tc%u) / float2(%d.0, %d.0))).abg);\n", i, map, coord,
 +                  1 << (ss & 15), 1 << ((ss >> 4) & 15));
 +    }
 +    // Each indirect offset (its texture, format, bias and matrix) computed
@@ -4498,22 +4510,32 @@ index 0000000..8ff3447
 +        }
 +        if (chan == 0) s += strf("    ras = ras0.%s;\n", swizzle(rasSwap).c_str());
 +        else if (chan == 1) s += strf("    ras = ras1.%s;\n", swizzle(rasSwap).c_str());
-+        else if (chan == 5) s += "    ras = float4(bumpA, bumpA, bumpA, bumpA);\n";
-+        else if (chan == 6) s += "    ras = (bumpA + floor(bumpA * (1.0 / 32.0))) * float4(1.0, 1.0, 1.0, 1.0);\n";
-+        else s += "    ras = float4(0.0, 0.0, 0.0, 0.0);\n";
++        else if (chan == 5) s += "    ras = TEVF4(bumpA, bumpA, bumpA, bumpA);\n";
++        else if (chan == 6) s += "    ras = TEVF4((bumpA + floor(bumpA * (1.0 / 32.0))) * float4(1.0, 1.0, 1.0, 1.0));\n";
++        else s += "    ras = TEVF4(0.0, 0.0, 0.0, 0.0);\n";
 +        uint32_t kc = k.ksel[st] & 31, ka = (k.ksel[st] >> 5) & 31;
-+        s += strf("    konst = float4(%s, %s);\n", konstExprVita(kc, false).c_str(), konstExprVita(ka, true).c_str());
++        s += strf("    konst = TEVF4(%s, %s);\n", konstExprVita(kc, false).c_str(), konstExprVita(ka, true).c_str());
 +
 +        // colour
 +        {
 +            uint32_t d = ce & 15, c = (ce >> 4) & 15, b = (ce >> 8) & 15, a = (ce >> 12) & 15;
 +            uint32_t bias = (ce >> 16) & 3, op = (ce >> 18) & 1, clampv = (ce >> 19) & 1, scale = (ce >> 20) & 3,
 +                     dest = (ce >> 22) & 3;
-+            s += strf("    float3 A = %s, B = %s, Cc = %s, D = %s;\n", vitaArg(kVitaColorArg[a], a < 8).c_str(),
-+                      vitaArg(kVitaColorArg[b], b < 8).c_str(), vitaArg(kVitaColorArg[c], c < 8).c_str(),
-+                      kVitaColorArg[d]);
 +            if (bias != 3) {
-+                s += strf("    float3 r = D %c lerp3(A, B, Cc)%s;\n", op ? '-' : '+',
++                s += strf("    TEVF3 A = %s, B = %s, Cc = %s, D = %s;\n", vitaArg(kVitaColorArg[a], a < 8).c_str(),
++                          vitaArg(kVitaColorArg[b], b < 8).c_str(), vitaArg(kVitaColorArg[c], c < 8).c_str(),
++                          kVitaColorArg[d]);
++            } else {
++                // a comparison: in float (its 16- and 24-bit sums overflow a
++                // half), and on whole steps with fast shading
++                const char* rnd = fast ? "floor(" : "";
++                const char* rndEnd = fast ? " + 0.5)" : "";
++                s += strf("    float3 A = %sfloat3(%s)%s, B = %sfloat3(%s)%s, Cc = float3(%s), D = float3(%s);\n", rnd,
++                          vitaArg(kVitaColorArg[a], a < 8).c_str(), rndEnd, rnd, vitaArg(kVitaColorArg[b], b < 8).c_str(),
++                          rndEnd, vitaArg(kVitaColorArg[c], c < 8).c_str(), kVitaColorArg[d]);
++            }
++            if (bias != 3) {
++                s += strf("    TEVF3 r = D %c lerp3(A, B, Cc)%s;\n", op ? '-' : '+',
 +                          bias == 1 ? " + 128.0" : bias == 2 ? " - 128.0" : "");
 +                if (scale == 1) s += "    r *= 2.0;\n";
 +                else if (scale == 2) s += "    r *= 4.0;\n";
@@ -4535,7 +4557,7 @@ index 0000000..8ff3447
 +                else if (mode == 6) s += "    float3 r = D + float3(A.r > B.r ? 1.0 : 0.0, A.g > B.g ? 1.0 : 0.0, A.b > B.b ? 1.0 : 0.0) * Cc;\n";
 +                else s += "    float3 r = D + float3(A.r == B.r ? 1.0 : 0.0, A.g == B.g ? 1.0 : 0.0, A.b == B.b ? 1.0 : 0.0) * Cc;\n";
 +            }
-+            s += strf("    %s.rgb = clamp(r, %s);\n", kRegName[dest], clampv ? "0.0, 255.0" : "-1024.0, 1023.0");
++            s += strf("    %s.rgb = TEVF3(clamp(r, %s));\n", kRegName[dest], clampv ? "0.0, 255.0" : "-1024.0, 1023.0");
 +            lastDest = dest;
 +        }
 +        // alpha
@@ -4543,11 +4565,21 @@ index 0000000..8ff3447
 +            uint32_t d = (ae >> 4) & 7, c = (ae >> 7) & 7, b = (ae >> 10) & 7, a = (ae >> 13) & 7;
 +            uint32_t bias = (ae >> 16) & 3, op = (ae >> 18) & 1, clampv = (ae >> 19) & 1, scale = (ae >> 20) & 3,
 +                     dest = (ae >> 22) & 3;
-+            s += strf("    float Aa = %s, Ba = %s, Ca = %s, Da = %s;\n", vitaArg(kVitaAlphaArg[a], a < 4).c_str(),
-+                      vitaArg(kVitaAlphaArg[b], b < 4).c_str(), vitaArg(kVitaAlphaArg[c], c < 4).c_str(),
-+                      kVitaAlphaArg[d]);
 +            if (bias != 3) {
-+                s += strf("    float ra = Da %c lerp1(Aa, Ba, Ca)%s;\n", op ? '-' : '+',
++                s += strf("    TEVF Aa = %s, Ba = %s, Ca = %s, Da = %s;\n", vitaArg(kVitaAlphaArg[a], a < 4).c_str(),
++                          vitaArg(kVitaAlphaArg[b], b < 4).c_str(), vitaArg(kVitaAlphaArg[c], c < 4).c_str(),
++                          kVitaAlphaArg[d]);
++            } else {
++                const char* rnd = fast ? "floor(" : "";
++                const char* rndEnd = fast ? " + 0.5)" : "";
++                s += strf("    float Aa = %sfloat(%s)%s, Ba = %sfloat(%s)%s, Ca = float(%s), Da = float(%s);\n", rnd,
++                          vitaArg(kVitaAlphaArg[a], a < 4).c_str(), rndEnd, rnd, vitaArg(kVitaAlphaArg[b], b < 4).c_str(),
++                          rndEnd, vitaArg(kVitaAlphaArg[c], c < 4).c_str(), kVitaAlphaArg[d]);
++                // the colour step's operands, in float and on whole steps
++                s += strf("    float3 fA = %sfloat3(A)%s, fB = %sfloat3(B)%s;\n", rnd, rndEnd, rnd, rndEnd);
++            }
++            if (bias != 3) {
++                s += strf("    TEVF ra = Da %c lerp1(Aa, Ba, Ca)%s;\n", op ? '-' : '+',
 +                          bias == 1 ? " + 128.0" : bias == 2 ? " - 128.0" : "");
 +                if (scale == 1) s += "    ra *= 2.0;\n";
 +                else if (scale == 2) s += "    ra *= 4.0;\n";
@@ -4556,25 +4588,25 @@ index 0000000..8ff3447
 +                uint32_t mode = (scale << 1) | op;
 +                const char* cond;
 +                switch (mode) {
-+                case 0: cond = "A.r > B.r"; break;
-+                case 1: cond = "A.r == B.r"; break;
-+                case 2: cond = "(A.g * 256.0 + A.r) > (B.g * 256.0 + B.r)"; break;
-+                case 3: cond = "(A.g * 256.0 + A.r) == (B.g * 256.0 + B.r)"; break;
-+                case 4: cond = "(A.b * 65536.0 + A.g * 256.0 + A.r) > (B.b * 65536.0 + B.g * 256.0 + B.r)"; break;
-+                case 5: cond = "(A.b * 65536.0 + A.g * 256.0 + A.r) == (B.b * 65536.0 + B.g * 256.0 + B.r)"; break;
++                case 0: cond = "fA.r > fB.r"; break;
++                case 1: cond = "fA.r == fB.r"; break;
++                case 2: cond = "(fA.g * 256.0 + fA.r) > (fB.g * 256.0 + fB.r)"; break;
++                case 3: cond = "(fA.g * 256.0 + fA.r) == (fB.g * 256.0 + fB.r)"; break;
++                case 4: cond = "(fA.b * 65536.0 + fA.g * 256.0 + fA.r) > (fB.b * 65536.0 + fB.g * 256.0 + fB.r)"; break;
++                case 5: cond = "(fA.b * 65536.0 + fA.g * 256.0 + fA.r) == (fB.b * 65536.0 + fB.g * 256.0 + fB.r)"; break;
 +                case 6: cond = "Aa > Ba"; break;
 +                default: cond = "Aa == Ba"; break;
 +                }
 +                // The colour operands (A, B) are those of this stage's colour step.
 +                s += strf("    float ra = Da + ((%s) ? Ca : 0.0);\n", cond);
 +            }
-+            s += strf("    %s.a = clamp(ra, %s);\n", kRegName[dest], clampv ? "0.0, 255.0" : "-1024.0, 1023.0");
++            s += strf("    %s.a = TEVF(clamp(ra, %s));\n", kRegName[dest], clampv ? "0.0, 255.0" : "-1024.0, 1023.0");
 +            lastA = dest;
 +        }
 +        s += "  }\n";
 +    }
 +    // the last stage's output keeps its low 8 bits, as on the console (see genFS)
-+    s += strf("  float4 outc = float4(wrap256(%s.rgb), wrap256(%s.a));\n", kRegName[lastDest], kRegName[lastA]);
++    s += strf("  TEVF4 outc = TEVF4(wrap256(%s.rgb), wrap256(%s.a));\n", kRegName[lastDest], kRegName[lastA]);
 +
 +    // alpha compare
 +    {
@@ -4595,7 +4627,7 @@ index 0000000..8ff3447
 +        }
 +        if (!(c0 == 7 && c1 == 7 && op <= 1)) s += "  if (!(" + e + ")) discard;\n";
 +    }
-+    s += "  float4 color = outc * (1.0 / 255.0);\n";
++    s += "  float4 color = float4(outc) * (1.0 / 255.0);\n";
 +    if (k.fogType) {
 +        s += "  float fz = v_z.x / v_z.y;\n"
 +             "  float ze = u_fog.w != 0.0 ? u_fog.x * fz : u_fog.x / (u_fog.y - fz);\n"
@@ -5290,7 +5322,7 @@ index 33a62af..3a70cda 100644
  	if (!s.w)
  		return nullptr;
 diff --git a/platform/vi/vi.cpp b/platform/vi/vi.cpp
-index aa242bd..0658994 100644
+index aa242bd..cce0894 100644
 --- a/platform/vi/vi.cpp
 +++ b/platform/vi/vi.cpp
 @@ -10,6 +10,7 @@
@@ -5301,7 +5333,7 @@ index aa242bd..0658994 100644
  #include <stdint.h>
  #include <vector>
  #include <string>
-@@ -302,7 +303,26 @@ extern "C" void VIWaitForRetrace(void)
+@@ -302,7 +303,30 @@ extern "C" void VIWaitForRetrace(void)
  // presenting is slow (sms_gx), so a host too slow for the frame rate shows
  // every frame. A frame more than 0.1 s late (a load) starts a new schedule.
  // The deterministic clock keeps retail's wait.
@@ -5312,6 +5344,10 @@ index aa242bd..0658994 100644
 +#endif
 +
 +static s32 frame_wait(s32 due, u16 frames);
++// A late frame's share for threads below the game's (see port_vi_frame_wait);
++// below 0: not read from SMS_VI_LATE_YIELD yet.
++static double late_share = -1;
++
  extern "C" s32 port_vi_frame_wait(s32 due, u16 frames)
 +{
 +#ifdef __vita__
@@ -5328,7 +5364,7 @@ index aa242bd..0658994 100644
  {
  	const s32 max_behind = 6 * g_retrace_multiplier; // native fields: 0.1 s
  	const s32 max_unshown = 3 * g_retrace_multiplier; // 0.05 s
-@@ -340,8 +360,27 @@ extern "C" s32 port_vi_frame_wait(s32 due, u16 frames)
+@@ -340,8 +364,26 @@ extern "C" s32 port_vi_frame_wait(s32 due, u16 frames)
  	}
  	// The wait is when threads below the game's priority run (the portal
  	// movie's decoder); a late frame still gives them up to a quarter frame.
@@ -5337,7 +5373,6 @@ index aa242bd..0658994 100644
 +	// SMS_VI_LATE_YIELD=<fraction of a frame> (0-1) changes that share: on a
 +	// host far too slow for the frame rate every frame is late, and the share
 +	// (held until the next interrupt after it) is time the game's frame waits.
-+	static double late_share = -1;
 +	if (late_share < 0) {
 +		const char* e = getenv("SMS_VI_LATE_YIELD");
 +		late_share    = e && *e ? atof(e) : 0.25;
@@ -5358,6 +5393,17 @@ index aa242bd..0658994 100644
  	const s32 now = (s32)VIGetRetraceCount();
  	if (now - due > max_behind)
  		due = now;
+@@ -355,3 +397,10 @@ extern "C" s32 port_vi_frame_wait(s32 due, u16 frames)
+ }
+ 
+ extern "C" void* port_vi_current_fb(void) { return g_cur_fb; }
++
++// The late frame's share for lower threads, changed while running (sms-vita's
++// menu); outside 0-1: back to SMS_VI_LATE_YIELD or the default.
++extern "C" void port_vi_set_late_yield(double share)
++{
++	late_share = share >= 0 && share <= 1 ? share : -1;
++}
 diff --git a/src/port_host.h b/src/port_host.h
 index f71ddd5..5aeb5cc 100644
 --- a/src/port_host.h
