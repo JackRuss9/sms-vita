@@ -1375,10 +1375,10 @@ index 0568a7f..10f11ca 100644
      GXSetVtxDesc(GX_VA_NRM, GX_DIRECT);
 diff --git a/platform/gx/src/gx_dualcore.cpp b/platform/gx/src/gx_dualcore.cpp
 new file mode 100644
-index 0000000..499732b
+index 0000000..e70766c
 --- /dev/null
 +++ b/platform/gx/src/gx_dualcore.cpp
-@@ -0,0 +1,303 @@
+@@ -0,0 +1,302 @@
 +// Dual core: the game's thread records GX, a render thread runs it.
 +//
 +// Without it the game's thread does everything: the game, then decoding its
@@ -1549,10 +1549,9 @@ index 0000000..499732b
 +
 +bool dcStart() {
 +    if (g_dcOn) return true;
-+    if (glt::active()) {
-+        logmsg("dual core off: the GL thread is on (SMS_VITA_GL_THREAD)");
-+        return false;
-+    }
++    // With the GL thread on as well (SMS_VITA_GL_THREAD), the render thread's
++    // GL calls are queued for it: GX translation on one core, vitaGL on another.
++    if (glt::active()) logmsg("dual core with the GL thread: vitaGL runs on a third thread");
 +    pthread_attr_t attr;
 +    pthread_attr_init(&attr);
 +    pthread_attr_setstacksize(&attr, 1u << 20);
@@ -1683,7 +1682,7 @@ index 0000000..499732b
 +    gx::dcGetTimes(busy, wait, megabytes, syncs);
 +}
 diff --git a/platform/gx/src/gx_fifo.cpp b/platform/gx/src/gx_fifo.cpp
-index 2f9d083..e252b01 100644
+index 2f9d083..62ff14d 100644
 --- a/platform/gx/src/gx_fifo.cpp
 +++ b/platform/gx/src/gx_fifo.cpp
 @@ -15,6 +15,12 @@
@@ -1823,11 +1822,22 @@ index 2f9d083..e252b01 100644
      switch (reg & 0xF0) {
      case CP_MATIDX_A: g.cpMatA = value; break;
      case CP_MATIDX_B: g.cpMatB = value; break;
-@@ -315,13 +389,14 @@ void writeCP(uint8_t reg, uint32_t value) {
+@@ -315,13 +389,25 @@ void writeCP(uint8_t reg, uint32_t value) {
  }
  
  void writeXF(uint16_t addr, uint32_t count, const uint32_t* words) {
 +    zoneCount(ZONE_N_XF, count);
++    // XF memory in one go (matrix loads: 9-16 words, mostly unchanged): one
++    // comparison, then one flush and one dirty mark per section touched
++    if (addr + count <= XF_MEM_WORDS) {
++        if (!memcmp(&g.xfMem[addr], words, count * 4)) return;
++        onStateChange();
++        memcpy(&g.xfMem[addr], words, count * 4);
++        markXfMemDirty(addr);
++        for (uint32_t sec : {0x400u, 0x500u, 0x600u})  // the sections it reaches into
++            if (addr < sec && addr + count > sec) markXfMemDirty(sec);
++        return;
++    }
      for (uint32_t i = 0; i < count; i++, addr++) {
          uint32_t v = words[i];
          if (addr < XF_MEM_WORDS) {
@@ -1839,7 +1849,7 @@ index 2f9d083..e252b01 100644
              }
          } else if (addr >= XF_REG_BASE && addr < XF_REG_BASE + XF_REG_COUNT) {
              uint32_t r = addr - XF_REG_BASE;
-@@ -848,6 +923,7 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
+@@ -848,6 +934,7 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
  static struct DlEntry* s_dlRec = nullptr;  // the display list being recorded into the cache
  
  static const uint8_t* decodeVertices(uint8_t opcode, const uint8_t* p, uint32_t count, const VtxLayout& L, int vat) {
@@ -1847,7 +1857,7 @@ index 2f9d083..e252b01 100644
      s_vertsLoaded += count;
      static DecSetup s_setup[8];
      DecSetup& S = s_setup[vat];
-@@ -903,6 +979,19 @@ static uint32_t parse(const uint8_t* p, uint32_t n, uint32_t* need) {
+@@ -903,6 +990,19 @@ static uint32_t parse(const uint8_t* p, uint32_t n, uint32_t* need) {
              p++;
              continue;
          }
@@ -1867,7 +1877,7 @@ index 2f9d083..e252b01 100644
          if (s_dlRec && !(op >= 0x80 && op < 0xC0)) s_dlRecFail = true;
          if (op == 0x08) {
              len = 6;
-@@ -973,7 +1062,15 @@ static uint32_t parse(const uint8_t* p, uint32_t n, uint32_t* need) {
+@@ -973,7 +1073,15 @@ static uint32_t parse(const uint8_t* p, uint32_t n, uint32_t* need) {
          else if (op >= 0x20 && op <= 0x38) len = 5;
          else if (op == 0x40) len = 9;
          else if (op == 0x61) len = 5;
@@ -1884,7 +1894,7 @@ index 2f9d083..e252b01 100644
              if (avail < 3) len = 3;
              else {
                  len = 3 + be16(p + 1) * layoutFor(op & 7).size;
-@@ -1134,7 +1231,7 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
+@@ -1134,7 +1242,7 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
      }
  }
  
@@ -1893,7 +1903,7 @@ index 2f9d083..e252b01 100644
      if (!e.valid || e.size != size) return false;
      if (!e.stateOnly && (e.vcdLo != g.cpVcdLo || e.vcdHi != g.cpVcdHi)) return false;
      for (int v = 0; v < 8; v++)
-@@ -1144,7 +1241,7 @@ static bool dlReusable(DlEntry& e, const uint8_t* data, uint32_t size) {
+@@ -1144,7 +1252,7 @@ static bool dlReusable(DlEntry& e, const uint8_t* data, uint32_t size) {
      for (const DlArray& a : e.arrays)
          if (a.base != g.arrayBase[a.slot] || a.stride != g.arrayStride[a.slot] || a.be != g.arrayBigEndian[a.slot])
              return false;
@@ -1902,7 +1912,7 @@ index 2f9d083..e252b01 100644
      for (size_t i = 0; unwritten && i < e.arrays.size(); i++)
          unwritten = unwrittenSince(e.arrays[i].base + e.arrays[i].lo, e.arrays[i].hi - e.arrays[i].lo, e.checkedClock);
      if (unwritten && g_displayFrames - e.checkedFrame < kDlRecheckFrames) return true;
-@@ -1237,18 +1334,24 @@ static void dlReplayState(const DlEntry& e) {
+@@ -1237,18 +1345,24 @@ static void dlReplayState(const DlEntry& e) {
      }
  }
  
@@ -1930,7 +1940,7 @@ index 2f9d083..e252b01 100644
          if (e.stateOnly) {
              dlReplayState(e);
              e.misses = 0;
-@@ -1257,7 +1360,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1257,7 +1371,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
          const bool arena = arenaEnabled() && !traceFile();  // traces list the batch's own vertices
          for (DlRun& r : e.runs) {
              const uint32_t nidx = uint32_t(r.idx.size());
@@ -1939,7 +1949,7 @@ index 2f9d083..e252b01 100644
                  (r.arena.gen == arenaGeneration() ||
                   arenaUpload(r.verts.data(), r.nverts, r.stride, r.idx.data(), nidx, r.arena)))
                  appendArena(r.cls, r.fmt, r.stride, r.arena, r.nverts, nidx, r.verts.data());
-@@ -1299,7 +1402,9 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1299,7 +1413,9 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
      s_dlRec = &e;
      s_dlRecFail = false;
      uint32_t need = 0;
@@ -1949,7 +1959,7 @@ index 2f9d083..e252b01 100644
      s_dlRec = nullptr;
      if (used < size) logmsg("display list ends inside a command (%u of %u bytes used)", used, size);
      if (s_dlRecFail || used < size) {  // not only draws: kept if it only sets state
-@@ -1350,7 +1455,11 @@ uint32_t GXPC_PipeLen = 0, GXPC_PipeFast = 0;
+@@ -1350,7 +1466,11 @@ uint32_t GXPC_PipeLen = 0, GXPC_PipeFast = 0;
  #define s_pipeBuf GXPC_PipeBuf
  #define s_pipeLen GXPC_PipeLen
  namespace gx {
@@ -1962,7 +1972,7 @@ index 2f9d083..e252b01 100644
  
  // Writes through a redirected pipe go to memory directly (uncached on the
  // GameCube, so the game flushes nothing): stamp them when the redirect ends.
-@@ -1396,11 +1505,59 @@ static inline void pipePut(const uint8_t* bytes, uint32_t n) {
+@@ -1396,11 +1516,59 @@ static inline void pipePut(const uint8_t* bytes, uint32_t n) {
      if (s_pipeLen + n > s_pipeCap) pipeGrow(s_pipeLen + n);
      memcpy(s_pipeBuf + s_pipeLen, bytes, n);
      s_pipeLen += n;
@@ -2023,7 +2033,7 @@ index 2f9d083..e252b01 100644
  }  // namespace gx
  
  // ------------------------------------------------------------------ C entry points
-@@ -1418,21 +1575,42 @@ void GXPC_MemoryWritten(const void* p, uint32_t size) { memoryWritten(p, size);
+@@ -1418,21 +1586,42 @@ void GXPC_MemoryWritten(const void* p, uint32_t size) { memoryWritten(p, size);
  void GXPC_AddBigEndianRange(const void* p, uint32_t size) {
      if (!p || !size) return;
      uintptr_t a = reinterpret_cast<uintptr_t>(p);
@@ -2066,7 +2076,7 @@ index 2f9d083..e252b01 100644
      int slot;
      if (attr == 25) slot = 1;           // GX_VA_NBT shares the normal array
      else if (attr >= 9 && attr <= 24) slot = attr - 9;
-@@ -1441,6 +1619,10 @@ void GXPC_SetArrayBigEndian(int attr, int bigEndian) {
+@@ -1441,6 +1630,10 @@ void GXPC_SetArrayBigEndian(int attr, int bigEndian) {
      g_arrayGen++;
  }
  void GXPC_SetDefaultArrayBigEndian(int bigEndian) {

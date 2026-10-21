@@ -215,6 +215,11 @@ SMS_VITA_DUALCORE, default on, Vita only):
   rewrites in place each frame read a frame late. So overlap is a menu
   switch, off by default (GXPC_SetFrameOverlap); off = the per-frame wait as
   before.
+- Drawing core, step 1 (experiment): dual core and the GL thread together
+  (menu "GL THREAD", next start): the render thread translates GX, the GL
+  thread runs vitaGL, so vitaGL's own work moves to the third core. writeXF
+  compares and copies an XF memory range at once (one flush, one dirty mark
+  per section) instead of word by word.
 - Risk: data the game rewrites every frame without double buffering can be
   read a frame late (flicker); compare with SMS_VITA_DUALCORE=0.
 - Perf line: "[vita] dual core: render thread N% busy, ms/frame; game
