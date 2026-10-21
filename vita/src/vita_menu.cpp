@@ -26,8 +26,8 @@ extern "C" int sms_vita_scale_pct = 100;  // internal resolution, percent
 extern "C" int sms_vita_dualcore = 1;     // takes effect at the next start
 extern "C" int sms_vita_overlap = 0;      // dual core: frame overlap
 extern "C" int sms_vita_glthread = 0;     // vitaGL on a thread of its own, at the next start
-extern "C" int sms_vita_fastshade = 0;    // simpler pixel shaders (2: in half precision), at the next start
-extern "C" int sms_vita_late_yield = 25;  // a late frame's share for background threads, percent
+extern "C" int sms_vita_fastshade = 1;    // simpler pixel shaders (2: in half precision), at the next start
+extern "C" int sms_vita_late_yield = 0;   // a late frame's share for background threads, percent
 
 namespace {
 
@@ -50,7 +50,7 @@ const int kOnOff[] = {0, 1};
 const int kHeights[] = {1, 2, 4, 6};
 const int kScales[] = {100, 87, 75, 62, 50};
 const int kFastShading[] = {0, 1, 2};
-const int kLateYield[] = {25, 10, 0};
+const int kLateYield[] = {0, 10, 25};
 const Item kItems[] = {
 	{"health", "INFINITE HEALTH", &port_cheat_god_mode, kOnOff, 2, ON_OFF, nullptr},
 	{"water", "INFINITE WATER", &port_cheat_infinite_fludd, kOnOff, 2, ON_OFF, nullptr},

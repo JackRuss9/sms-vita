@@ -158,11 +158,12 @@ static void set_cheats()
 		sms_vita_scale_pct = int(atof(s) * 100.0 + 0.5);
 	sms_vita_dualcore = env_int("SMS_VITA_DUALCORE", 1) != 0;
 	sms_vita_glthread = env_int("SMS_VITA_GL_THREAD", 0) != 0;
-	sms_vita_fastshade = env_int("SMS_VITA_FAST_SHADING", 0);
+	sms_vita_fastshade = env_int("SMS_VITA_FAST_SHADING", 1);
 	if (sms_vita_fastshade < 0 || sms_vita_fastshade > 2)
 		sms_vita_fastshade = 1;
-	if (const char* s = getenv("SMS_VI_LATE_YIELD")) {
-		const int pct = int(atof(s) * 100.0 + 0.5);
+	{  // default 0 on the Vita: every frame is late there (tested: music, movies fine)
+		const char* s = getenv("SMS_VI_LATE_YIELD");
+		const int pct = s && *s ? int(atof(s) * 100.0 + 0.5) : 0;
 		sms_vita_late_yield = pct >= 18 ? 25 : pct >= 5 ? 10 : 0;
 	}
 	sms_vita_menu_load();  // the cheat menu's saved choices win

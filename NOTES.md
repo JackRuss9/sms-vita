@@ -242,6 +242,13 @@ SMS_VITA_DUALCORE, default on, Vita only):
   wrap256 keeps -0.5..255.5 (no 0 -> 255 from a hair below 0) and its
   comparison stages round their operands. Menu "LATE FRAME: BACKGROUND"
   25/10/0% (port_vi_set_late_yield, live).
+- Results (83a083f, statue spot in the plaza, 100%): ON+25% ~8.0-8.3,
+  ON+0% ~8.5, HALF+0% ~8.4 (half gains nothing on this GPU). Facing the sea
+  ~12.3 (game thread the limit: ~65 ms of its own). Bianco Hills 8-9.7
+  (game thread ~85 ms, render ~80-90). With 0% the THP movie runs at 30 fps
+  and the title's sound is cleaner; plaza music still stutters (frames of
+  120 ms). Defaults now FAST SHADING ON and late yield 0. ("Stage 15", which
+  I had called the airport, is the title screen/file select.)
 - Risk: data the game rewrites every frame without double buffering can be
   read a frame late (flicker); compare with SMS_VITA_DUALCORE=0.
 - Perf line: "[vita] dual core: render thread N% busy, ms/frame; game
