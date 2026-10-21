@@ -34,9 +34,14 @@ slow one.
 | touch held on the rear pad | R light press (FLUDD sprays while Mario runs) |
 | Up + R / Down + L | save a state (in the pause menu: the state menu) / load the newest state |
 | Start / Select | Start / Z |
+| D-pad Left + Circle | the cheat menu |
 | D-pad | D-pad |
 
-Cheats for testing, in env.txt: `SMS_CHEAT_HEALTH=1` (health never goes
+**Cheat menu: D-pad Left + Circle** (Up/Down choose, Cross changes, Circle
+closes; the game gets no input while it is open): infinite health, water
+and lives, moon jump (hold Cross in the air), jump height and the FPS
+counter. The choices are kept in `ux0:data/sms/cheats.txt`. The same cheats
+can be set in env.txt: `SMS_CHEAT_HEALTH=1` (health never goes
 down), `SMS_CHEAT_WATER=1` (FLUDD's tank stays full), `SMS_CHEAT_LIVES=1`,
 `SMS_CHEAT_MOON_JUMP=1` (hold Cross in the air to keep rising) and
 `SMS_CHEAT_JUMP_HEIGHT=2` (or 4, 6).

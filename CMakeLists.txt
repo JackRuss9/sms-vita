@@ -55,6 +55,7 @@ target_sources(sms PRIVATE
   ${SMS_VITA_DIR}/src/text_pad.c
   ${SMS_VITA_DIR}/src/vita_gl.cpp
   ${SMS_VITA_DIR}/src/vita_main.cpp
+  ${SMS_VITA_DIR}/src/vita_menu.cpp
   ${SMS_VITA_DIR}/src/vita_pad.cpp
   ${SMS_VITA_DIR}/src/vita_perf.cpp)
 set_source_files_properties(
@@ -67,8 +68,8 @@ set(SMS_VITA_COMMIT "unknown" CACHE STRING "commit being built")
 set_source_files_properties(${SMS_VITA_DIR}/src/vita_main.cpp TARGET_DIRECTORY sms PROPERTIES
   COMPILE_DEFINITIONS "SMS_VITA_COMMIT=\"${SMS_VITA_COMMIT}\"")
 # vitaGL's header (and its GL types) only here; the graphics layer has its own.
-set_source_files_properties(${SMS_VITA_DIR}/src/vita_gl.cpp TARGET_DIRECTORY sms PROPERTIES
-  COMPILE_OPTIONS -fshort-enums INCLUDE_DIRECTORIES "${SMS_VITA_DEPS}/include")
+set_source_files_properties(${SMS_VITA_DIR}/src/vita_gl.cpp ${SMS_VITA_DIR}/src/vita_menu.cpp TARGET_DIRECTORY sms
+  PROPERTIES COMPILE_OPTIONS -fshort-enums INCLUDE_DIRECTORIES "${SMS_VITA_DEPS}/include")
 set_source_files_properties(${SMS_VITA_DIR}/src/null_gl.cpp TARGET_DIRECTORY sms PROPERTIES
   INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/sms-port/platform/gx/third_party")
 # The profiling build (SMS_VITA_PROFILE=1 ./build.sh, in build-profile/): every
@@ -88,7 +89,7 @@ if(SMS_VITA_PROFILE)
   set_source_files_properties(
     ${SMS_VITA_DIR}/src/vita_prof.cpp ${SMS_VITA_DIR}/src/vita_perf.cpp ${SMS_VITA_DIR}/src/posix_shims.cpp
     ${SMS_VITA_DIR}/src/printf_c99.cpp ${SMS_VITA_DIR}/src/vita_main.cpp ${SMS_VITA_DIR}/src/vita_pad.cpp
-    ${SMS_VITA_DIR}/src/vita_gl.cpp
+    ${SMS_VITA_DIR}/src/vita_gl.cpp ${SMS_VITA_DIR}/src/vita_menu.cpp
     TARGET_DIRECTORY sms PROPERTIES COMPILE_OPTIONS "-fshort-enums;$<$<CXX_COMPILER_ID:GNU>:-fno-instrument-functions>")
 endif()
 # Padding at the end of the code segment, when vita-elf-create needs the room

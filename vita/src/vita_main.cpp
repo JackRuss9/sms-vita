@@ -134,6 +134,9 @@ extern "C" long sms_vita_utc_offset(time_t t)
 extern "C" int port_cheat_god_mode, port_cheat_infinite_fludd, port_cheat_infinite_lives, port_cheat_moon_jump,
 	port_cheat_jump_height;
 
+extern "C" int sms_vita_show_fps;          // vita_gl.cpp
+extern "C" void sms_vita_menu_load(void);  // vita_menu.cpp
+
 static int env_int(const char* name, int def)
 {
 	const char* v = getenv(name);
@@ -148,6 +151,8 @@ static void set_cheats()
 	port_cheat_moon_jump = env_int("SMS_CHEAT_MOON_JUMP", 0) != 0;
 	const int jump = env_int("SMS_CHEAT_JUMP_HEIGHT", 1);
 	port_cheat_jump_height = jump == 2 || jump == 4 || jump == 6 ? jump : 1;
+	sms_vita_show_fps = env_int("SMS_VITA_SHOW_FPS", 1) != 0;
+	sms_vita_menu_load();  // the cheat menu's saved choices win
 	if (port_cheat_god_mode || port_cheat_infinite_fludd || port_cheat_infinite_lives || port_cheat_moon_jump ||
 	    port_cheat_jump_height != 1)
 		fprintf(stderr, "[vita] cheats: health %d, water %d, lives %d, moon jump %d, jump height x%d\n",

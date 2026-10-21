@@ -506,14 +506,12 @@ static void drawDebugMark(int n)
 // Frames shown per second in the top-left corner (SMS_VITA_SHOW_FPS=0 in
 // env.txt hides it): seven-segment digits drawn as a few dozen scissored
 // clears into the screen, right before the swap (well under 0.1 ms).
+extern "C" int sms_vita_show_fps = 1;  // vita_main.cpp (env.txt), the cheat menu
+extern "C" void sms_vita_menu_draw(void);  // vita_menu.cpp
+
 static void drawFps()
 {
-	static int on = -1;
-	if (on < 0) {
-		const char* e = getenv("SMS_VITA_SHOW_FPS");
-		on = !(e && *e == '0');
-	}
-	if (!on)
+	if (!sms_vita_show_fps)
 		return;
 	static unsigned long long since = 0;
 	static unsigned frames = 0, shown = 0;
@@ -582,6 +580,7 @@ extern "C" void sms_vita_gl_swap(void)
 	if (sms_vita_gx_debug > 0)
 		drawDebugMark(sms_vita_gx_debug);
 	drawFps();
+	sms_vita_menu_draw();
 	const unsigned long long t0 = sms_vita_prof_now();
 	vglSwapBuffers(GL_FALSE);
 	sms_vita_prof_add(12, t0);  // "(swap)" in the perf report

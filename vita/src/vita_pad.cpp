@@ -10,6 +10,7 @@
 //   Up + R       save a state (pause menu: the state menu); Down + L: load the newest
 //   Start        Start                Select       Z
 //   D-pad        D-pad
+//   Left + Circle  the cheat menu (vita_menu.cpp)
 //
 // R and FLUDD: the GameCube's R is analog. A light press sprays while Mario
 // runs; a full press plants his feet to aim. By default the Vita's R is the
@@ -89,6 +90,7 @@ int g_softRMode = 3;  // 0 always full, 1 always light, 2 by the stick, 3 full +
 extern "C" int sms_vita_gx_debug = 0;
 extern "C" void GXPC_TraceNextFrame(const char* path);  // sms-port gx_trace.cpp
 extern "C" void port_savestate_hotkey(int action);       // sms-port platform/savestate
+extern "C" bool sms_vita_menu_pad(uint32_t buttons);     // vita_menu.cpp
 
 extern "C" void sms_vita_pad_read(void* status)
 {
@@ -133,6 +135,14 @@ extern "C" void sms_vita_pad_read(void* status)
 	if (sceCtrlPeekBufferPositive(0, &c, 1) < 0)
 		return;
 	PADStatus& s = *(PADStatus*)status;
+	// the cheat menu (vita_menu.cpp): Left + Circle; while open the game gets
+	// nothing from the controller
+	if (sms_vita_menu_pad(c.buttons)) {
+		s.button = 0;
+		s.stickX = s.stickY = s.substickX = s.substickY = 0;
+		s.triggerLeft = s.triggerRight = s.analogA = s.analogB = 0;
+		return;
+	}
 	static const struct {
 		uint32_t vita;
 		uint16_t gc;
