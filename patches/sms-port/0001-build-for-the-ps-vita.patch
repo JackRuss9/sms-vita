@@ -303,6 +303,41 @@ index 0000000..9e39f97
 + #endif
 + 		if (MarioMoveCheckFlag(this, MARIO_FLAG_IN_ANY_WATER)) {
 + 			if (!isUnderWater()) {
+diff --git a/decomp-patches/zzzzzzzz-vita-92-thp-drawdone-dual-core.patch b/decomp-patches/zzzzzzzz-vita-92-thp-drawdone-dual-core.patch
+new file mode 100644
+index 0000000..63183a5
+--- /dev/null
++++ b/decomp-patches/zzzzzzzz-vita-92-thp-drawdone-dual-core.patch
+@@ -0,0 +1,29 @@
++Reason: port (sms-vita): with dual core, THPPlayerDrawDone (called every frame) does not wait for the render thread (GXDrawDone); the released texture sets are reused only after the other free ones
++--- a/libs/THPPlayer/src/THPPlayer.c	2026-10-21 16:15:47.173446823 +0200
+++++ b/libs/THPPlayer/src/THPPlayer.c	2026-10-21 16:16:10.329043534 +0200
++@@ -767,9 +767,25 @@
++ 	return NULL;
++ }
++ 
+++#ifdef TARGET_PC
+++// sms-vita dual core (sms_gx gx_dualcore.cpp): 1 while GX is drawn by the
+++// render thread
+++extern int GXPC_DualCore(void) __attribute__((weak));
+++#endif
+++
++ void THPPlayerDrawDone()
++ {
+++#ifdef TARGET_PC
+++	// The game calls this every frame (TApplication::proc), and in Delfino
+++	// Plaza the player is open for the plaza's screen. With dual core a full
+++	// wait here would stop the game until the render thread drew the whole
+++	// frame, every frame; the texture sets released below are only reused
+++	// after the other free ones, by when the render thread has drawn them.
+++	if (!(GXPC_DualCore && GXPC_DualCore()))
+++		GXDrawDone();
+++#else
++ 	GXDrawDone();
+++#endif
++ 	if (Initialized) {
++ 		while (TRUE) {
++ 			void* tex = PopUsedTextureSet();
 diff --git a/ext/multiplayer/net/mp_socket.cpp b/ext/multiplayer/net/mp_socket.cpp
 index 92fc44f..24d98c5 100644
 --- a/ext/multiplayer/net/mp_socket.cpp
@@ -1334,10 +1369,10 @@ index 0568a7f..10f11ca 100644
      GXSetVtxDesc(GX_VA_NRM, GX_DIRECT);
 diff --git a/platform/gx/src/gx_dualcore.cpp b/platform/gx/src/gx_dualcore.cpp
 new file mode 100644
-index 0000000..de59b4b
+index 0000000..7f3c3c2
 --- /dev/null
 +++ b/platform/gx/src/gx_dualcore.cpp
-@@ -0,0 +1,294 @@
+@@ -0,0 +1,295 @@
 +// Dual core: the game's thread records GX, a render thread runs it.
 +//
 +// Without it the game's thread does everything: the game, then decoding its
@@ -1628,6 +1663,7 @@ index 0000000..de59b4b
 +}  // namespace gx
 +
 +extern "C" void GXPC_Sync(void) { gx::dcSync(); }
++extern "C" int GXPC_DualCore(void) { return gx::g_dcOn ? 1 : 0; }
 +
 +extern "C" void GXPC_GetDualCoreTimes(double* busy, double* wait, double* megabytes, uint32_t* syncs) {
 +    gx::dcGetTimes(busy, wait, megabytes, syncs);

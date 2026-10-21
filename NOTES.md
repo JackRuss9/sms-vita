@@ -195,6 +195,16 @@ SMS_VITA_DUALCORE, default on, Vita only):
   ~1.9 MB/frame (display-list copies included). Render thread now on cores
   1-2. Next: why the copies wait (vitaGL scene switches), and the cost per
   draw.
+- Profile (b0d7551, Delfino at 50%): the game's thread spent 15% in
+  dcSync from GXDrawDone, called by THPPlayerDrawDone at the end of every
+  frame (TApplication::proc; the movie player is open in Delfino for the
+  plaza's screen, but the GXDrawDone runs in every stage): a full wait for
+  the render thread each frame, so the game's next frame never overlapped
+  the render thread's drawing ("1.0 syncs/frame"). Now skipped with dual
+  core (decomp-patches/zzzzzzzz-vita-92). The render thread: ~20% idle,
+  parse 79% incl. (flushBatch 33%, display-list calls 31%, writeBP 24%,
+  writeXF 21%, indexed XF loads 18%, state-list replay 17%, hashing 13%),
+  and SMS_GX_ZONES' own timers ~10% (keep it off for fps).
 - Risk: data the game rewrites every frame without double buffering can be
   read a frame late (flicker); compare with SMS_VITA_DUALCORE=0.
 - Perf line: "[vita] dual core: render thread N% busy, ms/frame; game
