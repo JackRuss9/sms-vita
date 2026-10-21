@@ -305,21 +305,24 @@ index 0000000..9e39f97
 + 			if (!isUnderWater()) {
 diff --git a/decomp-patches/zzzzzzzz-vita-92-thp-drawdone-dual-core.patch b/decomp-patches/zzzzzzzz-vita-92-thp-drawdone-dual-core.patch
 new file mode 100644
-index 0000000..63183a5
+index 0000000..430ad4a
 --- /dev/null
 +++ b/decomp-patches/zzzzzzzz-vita-92-thp-drawdone-dual-core.patch
-@@ -0,0 +1,29 @@
-+Reason: port (sms-vita): with dual core, THPPlayerDrawDone (called every frame) does not wait for the render thread (GXDrawDone); the released texture sets are reused only after the other free ones
+@@ -0,0 +1,32 @@
++Reason: port (sms-vita): with dual core, THPPlayerDrawDone (called every frame) does not wait for the render thread (GXDrawDone); the released texture sets are reused only after the other free ones. (The file is built as C++ here: the hook is declared extern "C".)
 +--- a/libs/THPPlayer/src/THPPlayer.c	2026-10-21 16:15:47.173446823 +0200
-++++ b/libs/THPPlayer/src/THPPlayer.c	2026-10-21 16:16:10.329043534 +0200
-+@@ -767,9 +767,25 @@
+++++ b/libs/THPPlayer/src/THPPlayer.c	2026-10-21 16:30:32.770715635 +0200
++@@ -767,9 +767,28 @@
 + 	return NULL;
 + }
 + 
 ++#ifdef TARGET_PC
 ++// sms-vita dual core (sms_gx gx_dualcore.cpp): 1 while GX is drawn by the
 ++// render thread
-++extern int GXPC_DualCore(void) __attribute__((weak));
+++#ifdef __cplusplus
+++extern "C"
+++#endif
+++int GXPC_DualCore(void) __attribute__((weak));
 ++#endif
 ++
 + void THPPlayerDrawDone()

@@ -201,7 +201,9 @@ SMS_VITA_DUALCORE, default on, Vita only):
   plaza's screen, but the GXDrawDone runs in every stage): a full wait for
   the render thread each frame, so the game's next frame never overlapped
   the render thread's drawing ("1.0 syncs/frame"). Now skipped with dual
-  core (decomp-patches/zzzzzzzz-vita-92). The render thread: ~20% idle,
+  core (decomp-patches/zzzzzzzz-vita-92). First try (0b06dbb) still synced
+  every frame: the decomp's .c files are built as C++, so the weak hook was
+  a C++ name and never resolved; now declared extern "C". The render thread: ~20% idle,
   parse 79% incl. (flushBatch 33%, display-list calls 31%, writeBP 24%,
   writeXF 21%, indexed XF loads 18%, state-list replay 17%, hashing 13%),
   and SMS_GX_ZONES' own timers ~10% (keep it off for fps).
