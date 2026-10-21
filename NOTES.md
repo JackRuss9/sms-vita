@@ -175,6 +175,16 @@ SMS_VITA_DUALCORE, default on, Vita only):
   too (first test, f7b21ed: the game's thread drew through vitaGL from
   GXPC_SetStretch2D's flush while the render thread drew: crash in
   sceGxmDraw).
+- Second test (4599ffd): from the first stage on, the stream desynced
+  ("unknown FIFO opcode" spam, display lists of garbage sizes), then the
+  render thread crashed. Cause: GXSetVtxDesc/GXSetVtxAttrFmt skipped writes
+  equal to the shadow, but the shadow no longer sees the descriptor and
+  formats J3D's display lists set, so the render thread kept J3D's and read
+  the next immediate-mode vertices with the wrong size. Now always written
+  in dual core (the SDK writes them at GXBegin whenever they were set).
+  Display-list calls also carry a copy of the list's bytes (lists rebuilt
+  in place for the next frame); the cache keys and write stamps use the
+  original address.
 - Risk: data the game rewrites every frame without double buffering can be
   read a frame late (flicker); compare with SMS_VITA_DUALCORE=0.
 - Perf line: "[vita] dual core: render thread N% busy, ms/frame; game
