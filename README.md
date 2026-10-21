@@ -36,6 +36,9 @@ slow one.
 | Start / Select | Start / Z |
 | D-pad | D-pad |
 
+The frames per second show in the top-left corner (`SMS_VITA_SHOW_FPS=0`
+in env.txt hides them).
+
 Save states are kept in `ux0:data/sms/savestates/`; saving one pauses the
 game for a moment while it is compressed and written.
 

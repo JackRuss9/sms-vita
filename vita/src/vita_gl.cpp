@@ -503,6 +503,75 @@ static void drawDebugMark(int n)
 		glBindFramebuffer(GL_FRAMEBUFFER, fb);
 }
 
+// Frames shown per second in the top-left corner (SMS_VITA_SHOW_FPS=0 in
+// env.txt hides it): seven-segment digits drawn as a few dozen scissored
+// clears into the screen, right before the swap (well under 0.1 ms).
+static void drawFps()
+{
+	static int on = -1;
+	if (on < 0) {
+		const char* e = getenv("SMS_VITA_SHOW_FPS");
+		on = !(e && *e == '0');
+	}
+	if (!on)
+		return;
+	static unsigned long long since = 0;
+	static unsigned frames = 0, shown = 0;
+	const unsigned long long now = sceKernelGetProcessTimeWide();
+	if (!since)
+		since = now;
+	frames++;
+	if (now - since >= 500000) {  // twice a second
+		shown = (unsigned)((frames * 1000000ULL + (now - since) / 2) / (now - since));
+		frames = 0;
+		since = now;
+	}
+	// segments a-g of each digit: a top, b top right, c bottom right, d bottom,
+	// e bottom left, f top left, g middle
+	static const unsigned char kSeg[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
+	char digits[4];
+	const int n = snprintf(digits, sizeof digits, "%u", shown > 999 ? 999 : shown);
+	const int u = 3, dw = 4 * u, dh = 7 * u, gap = 2 * u;  // unit, digit size
+	const int x0 = 8, top = 8, boxW = n * (dw + gap) + gap, boxH = dh + 2 * gap;
+	GLint fb = 0, box[4];
+	GLfloat cc[4];
+	GLboolean cm[4];
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fb);
+	const GLboolean sc = glIsEnabled(GL_SCISSOR_TEST);
+	glGetIntegerv(GL_SCISSOR_BOX, box);
+	glGetFloatv(GL_COLOR_CLEAR_VALUE, cc);
+	glGetBooleanv(GL_COLOR_WRITEMASK, cm);
+	if (fb)
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glEnable(GL_SCISSOR_TEST);
+	auto rect = [](int x, int y, int w, int h) {  // y from the top
+		glScissor(x, 544 - y - h, w, h);
+		glClear(GL_COLOR_BUFFER_BIT);
+	};
+	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+	rect(x0 - gap, top - gap, boxW, boxH);
+	glClearColor(1.0f, 1.0f, 0.2f, 1.0f);
+	for (int i = 0; i < n; i++) {
+		const unsigned m = kSeg[digits[i] - '0'];
+		const int x = x0 + i * (dw + gap), y = top, mid = y + 3 * u;
+		if (m & 0x01) rect(x, y, dw, u);
+		if (m & 0x02) rect(x + dw - u, y, u, 4 * u);
+		if (m & 0x04) rect(x + dw - u, mid, u, 4 * u);
+		if (m & 0x08) rect(x, y + dh - u, dw, u);
+		if (m & 0x10) rect(x, mid, u, 4 * u);
+		if (m & 0x20) rect(x, y, u, 4 * u);
+		if (m & 0x40) rect(x, mid, dw, u);
+	}
+	glClearColor(cc[0], cc[1], cc[2], cc[3]);
+	glScissor(box[0], box[1], box[2], box[3]);
+	if (!sc)
+		glDisable(GL_SCISSOR_TEST);
+	glColorMask(cm[0], cm[1], cm[2], cm[3]);
+	if (fb)
+		glBindFramebuffer(GL_FRAMEBUFFER, fb);
+}
+
 extern "C" unsigned long long sms_vita_prof_now(void);           // vita_perf.cpp
 extern "C" void sms_vita_prof_add(int stage, unsigned long long since);
 
@@ -512,6 +581,7 @@ extern "C" void sms_vita_gl_swap(void)
 		return;
 	if (sms_vita_gx_debug > 0)
 		drawDebugMark(sms_vita_gx_debug);
+	drawFps();
 	const unsigned long long t0 = sms_vita_prof_now();
 	vglSwapBuffers(GL_FALSE);
 	sms_vita_prof_add(12, t0);  // "(swap)" in the perf report
