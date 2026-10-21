@@ -129,6 +129,32 @@ extern "C" long sms_vita_utc_offset(time_t t)
 	return (long)(((long long)local.tick - (long long)utc.tick) / 1000000LL);
 }
 
+// The PC port's cheats (sms-port platform/misc/port_cheats.cpp, used by its
+// decomp patches), turned on from env.txt: its F9 menu needs a keyboard.
+extern "C" int port_cheat_god_mode, port_cheat_infinite_fludd, port_cheat_infinite_lives, port_cheat_moon_jump,
+	port_cheat_jump_height;
+
+static int env_int(const char* name, int def)
+{
+	const char* v = getenv(name);
+	return v && *v ? atoi(v) : def;
+}
+
+static void set_cheats()
+{
+	port_cheat_god_mode = env_int("SMS_CHEAT_HEALTH", 0) != 0;
+	port_cheat_infinite_fludd = env_int("SMS_CHEAT_WATER", 0) != 0;
+	port_cheat_infinite_lives = env_int("SMS_CHEAT_LIVES", 0) != 0;
+	port_cheat_moon_jump = env_int("SMS_CHEAT_MOON_JUMP", 0) != 0;
+	const int jump = env_int("SMS_CHEAT_JUMP_HEIGHT", 1);
+	port_cheat_jump_height = jump == 2 || jump == 4 || jump == 6 ? jump : 1;
+	if (port_cheat_god_mode || port_cheat_infinite_fludd || port_cheat_infinite_lives || port_cheat_moon_jump ||
+	    port_cheat_jump_height != 1)
+		fprintf(stderr, "[vita] cheats: health %d, water %d, lives %d, moon jump %d, jump height x%d\n",
+		        port_cheat_god_mode, port_cheat_infinite_fludd, port_cheat_infinite_lives, port_cheat_moon_jump,
+		        port_cheat_jump_height);
+}
+
 // Before the game's constructors and main(): the log, the clocks, env.txt and
 // the paths the port reads.
 __attribute__((constructor(101))) static void vita_start(void)
@@ -146,6 +172,7 @@ __attribute__((constructor(101))) static void vita_start(void)
 	raise_clocks();
 
 	load_env_file(SMS_VITA_DIR "/env.txt");
+	set_cheats();
 	setenv("HOME", SMS_VITA_DIR, 0);
 	setenv("XDG_DATA_HOME", SMS_VITA_DIR "/save", 0);
 	setenv("XDG_CACHE_HOME", SMS_VITA_DIR "/cache", 0);

@@ -185,6 +185,16 @@ SMS_VITA_DUALCORE, default on, Vita only):
   Display-list calls also carry a copy of the list's bytes (lists rebuilt
   in place for the next frame); the cache keys and write stamps use the
   original address.
+- Third test (2087c3d, Delfino): no stream errors, Bianco Hills fine (the
+  earlier crash there was a loose microSD). Still ~6 fps: the render thread
+  is the limit, 87% busy at ~140 ms/frame (its own CPU ~100 ms; T10, the
+  sound mixer, 23% maybe on the same core), the game's thread waits ~60
+  ms/frame. Zones on the render thread: copy 31 ms (x8; was 11 on one core:
+  EFB copies now wait for the GPU), draw 18, textures 8, uniforms 7, dl
+  replay 7, stream 6, flush 5, program 5, dl check 4.5, decode 4. Commands
+  ~1.9 MB/frame (display-list copies included). Render thread now on cores
+  1-2. Next: why the copies wait (vitaGL scene switches), and the cost per
+  draw.
 - Risk: data the game rewrites every frame without double buffering can be
   read a frame late (flicker); compare with SMS_VITA_DUALCORE=0.
 - Perf line: "[vita] dual core: render thread N% busy, ms/frame; game

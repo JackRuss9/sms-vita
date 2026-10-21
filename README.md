@@ -36,6 +36,11 @@ slow one.
 | Start / Select | Start / Z |
 | D-pad | D-pad |
 
+Cheats for testing, in env.txt: `SMS_CHEAT_HEALTH=1` (health never goes
+down), `SMS_CHEAT_WATER=1` (FLUDD's tank stays full), `SMS_CHEAT_LIVES=1`,
+`SMS_CHEAT_MOON_JUMP=1` (hold Cross in the air to keep rising) and
+`SMS_CHEAT_JUMP_HEIGHT=2` (or 4, 6).
+
 The frames per second show in the top-left corner (`SMS_VITA_SHOW_FPS=0`
 in env.txt hides them).
 

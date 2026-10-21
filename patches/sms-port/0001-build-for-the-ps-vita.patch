@@ -274,6 +274,35 @@ index 0000000..15989ae
 + 		}
 + #else
 + 		mPerformListGXPost->perform(CUE_ALL, &local_140);
+diff --git a/decomp-patches/zzzzzzzz-vita-91-cheat-moon-jump.patch b/decomp-patches/zzzzzzzz-vita-91-cheat-moon-jump.patch
+new file mode 100644
+index 0000000..9e39f97
+--- /dev/null
++++ b/decomp-patches/zzzzzzzz-vita-91-cheat-moon-jump.patch
+@@ -0,0 +1,23 @@
++Reason: port (sms-vita): Moon Jump (port_cheat_moon_jump, platform/misc/port_cheats.cpp): while the player's Mario is in the air with A held, he keeps rising at a steady speed; TEnemyMario is left alone through isMario()
++--- a/src/Player/MarioMove.cpp	2026-10-21 15:00:29.712726563 +0200
+++++ b/src/Player/MarioMove.cpp	2026-10-21 15:00:29.769525240 +0200
++@@ -2487,6 +2487,7 @@
++ #ifdef TARGET_PC
++ extern "C" int port_cheat_god_mode;
++ extern "C" int port_cheat_infinite_fludd;
+++extern "C" int port_cheat_moon_jump;
++ #endif
++ 
++ void TMario::thinkParams()
++@@ -2501,6 +2502,11 @@
++ 		if (port_cheat_infinite_fludd && isMario() && mWaterGun != nullptr
++ 		    && mWaterGun->getCurrentWater() < mWaterGun->getMaxWater())
++ 			mWaterGun->resetWaterToFull();
+++		// Moon jump: A held in the air keeps Mario rising
+++		if (port_cheat_moon_jump && isMario() && mGamePad != nullptr
+++		    && (mGamePad->getButton() & PAD_BUTTON_A)
+++		    && checkStatusType(MARIO_STATUS_FLAG_JUMPING) && mVel.y < 25.0f)
+++			mVel.y = 25.0f;
++ #endif
++ 		if (MarioMoveCheckFlag(this, MARIO_FLAG_IN_ANY_WATER)) {
++ 			if (!isUnderWater()) {
 diff --git a/ext/multiplayer/net/mp_socket.cpp b/ext/multiplayer/net/mp_socket.cpp
 index 92fc44f..24d98c5 100644
 --- a/ext/multiplayer/net/mp_socket.cpp
@@ -1302,10 +1331,10 @@ index 0568a7f..10f11ca 100644
      GXSetVtxDesc(GX_VA_NRM, GX_DIRECT);
 diff --git a/platform/gx/src/gx_dualcore.cpp b/platform/gx/src/gx_dualcore.cpp
 new file mode 100644
-index 0000000..0eeb303
+index 0000000..de59b4b
 --- /dev/null
 +++ b/platform/gx/src/gx_dualcore.cpp
-@@ -0,0 +1,293 @@
+@@ -0,0 +1,294 @@
 +// Dual core: the game's thread records GX, a render thread runs it.
 +//
 +// Without it the game's thread does everything: the game, then decoding its
@@ -1402,13 +1431,14 @@ index 0000000..0eeb303
 +}
 +
 +// The Vita's three cores for applications: the game's thread on the first,
-+// the render thread on the second (the sound and the game's other threads
-+// share what is left).
-+const int kCoreMask0 = 0x10000, kCoreMask1 = 0x20000;
++// the render thread on the other two.
++const int kCoreMask0 = 0x10000, kCoreMask1 = 0x20000, kCoreMask2 = 0x40000;
 +
 +void* renderMain(void*) {
-+    const int pin = sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), kCoreMask1);
-+    logmsg("render thread started (dual core)%s", pin < 0 ? ", not pinned to a core" : " on core 1");
++    // cores 1 and 2: the sound mixer and the game's helper threads run there
++    // too, and the render thread should not wait behind them on one core
++    const int pin = sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), kCoreMask1 | kCoreMask2);
++    logmsg("render thread started (dual core)%s", pin < 0 ? ", not pinned to cores" : " on cores 1-2");
 +    pthread_mutex_lock(&s_mtx);
 +    for (;;) {
 +        while (s_queueHead == s_queue.size()) pthread_cond_wait(&s_workCv, &s_mtx);
@@ -4680,6 +4710,16 @@ index c52d1de..707e55a 100644
  #else
  #define FMAS(a, c, b) fmaf(a, c, b)
  #endif
+diff --git a/platform/misc/port_cheats.cpp b/platform/misc/port_cheats.cpp
+index 00bde32..ec5a650 100644
+--- a/platform/misc/port_cheats.cpp
++++ b/platform/misc/port_cheats.cpp
+@@ -7,4 +7,5 @@ int port_cheat_jump_height = 1;
+ int port_cheat_infinite_lives = 0;
+ int port_cheat_infinite_fludd = 0;
+ int port_cheat_coin_multiplier = 1;
++int port_cheat_moon_jump = 0;  // sms-vita: A held in the air keeps Mario rising (decomp-patches/zzzzzzzz-vita-91)
+ }
 diff --git a/platform/mods/modhooks.cpp b/platform/mods/modhooks.cpp
 index 2dbb913..d19c47c 100644
 --- a/platform/mods/modhooks.cpp
