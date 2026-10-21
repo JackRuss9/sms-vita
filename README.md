@@ -107,12 +107,16 @@ core at the Vita's top clocks (444 MHz):
 
 The GPU is not the limit in Delfino (it is at the airport). Done: XF data
 streamed by section, vitaGL's vertex layout cache, mipmaps, uncached-memory
-and GL-thread experiments (no gain). The large gains left are structural:
-drawing through the Vita's GPU API directly instead of vitaGL, translating
-GX calls directly instead of through the command pipe, and running the
-graphics on a second core in parallel with the game. Estimates, Delfino:
-~9-10 fps with tuning and visual cuts (draw distance, far animation), ~12-15
-with that rewrite. NOTES.md has the measurements.
+and GL-thread experiments (no gain).
+
+**Dual core (new, not yet measured on the Vita):** the game's thread now
+only records its graphics commands; a render thread on a second core
+translates and draws them while the game computes the next frame (as
+Dolphin's dual-core mode does), at most one frame behind. `SMS_VITA_DUALCORE=0`
+in env.txt goes back to one core. Expected: Delfino from ~6 to ~10-12 fps.
+Next: the shaders compiled ahead of time (no stutter on a first visit, no
+`libshacccg.suprx` needed), then drawing through the GPU's API directly where
+the new profile shows vitaGL's cost. NOTES.md has the measurements.
 
 ## Legal
 

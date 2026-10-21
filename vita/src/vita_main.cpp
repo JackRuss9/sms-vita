@@ -163,6 +163,13 @@ __attribute__((constructor(101))) static void vita_start(void)
 		const char* gt = getenv("SMS_VITA_GL_THREAD");
 		set_default("SMS_GX_GL_THREAD", gt && *gt && strcmp(gt, "0") != 0 ? "1" : "0");
 	}
+	// Dual core: GX drawn on a render thread of its own (sms-port
+	// gx_dualcore.cpp); SMS_VITA_DUALCORE=0 in env.txt draws on the game's
+	// thread as before. Not with the GL thread.
+	{
+		const char* dc = getenv("SMS_VITA_DUALCORE");
+		set_default("SMS_GX_DUALCORE", dc && *dc ? dc : "1");
+	}
 	set_default("SMS_QUIET_STUBS", "1");
 	// The most playable settings (env.txt can change each): the wide view,
 	// and no heat-wave shimmer (its extra screen copies cost the Vita several

@@ -139,6 +139,41 @@ from here in a new session.
   memory and crashed. Now moved by port_savestate_anchor's offset (the table's
   reserved field, written by tools/savestate_ranges.py).
 
+## Dual core (render thread), after mh3-wii's lessons
+Why: Delfino ~146 ms a frame on the Main thread, ~108 of it the GX layer
+(FIFO parse, BP/XF writes, display-list replay, flushBatch), cores 1 and 2
+nearly idle; the GL-thread test showed vitaGL itself ~5% of a core, so a
+GXM backend alone would gain little. MH3's speed comes from not emulating
+GX at all (native draw producers, fixed shading models, offline shader
+bank) and from a render thread fed by frame packets.
+What (sms-port platform/gx/src/gx_dualcore.cpp, SMS_GX_DUALCORE /
+SMS_VITA_DUALCORE, default on, Vita only):
+- After 3 display copies the GX API stops executing: like the display-list
+  recording path it writes BP/CP/XF commands into the pipe's buffer, and the
+  pipe stops parsing (inline vertex writers fill it directly). Pointers the
+  hardware would read from memory (array bases, texture images, copy
+  destination, display-list calls) and TLUT data go in as host operations
+  (opcode 0x02: length, function, payload), run in command order.
+- The buffer goes to the render thread (core 1; the game's thread is pinned
+  to core 0) at each display copy, or at 256 KiB between API calls; the
+  render thread parses it (runChunk keeps a command split across parts) and
+  draws/presents. The game waits only if it is a whole frame ahead.
+- The API's read-modify-writes and getters use a copy of the register file
+  (s_front in gx_api.cpp) updated by the API alone: the SDK's shadow-state
+  semantics (display lists no longer feed it, as on the GameCube).
+- Draw sync tokens: the render thread queues them with the pixel count since
+  the last GXClearPixMetric (taken there, as the pollution counters read it
+  in their callbacks); the callbacks run on the game's thread at the next
+  frame end. GXDrawDone/GXWaitDrawDone, EFB/XFB reads, save state loads,
+  texture overrides and shutdown wait for the render thread (dcSync). EFB
+  peeks on the Vita stay stubbed (no wait). GXPC_InvalidateRange from any
+  thread is queued and applied by the render thread. Big-endian ranges are
+  locked (looked up by both threads).
+- Risk: data the game rewrites every frame without double buffering can be
+  read a frame late (flicker); compare with SMS_VITA_DUALCORE=0.
+- Perf line: "[vita] dual core: render thread N% busy, ms/frame; game
+  waited ms/frame; KiB/frame of commands; syncs/frame".
+
 ## Options (env.txt)
 - SMS_ASPECT=stretch: the 4:3 picture over the whole screen.
 - SMS_WIDESCREEN=16:9: a wider view (EFB 854x528; works, ~15% slower at the
@@ -158,4 +193,5 @@ WSL: ./build.sh (deps into deps/, sms-port patched from
 patches/sms-port/0001-build-for-the-ps-vita.patch), VPK in build/sms.vpk.
 To change sms-port: edit in sms-port/, then regenerate the patch:
   cd sms-port && git add -N decomp-patches/ platform/gx/src/gx_shader_vita.inc \
+    platform/gx/src/gx_dualcore.cpp \
     && git diff > ../patches/sms-port/0001-build-for-the-ps-vita.patch && git reset -q

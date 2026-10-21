@@ -27,6 +27,7 @@ extern "C" void GXPC_GetTimes(GXPCTimes* out);
 extern "C" void GXPC_SetDetailedTimers(int on);
 extern "C" void GXPC_GetLastFrameStats(GXPCStats* out);
 extern "C" int GXPC_GetZones(const char** names, double* seconds, unsigned* calls, int max);
+extern "C" void GXPC_GetDualCoreTimes(double* busy, double* wait, double* megabytes, uint32_t* syncs);
 
 namespace {
 
@@ -154,6 +155,28 @@ int report_thread(SceSize, void*)
 		        st.vertices, st.textureUploads, st.shaderCompiles);
 		const double gxSec = t.gx - lastT.gx;
 		lastT = t;
+		// Dual core: how busy the render thread was, how long the game's
+		// thread waited for it, the commands handed over and the waits for
+		// results (EFB reads, GXDrawDone), per displayed frame.
+		{
+			static double lastBusy = 0, lastWait = 0, lastMb = 0;
+			static uint32_t lastSyncs = 0;
+			double busy, wait, mb;
+			uint32_t syncs;
+			GXPC_GetDualCoreTimes(&busy, &wait, &mb, &syncs);
+			if (busy > 0) {
+				const uint32_t nfr = frames - lastFrames ? frames - lastFrames : 1;
+				fprintf(stderr,
+				        "[vita] dual core: render thread %.0f%% busy, %.1f ms/frame; game waited %.1f ms/frame; "
+				        "%.0f KiB/frame of commands; %.1f syncs/frame\n",
+				        100 * (busy - lastBusy) / wall, 1000 * (busy - lastBusy) / nfr, 1000 * (wait - lastWait) / nfr,
+				        1024 * (mb - lastMb) / nfr, double(syncs - lastSyncs) / nfr);
+			}
+			lastBusy = busy;
+			lastWait = wait;
+			lastMb = mb;
+			lastSyncs = syncs;
+		}
 		// The frame's stages, in milliseconds per displayed frame.
 		const uint32_t nf = frames - lastFrames ? frames - lastFrames : 1;
 		char stages[512];
