@@ -4079,10 +4079,10 @@ index 4c90bee..a60565c 100644
      recordKey(key);
 diff --git a/platform/gx/src/gx_shader_vita.inc b/platform/gx/src/gx_shader_vita.inc
 new file mode 100644
-index 0000000..ca03e94
+index 0000000..8ff3447
 --- /dev/null
 +++ b/platform/gx/src/gx_shader_vita.inc
-@@ -0,0 +1,505 @@
+@@ -0,0 +1,533 @@
 +// The PS Vita's shader generator (included by gx_shader.cpp on __vita__): the
 +// same XF/BP state as the GLSL one turned into Cg for vitaGL, which compiles
 +// it with the Vita's own shader compiler.
@@ -4348,6 +4348,32 @@ index 0000000..ca03e94
 +    "  return floor((a * (256.0 - c2) + b * c2 + 128.0) * (1.0 / 256.0)); }\n"
 +    "float lerp1(float a, float b, float c) { float c2 = c + floor(c * (1.0 / 128.0));\n"
 +    "  return floor((a * (256.0 - c2) + b * c2 + 128.0) * (1.0 / 256.0)); }\n";
++// SMS_VITA_FAST_SHADING=1 (sms-vita's menu, next start): the texel and
++// colour inputs are not rounded to whole 8-bit steps and the TEV's lerp is
++// a plain multiply-add, as MH3's fixed shading does: fewer instructions per
++// pixel, colours may differ by one step out of 255.
++static const char* kVitaFsHelpersFast =
++    "float3 wrap256(float3 v) { return v - 256.0 * floor(v * (1.0 / 256.0)); }\n"
++    "float wrap256(float v) { return v - 256.0 * floor(v * (1.0 / 256.0)); }\n"
++    "float4 texi(float4 c) { return saturate(c) * 255.0; }\n"
++    "float2 projc(float4 t) { return t.xy / (t.z == 0.0 ? 1.0 : t.z); }\n"
++    "float3 lerp3(float3 a, float3 b, float3 c) { return a + (b - a) * (c * (1.0 / 255.0)); }\n"
++    "float lerp1(float a, float b, float c) { return a + (b - a) * (c * (1.0 / 255.0)); }\n";
++static bool vitaFastShading() {
++    static int on = -1;
++    if (on < 0) {
++        const char* e = getenv("SMS_VITA_FAST_SHADING");
++        on = e && *e && *e != '0';
++        if (on) logmsg("fast shading: TEV inputs not rounded, plain lerps");
++    }
++    return on != 0;
++}
++// A TEV operand needs its low 8 bits taken (wrap256) only when it can be
++// outside 0..255: the colour registers (cprev, creg0-2). Textures,
++// rasterised colours, konsts and constants are always in range.
++static std::string vitaArg(const char* expr, bool reg) {
++    return reg ? std::string("wrap256(") + expr + ")" : std::string(expr);
++}
 +
 +static const char* kVitaColorArg[16] = {"cprev.rgb", "cprev.aaa", "creg0.rgb", "creg0.aaa", "creg1.rgb", "creg1.aaa",
 +                                        "creg2.rgb", "creg2.aaa", "tex.rgb",   "tex.aaa",   "ras.rgb",   "ras.aaa",
@@ -4393,7 +4419,7 @@ index 0000000..ca03e94
 +
 +static std::string genFS(const ShaderKey& k) {
 +    const VitaUse use = vitaUse(k);
-+    std::string s = kVitaFsHelpers;
++    std::string s = vitaFastShading() ? kVitaFsHelpersFast : kVitaFsHelpers;
 +    s += "uniform float4 u_tevreg[4];\nuniform float4 u_konst[4];\nuniform float2 u_texscale[8];\n"
 +         "uniform float2 u_texsize[8];\nuniform float2 u_alpharef;\nuniform float4 u_fog;\nuniform float4 u_fogcolor;\n"
 +         "uniform float4 u_indmtx[6];\n";
@@ -4483,8 +4509,9 @@ index 0000000..ca03e94
 +            uint32_t d = ce & 15, c = (ce >> 4) & 15, b = (ce >> 8) & 15, a = (ce >> 12) & 15;
 +            uint32_t bias = (ce >> 16) & 3, op = (ce >> 18) & 1, clampv = (ce >> 19) & 1, scale = (ce >> 20) & 3,
 +                     dest = (ce >> 22) & 3;
-+            s += strf("    float3 A = wrap256(%s), B = wrap256(%s), Cc = wrap256(%s), D = %s;\n", kVitaColorArg[a],
-+                      kVitaColorArg[b], kVitaColorArg[c], kVitaColorArg[d]);
++            s += strf("    float3 A = %s, B = %s, Cc = %s, D = %s;\n", vitaArg(kVitaColorArg[a], a < 8).c_str(),
++                      vitaArg(kVitaColorArg[b], b < 8).c_str(), vitaArg(kVitaColorArg[c], c < 8).c_str(),
++                      kVitaColorArg[d]);
 +            if (bias != 3) {
 +                s += strf("    float3 r = D %c lerp3(A, B, Cc)%s;\n", op ? '-' : '+',
 +                          bias == 1 ? " + 128.0" : bias == 2 ? " - 128.0" : "");
@@ -4516,8 +4543,9 @@ index 0000000..ca03e94
 +            uint32_t d = (ae >> 4) & 7, c = (ae >> 7) & 7, b = (ae >> 10) & 7, a = (ae >> 13) & 7;
 +            uint32_t bias = (ae >> 16) & 3, op = (ae >> 18) & 1, clampv = (ae >> 19) & 1, scale = (ae >> 20) & 3,
 +                     dest = (ae >> 22) & 3;
-+            s += strf("    float Aa = wrap256(%s), Ba = wrap256(%s), Ca = wrap256(%s), Da = %s;\n", kVitaAlphaArg[a],
-+                      kVitaAlphaArg[b], kVitaAlphaArg[c], kVitaAlphaArg[d]);
++            s += strf("    float Aa = %s, Ba = %s, Ca = %s, Da = %s;\n", vitaArg(kVitaAlphaArg[a], a < 4).c_str(),
++                      vitaArg(kVitaAlphaArg[b], b < 4).c_str(), vitaArg(kVitaAlphaArg[c], c < 4).c_str(),
++                      kVitaAlphaArg[d]);
 +            if (bias != 3) {
 +                s += strf("    float ra = Da %c lerp1(Aa, Ba, Ca)%s;\n", op ? '-' : '+',
 +                          bias == 1 ? " + 128.0" : bias == 2 ? " - 128.0" : "");

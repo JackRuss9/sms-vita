@@ -25,6 +25,7 @@ extern "C" int sms_vita_scale_pct = 100;  // internal resolution, percent
 extern "C" int sms_vita_dualcore = 1;     // takes effect at the next start
 extern "C" int sms_vita_overlap = 0;      // dual core: frame overlap
 extern "C" int sms_vita_glthread = 0;     // vitaGL on a thread of its own, at the next start
+extern "C" int sms_vita_fastshade = 0;    // simpler pixel shaders, at the next start
 
 namespace {
 
@@ -56,6 +57,7 @@ const Item kItems[] = {
 	{"dual_core", "DUAL CORE (NEXT START)", &sms_vita_dualcore, kOnOff, 2, ON_OFF, nullptr},
 	{"overlap", "FRAME OVERLAP (MAY SHAKE)", &sms_vita_overlap, kOnOff, 2, ON_OFF, overlapChanged},
 	{"gl_thread", "GL THREAD (NEXT START)", &sms_vita_glthread, kOnOff, 2, ON_OFF, nullptr},
+	{"fast_shading", "FAST SHADING (NEXT START)", &sms_vita_fastshade, kOnOff, 2, ON_OFF, nullptr},
 };
 const int kCount = sizeof kItems / sizeof kItems[0];
 

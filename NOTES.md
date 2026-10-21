@@ -220,6 +220,18 @@ SMS_VITA_DUALCORE, default on, Vita only):
   thread runs vitaGL, so vitaGL's own work moves to the third core. writeXF
   compares and copies an XF memory range at once (one flush, one dirty mark
   per section) instead of word by word.
+- GL thread + dual core (ea14665, Delfino 100%): no gain. The GL thread used
+  ~5% of a core (vitaGL is cheap); the render thread ran ~60% of the time
+  while "100% busy": ~40% of its wall time it waits for the GPU (EFB copies).
+  At 100% Delfino is GPU-bound (~140 ms/frame), at 50% the game's thread is
+  the limit: the GPU's cost is per pixel (fragment shading, ~4x from 50% to
+  100%). The airport intro at 100%: 126 draws and 190 ms/frame, all GPU.
+  The cheat menu open costs ~2 fps (its text is a few thousand clears).
+- Pixel shaders: the TEV operands from textures, rasterised colours, konsts
+  and constants are no longer passed through wrap256 (always 0..255; exact).
+  FAST SHADING (menu, next start; SMS_VITA_FAST_SHADING): texels and colours
+  not rounded to 8-bit steps, TEV lerps as plain multiply-adds (MH3's fixed
+  shading idea; may differ by one step in 255).
 - Risk: data the game rewrites every frame without double buffering can be
   read a frame late (flicker); compare with SMS_VITA_DUALCORE=0.
 - Perf line: "[vita] dual core: render thread N% busy, ms/frame; game
