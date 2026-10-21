@@ -19,9 +19,11 @@ extern "C" int port_cheat_god_mode, port_cheat_infinite_fludd, port_cheat_infini
 	port_cheat_jump_height;
 extern "C" int sms_vita_show_fps;
 extern "C" void GXPC_SetScale(float scale);  // sms-port gx_render.cpp
+extern "C" void GXPC_SetFrameOverlap(int on);  // sms-port gx_dualcore.cpp
 // Settings the menu also changes (vita_main.cpp reads them at start-up)
 extern "C" int sms_vita_scale_pct = 100;  // internal resolution, percent
 extern "C" int sms_vita_dualcore = 1;     // takes effect at the next start
+extern "C" int sms_vita_overlap = 0;      // dual core: frame overlap
 
 namespace {
 
@@ -38,6 +40,7 @@ struct Item {
 	void (*changed)(int);  // applies a change now (null: read where it is used)
 };
 void scaleChanged(int pct) { GXPC_SetScale(float(pct) / 100.0f); }
+void overlapChanged(int on) { GXPC_SetFrameOverlap(on); }
 const int kOnOff[] = {0, 1};
 const int kHeights[] = {1, 2, 4, 6};
 const int kScales[] = {100, 87, 75, 62, 50};
@@ -50,6 +53,7 @@ const Item kItems[] = {
 	{"show_fps", "SHOW FPS", &sms_vita_show_fps, kOnOff, 2, ON_OFF, nullptr},
 	{"resolution", "RESOLUTION", &sms_vita_scale_pct, kScales, 5, PERCENT, scaleChanged},
 	{"dual_core", "DUAL CORE (NEXT START)", &sms_vita_dualcore, kOnOff, 2, ON_OFF, nullptr},
+	{"overlap", "FRAME OVERLAP (MAY SHAKE)", &sms_vita_overlap, kOnOff, 2, ON_OFF, overlapChanged},
 };
 const int kCount = sizeof kItems / sizeof kItems[0];
 
@@ -238,6 +242,8 @@ extern "C" void sms_vita_menu_load(void)
 				for (int i = 0; i < it.count; i++)
 					if (it.choices[i] == v)
 						*it.value = v;
+				if (it.changed)
+					it.changed(*it.value);
 			}
 	}
 	fclose(f);

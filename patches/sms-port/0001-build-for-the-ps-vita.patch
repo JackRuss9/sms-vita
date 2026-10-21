@@ -616,10 +616,10 @@ index 1cc2e06..b0b39db 100644
  if(WIN32)
      # HDR output: a Direct3D 11 swap chain shares the frame with OpenGL (gx_hdr.cpp)
 diff --git a/platform/gx/include/sms_gx/gx_pc.h b/platform/gx/include/sms_gx/gx_pc.h
-index 437933e..b0b3ebf 100644
+index 437933e..b40de78 100644
 --- a/platform/gx/include/sms_gx/gx_pc.h
 +++ b/platform/gx/include/sms_gx/gx_pc.h
-@@ -98,6 +98,15 @@ void sms_gx_rumble_shutdown(void);
+@@ -98,6 +98,18 @@ void sms_gx_rumble_shutdown(void);
   * Returns 0 on failure (missing entry points, FBO creation failed). */
  int GXPC_Init(GXPCGetProcFn getProc, float efbScale);
  void GXPC_Shutdown(void);
@@ -630,6 +630,9 @@ index 437933e..b0b3ebf 100644
 +void GXPC_Sync(void);
 +/* The internal resolution (0.5-1 on the Vita), changed between frames. */
 +void GXPC_SetScale(float scale);
++/* Dual core: 1 lets the game compute its next frame while this one is drawn
++ * (faster; can shake models the game rewrites in place). */
++void GXPC_SetFrameOverlap(int on);
 +float GXPC_GetScale(void);
 +void GXPC_GetDualCoreTimes(double* busy, double* wait, double* megabytes, uint32_t* syncs);
  
@@ -1372,10 +1375,10 @@ index 0568a7f..10f11ca 100644
      GXSetVtxDesc(GX_VA_NRM, GX_DIRECT);
 diff --git a/platform/gx/src/gx_dualcore.cpp b/platform/gx/src/gx_dualcore.cpp
 new file mode 100644
-index 0000000..7f3c3c2
+index 0000000..499732b
 --- /dev/null
 +++ b/platform/gx/src/gx_dualcore.cpp
-@@ -0,0 +1,295 @@
+@@ -0,0 +1,303 @@
 +// Dual core: the game's thread records GX, a render thread runs it.
 +//
 +// Without it the game's thread does everything: the game, then decoding its
@@ -1666,7 +1669,15 @@ index 0000000..7f3c3c2
 +}  // namespace gx
 +
 +extern "C" void GXPC_Sync(void) { gx::dcSync(); }
-+extern "C" int GXPC_DualCore(void) { return gx::g_dcOn ? 1 : 0; }
++// Frame overlap (sms-vita's menu): THPPlayerDrawDone, at the end of every
++// frame, skips its wait for the render thread (decomp-patches
++// zzzzzzzz-vita-92), so the game computes its next frame while this one is
++// drawn. Faster where the drawing is the limit, but what the game rewrites
++// every frame in place (some models' matrices, shadows) can then be drawn
++// with the next frame's values: a slight shake. Off by default.
++static std::atomic<int> s_overlap{0};
++extern "C" void GXPC_SetFrameOverlap(int on) { s_overlap.store(on ? 1 : 0); }
++extern "C" int GXPC_DualCore(void) { return gx::g_dcOn && s_overlap.load() ? 1 : 0; }
 +
 +extern "C" void GXPC_GetDualCoreTimes(double* busy, double* wait, double* megabytes, uint32_t* syncs) {
 +    gx::dcGetTimes(busy, wait, megabytes, syncs);

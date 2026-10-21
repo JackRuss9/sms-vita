@@ -207,6 +207,14 @@ SMS_VITA_DUALCORE, default on, Vita only):
   parse 79% incl. (flushBatch 33%, display-list calls 31%, writeBP 24%,
   writeXF 21%, indexed XF loads 18%, state-list replay 17%, hashing 13%),
   and SMS_GX_ZONES' own timers ~10% (keep it off for fps).
+- a157ba8 (overlap on, 0 syncs/frame): plaza 50% 11-12 fps (was 9.8-10.4),
+  building 50% ~15 (was ~14); at 50% the game's thread is now the limit
+  (render thread ~55% busy), at 100% the render thread (99%, GPU waits in
+  copies). The user saw, at 100% only (where the game runs a frame ahead),
+  characters and palm trees shift slightly and shadows blink: data the game
+  rewrites in place each frame read a frame late. So overlap is a menu
+  switch, off by default (GXPC_SetFrameOverlap); off = the per-frame wait as
+  before.
 - Risk: data the game rewrites every frame without double buffering can be
   read a frame late (flicker); compare with SMS_VITA_DUALCORE=0.
 - Perf line: "[vita] dual core: render thread N% busy, ms/frame; game
