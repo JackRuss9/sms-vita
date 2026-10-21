@@ -169,6 +169,12 @@ SMS_VITA_DUALCORE, default on, Vita only):
   peeks on the Vita stay stubbed (no wait). GXPC_InvalidateRange from any
   thread is queued and applied by the render thread. Big-endian ranges are
   locked (looked up by both threads).
+- The widescreen decomp patches call GXPC_SetHud/HudPaneBegin/HudPaneEnd/
+  SetStretch2D/SetWide2D from the game's thread mid-frame; they flush the
+  batch and change the render thread's mapping, so they are host operations
+  too (first test, f7b21ed: the game's thread drew through vitaGL from
+  GXPC_SetStretch2D's flush while the render thread drew: crash in
+  sceGxmDraw).
 - Risk: data the game rewrites every frame without double buffering can be
   read a frame late (flicker); compare with SMS_VITA_DUALCORE=0.
 - Perf line: "[vita] dual core: render thread N% busy, ms/frame; game

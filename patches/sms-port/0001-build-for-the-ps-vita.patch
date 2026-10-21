@@ -2324,7 +2324,7 @@ index 86098b1..e47fd0d 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..43a4768 100644
+index 0ec1bf2..16f312a 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -50,6 +50,14 @@ static bool statsEnv() {
@@ -3559,7 +3559,60 @@ index 0ec1bf2..43a4768 100644
      return 1;
  }
  
-@@ -3020,6 +3673,25 @@ void GXPC_GetTimes(GXPCTimes* out) {
+@@ -2944,7 +3597,22 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
+     out->textureUploads = g_statTexUploads;
+ }
+ 
++// Dual core: the widescreen patches call these from the game's thread in
++// the middle of what it draws; they change how the render thread maps the
++// draws after them, so they go into the command stream.
++static bool recordLayoutOp(HostOpFn fn, const void* arg, uint32_t len) {
++    if (!g_dcRec || dcOnRenderThread()) return false;
++    dcHostOp(fn, arg, len);
++    return true;
++}
++static void setHudOp(const uint8_t* p, uint32_t) { int v; memcpy(&v, p, 4); GXPC_SetHud(v); }
++static void hudPaneBeginOp(const uint8_t* p, uint32_t) { float v[2]; memcpy(v, p, 8); GXPC_HudPaneBegin(v[0], v[1]); }
++static void hudPaneEndOp(const uint8_t*, uint32_t) { GXPC_HudPaneEnd(); }
++static void setStretch2DOp(const uint8_t* p, uint32_t) { int v; memcpy(&v, p, 4); GXPC_SetStretch2D(v); }
++static void setWide2DOp(const uint8_t* p, uint32_t) { int v; memcpy(&v, p, 4); GXPC_SetWide2D(v); }
++
+ void GXPC_SetHud(int on) {
++    if (recordLayoutOp(setHudOp, &on, 4)) return;
+     if (!s_hudEdges || s_hud == (on != 0)) return;
+     flushBatch();
+     s_hud = on != 0;
+@@ -2968,24 +3636,29 @@ static void hudReanchor() {
+ }
+ 
+ void GXPC_HudPaneBegin(float x1, float x2) {
++    const float v[2] = {x1, x2};
++    if (recordLayoutOp(hudPaneBeginOp, v, 8)) return;
+     if (!s_hud) return;
+     s_hudPanes.push_back({std::min(x1, x2), std::max(x1, x2)});
+     hudReanchor();
+ }
+ 
+ void GXPC_HudPaneEnd(void) {
++    if (recordLayoutOp(hudPaneEndOp, nullptr, 0)) return;
+     if (!s_hud || s_hudPanes.empty()) return;
+     s_hudPanes.pop_back();
+     hudReanchor();
+ }
+ 
+ void GXPC_SetStretch2D(int on) {
++    if (recordLayoutOp(setStretch2DOp, &on, 4)) return;
+     if (s_efbW == EFB_W || s_stretch2D == (on != 0)) return;
+     flushBatch();  // what was queued keeps its own mapping
+     s_stretch2D = on != 0;
+ }
+ 
+ void GXPC_SetWide2D(int on) {
++    if (recordLayoutOp(setWide2DOp, &on, 4)) return;
+     if (s_efbW == EFB_W || s_wide2D == (on != 0)) return;
+     flushBatch();
+     s_wide2D = on != 0;
+@@ -3020,6 +3693,25 @@ void GXPC_GetTimes(GXPCTimes* out) {
  }
  
  void GXPC_SetDetailedTimers(int on) { g_gxStats = on || statsEnv(); }
