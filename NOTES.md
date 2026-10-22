@@ -249,6 +249,22 @@ SMS_VITA_DUALCORE, default on, Vita only):
   and the title's sound is cleaner; plaza music still stutters (frames of
   120 ms). Defaults now FAST SHADING ON and late yield 0. ("Stage 15", which
   I had called the airport, is the title screen/file select.)
+- Profile (ca22307, statue spot, profiling build ~4.7 fps). Game thread:
+  dcSync (THPPlayerDrawDone waiting for the render thread) 17.6%;
+  switch_to 16.7% (descheduled while JASystem's audio thread runs its
+  sequencer, ~13% of wall time, serialised with the game as on the one-core
+  GameCube); recording GX ~26% self (apiBP/apiCP/pipePut/GXPC_Write8/32/
+  dcMaybeSubmit/shadow*, each an out-of-line call per byte or word);
+  GXSetVtxAttrFmt(v) 8.4% incl.: every attribute wrote all three VAT words,
+  ~15-24 CP commands per J3D shape; mtx_host maths ~6%; J3DMaterial::
+  makeDisplayList 14% incl. Render thread (idle ~48% in this build): parse
+  51%, writeBP 19%, flushBatch 15.5%, callDisplayList 12%, hashBytes 7.5%.
+  Changes: gx_api records with the inline writers (GXPC_Put8/16/32) and an
+  inline length check before dcMaybeSubmit; GXSetVtxAttrFmtv folds the list
+  into A/B/C and writes each once.
+  Ideas next: frame overlap made safe (snapshot what the render thread reads
+  from game memory: indexed matrix loads, CPU-written vertex arrays) would
+  overlap game (~90 ms) and drawing (~100 ms); the audio thread's ~13%.
 - Risk: data the game rewrites every frame without double buffering can be
   read a frame late (flicker); compare with SMS_VITA_DUALCORE=0.
 - Perf line: "[vita] dual core: render thread N% busy, ms/frame; game
