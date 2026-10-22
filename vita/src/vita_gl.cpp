@@ -519,18 +519,20 @@ static void drawFps()
 	if (!since)
 		since = now;
 	frames++;
-	if (now - since >= 500000) {  // twice a second
-		shown = (unsigned)((frames * 1000000ULL + (now - since) / 2) / (now - since));
+	if (now - since >= 1000000) {  // once a second, in tenths of a frame
+		shown = (unsigned)((frames * 10000000ULL + (now - since) / 2) / (now - since));
 		frames = 0;
 		since = now;
 	}
 	// segments a-g of each digit: a top, b top right, c bottom right, d bottom,
 	// e bottom left, f top left, g middle
 	static const unsigned char kSeg[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
-	char digits[4];
-	const int n = snprintf(digits, sizeof digits, "%u", shown > 999 ? 999 : shown);
+	char digits[8];
+	const unsigned t = shown > 9999 ? 9999 : shown;
+	const int n = snprintf(digits, sizeof digits, "%u.%u", t / 10, t % 10);
 	const int u = 3, dw = 4 * u, dh = 7 * u, gap = 2 * u;  // unit, digit size
-	const int x0 = 8, top = 8, boxW = n * (dw + gap) + gap, boxH = dh + 2 * gap;
+	const int dotW = u + gap;  // the decimal point's cell
+	const int x0 = 8, top = 8, boxW = (n - 1) * (dw + gap) + dotW + gap, boxH = dh + 2 * gap;
 	GLint fb = 0, box[4];
 	GLfloat cc[4];
 	GLboolean cm[4];
@@ -550,9 +552,14 @@ static void drawFps()
 	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
 	rect(x0 - gap, top - gap, boxW, boxH);
 	glClearColor(1.0f, 1.0f, 0.2f, 1.0f);
-	for (int i = 0; i < n; i++) {
+	for (int i = 0, x = x0; i < n; i++) {
+		if (digits[i] == '.') {
+			rect(x, top + dh - u, u, u);
+			x += dotW;
+			continue;
+		}
 		const unsigned m = kSeg[digits[i] - '0'];
-		const int x = x0 + i * (dw + gap), y = top, mid = y + 3 * u;
+		const int y = top, mid = y + 3 * u;
 		if (m & 0x01) rect(x, y, dw, u);
 		if (m & 0x02) rect(x + dw - u, y, u, 4 * u);
 		if (m & 0x04) rect(x + dw - u, mid, u, 4 * u);
@@ -560,6 +567,7 @@ static void drawFps()
 		if (m & 0x10) rect(x, mid, u, 4 * u);
 		if (m & 0x20) rect(x, y, u, 4 * u);
 		if (m & 0x40) rect(x, mid, dw, u);
+		x += dw + gap;
 	}
 	glClearColor(cc[0], cc[1], cc[2], cc[3]);
 	glScissor(box[0], box[1], box[2], box[3]);
