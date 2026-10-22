@@ -436,10 +436,10 @@ index c85815a..85b1181 100644
  
  void init_output()
 diff --git a/platform/audio/dsp_hle.cpp b/platform/audio/dsp_hle.cpp
-index 65b07f9..d475cf1 100644
+index 65b07f9..bc300f2 100644
 --- a/platform/audio/dsp_hle.cpp
 +++ b/platform/audio/dsp_hle.cpp
-@@ -19,7 +19,11 @@
+@@ -19,7 +19,15 @@
  
  #include "dsp_mixer.h"
  
@@ -448,10 +448,14 @@ index 65b07f9..d475cf1 100644
 +#include <atomic>
  #include <deque>
 +#include <pthread.h>
++#include <stdlib.h>
++#ifdef __vita__
++#include <psp2/kernel/threadmgr.h>
++#endif
  #include <string>
  #include <vector>
  
-@@ -45,8 +49,25 @@ struct Hle {
+@@ -45,8 +53,25 @@ struct Hle {
  	u16 master;
  	u64 subframesRendered;
  	bool traced;
@@ -477,12 +481,23 @@ index 65b07f9..d475cf1 100644
  const uint8_t* aram_lookup(uint32_t a) { return port_aram_ptr(a); }
  
  void post(u32 m) { g.fromDsp.push_back(m); }
-@@ -88,10 +109,85 @@ void maybe_dump_aram()
+@@ -88,10 +113,96 @@ void maybe_dump_aram()
  	}
  }
  
 +void* worker_main(void*)
 +{
++#ifdef __vita__
++	// SMS_VITA_THREAD_LAYOUT 1 or 2 (sms-vita's testing menu): the mixer on
++	// the second and third cores, off the game's
++	{
++		const char* e = getenv("SMS_VITA_THREAD_LAYOUT");
++		if (e && atoi(e) >= 1) {
++			const int r = sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), 0x20000 | 0x40000);
++			port_log("[audio] DSP mixer on cores 1-2%s\n", r < 0 ? " failed" : "");
++		}
++	}
++#endif
 +	pthread_mutex_lock(&job.m);
 +	for (;;) {
 +		while (!job.queued)
@@ -5223,20 +5238,31 @@ index b3a27d9..2ffd5fe 100644
  	localtime_r(&now, &lt);
  	s64 local = (s64)now + lt.tm_gmtoff - 946684800LL;
 diff --git a/platform/os/os_thread.cpp b/platform/os/os_thread.cpp
-index 61b058a..6cd5c38 100644
+index 61b058a..c01696e 100644
 --- a/platform/os/os_thread.cpp
 +++ b/platform/os/os_thread.cpp
-@@ -227,11 +227,23 @@ static inline void cpu_relax()
+@@ -16,6 +16,9 @@
+ #include "port_os.h"
+ #include "port_platform.h"
+ #include <dolphin/os.h>
++#ifdef __vita__
++#include <psp2/kernel/threadmgr.h>
++#endif
+ #include <dolphin/os/OSThread.h>
+ #include <dolphin/os/OSMessage.h>
+ #include <dolphin/os/OSMutex.h>
+@@ -227,11 +230,24 @@ static inline void cpu_relax()
  // answer) goes straight to sleep, trying a spin again every 16th switch:
  // spinning there only burns power, which a handheld's GPU shares.
  const u64 kSpinNs = 100000;
 +// SMS_OS_SPIN_US: how long, in microseconds (0: never spin; a measurement).
++static int thread_layout();
 +u64 spin_ns()
 +{
 +	static long long v = -1;
 +	if (v < 0) {
 +		const char* e = getenv("SMS_OS_SPIN_US");
-+		v = e && *e ? atoll(e) * 1000 : (long long)kSpinNs;
++		v = e && *e ? atoll(e) * 1000 : thread_layout() == 2 ? 0 : (long long)kSpinNs;
 +	}
 +	return (u64)v;
 +}
@@ -5251,7 +5277,37 @@ index 61b058a..6cd5c38 100644
  	for (int i = 1;; i++) {
  		if (g_cur_spin.load(std::memory_order_acquire) == self)
  			return true;
-@@ -620,6 +632,13 @@ extern "C" void port_os_run_lower(double seconds)
+@@ -413,9 +429,29 @@ void deliver_irqs()
+ 	g_in_irq = false;
+ }
+ 
++// SMS_VITA_THREAD_LAYOUT (sms-vita's testing menu, next start): 2 keeps every
++// game thread's host on the first core with the game's thread (they take
++// turns, as on the one-core console) and switches without spinning, which on
++// one core would only delay the thread taking over; other values leave them
++// where the system puts them. (1 and 2 also move the DSP mixer off the first
++// core: platform/audio/dsp_hle.cpp.)
++static int thread_layout()
++{
++	static int v = -1;
++	if (v < 0) {
++		const char* e = getenv("SMS_VITA_THREAD_LAYOUT");
++		v = e && *e ? atoi(e) : 0;
++	}
++	return v;
++}
++
+ void* host_entry(void* p)
+ {
+ 	port_crash_thread_init();
++#ifdef __vita__
++	if (thread_layout() == 2)
++		sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), 0x10000);
++#endif
+ 	OSThread* self = (OSThread*)p;
+ 	pthread_mutex_lock(&g_cpu);
+ 	Host* h = host_of(self);
+@@ -620,6 +656,13 @@ extern "C" void port_os_run_lower(double seconds)
  		lower_restore();
  }
  
@@ -5265,7 +5321,7 @@ index 61b058a..6cd5c38 100644
  extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, void* stack, u32 stackSize,
                                OSPriority prio, u16 attr)
  {
-@@ -910,3 +929,7 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
+@@ -910,3 +953,7 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
  extern "C" void OSSignalCond(OSCond* c) { OSWakeupThread(&c->queue); }
  
  extern "C" double port_idle_seconds(void) { return g_idle_seconds; }

@@ -309,3 +309,23 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   interrupting the game later. Not in dcFrameDone's wait (inside GXCopyDisp).
   True concurrency (the sequencer on its own core while the game runs) would
   need the emulated OS to run two threads at once: not attempted.
+- Sound in draw waits test (a833b75, 4:3 75%): statue 9.4-9.6 either way,
+  sea 13.3 -> 13.5-13.9, Bianco 9.6-9.8 -> 9.8-10.3; music fine. Now ON by
+  default.
+- Profile caveat: the profiling build compiles with -finstrument-functions,
+  which instruments inline functions too (out-of-line copies with enter/exit
+  hooks): tiny helpers (mtx_host::L/S, hashRotl, GXPC_Put32, setField) look
+  far costlier there than in the normal build. Read its self times of small
+  functions with care; the always_inline of a833b75 changed nothing real.
+- Profile at 4:3 75% (plaza): game thread switch_to ~20% (other game
+  threads, sound), dcSync 15.5% (6.8% of it now other threads),
+  TConductor (enemies, NPCs) 21%, J3DModel::entry 12% of which
+  J3DMaterial::makeDisplayList 11% (every visible material rebuilds its
+  display list every frame unless its packet is locked), J3DModel::calc 8%,
+  hit checks 7%, J3DDrawPacket::endDL 6.5%.
+- Normal logs: "Main" (the game's host thread) is only ~50% busy at 4:3 75%
+  while waiting ~8% for the render thread: the rest it is switched out or
+  preempted. THREAD LAYOUT (testing menu, next start; SMS_VITA_THREAD_LAYOUT):
+  1 moves the DSP mixer (~30% of a core) to cores 1-2; 2 also pins every
+  game thread's host to core 0 and switches without spinning.
+
