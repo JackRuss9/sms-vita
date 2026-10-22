@@ -616,10 +616,10 @@ index 1cc2e06..b0b39db 100644
  if(WIN32)
      # HDR output: a Direct3D 11 swap chain shares the frame with OpenGL (gx_hdr.cpp)
 diff --git a/platform/gx/include/sms_gx/gx_pc.h b/platform/gx/include/sms_gx/gx_pc.h
-index 437933e..b40de78 100644
+index 437933e..4e06e0d 100644
 --- a/platform/gx/include/sms_gx/gx_pc.h
 +++ b/platform/gx/include/sms_gx/gx_pc.h
-@@ -98,6 +98,18 @@ void sms_gx_rumble_shutdown(void);
+@@ -98,6 +98,19 @@ void sms_gx_rumble_shutdown(void);
   * Returns 0 on failure (missing entry points, FBO creation failed). */
  int GXPC_Init(GXPCGetProcFn getProc, float efbScale);
  void GXPC_Shutdown(void);
@@ -633,13 +633,14 @@ index 437933e..b40de78 100644
 +/* Dual core: 1 lets the game compute its next frame while this one is drawn
 + * (faster; can shake models the game rewrites in place). */
 +void GXPC_SetFrameOverlap(int on);
++void GXPC_SetYieldInWaits(int on);  /* dual core: other game threads run while GXDrawDone waits */
 +float GXPC_GetScale(void);
 +void GXPC_GetDualCoreTimes(double* busy, double* wait, double* megabytes, uint32_t* syncs);
  
  /* Before endian conversion, discover HD replacements in BTI, J3D TEX1 and
   * JPA resources. Thread-safe; hashes synchronously and keeps no game pointers.
 diff --git a/platform/gx/src/gx_api.cpp b/platform/gx/src/gx_api.cpp
-index 0568a7f..3d66012 100644
+index 0568a7f..f6a7c13 100644
 --- a/platform/gx/src/gx_api.cpp
 +++ b/platform/gx/src/gx_api.cpp
 @@ -8,7 +8,9 @@
@@ -858,12 +859,12 @@ index 0568a7f..3d66012 100644
 +// Dual core: the game may free or reuse what it drew with once these return
 +// (a stage's heaps between scenes): they wait for the render thread.
 +void GXWaitDrawDone(void) {
-+    if (g_dcRec) dcSync();
++    if (g_dcRec) dcSync(true);
 +    else flushBatch();
 +}
  void GXDrawDone(void) {
 -    flushBatch();
-+    if (g_dcRec) dcSync();
++    if (g_dcRec) dcSync(true);
 +    else flushBatch();
      if (s_drawDoneCb) s_drawDoneCb();
  }
@@ -1466,10 +1467,10 @@ index 0568a7f..3d66012 100644
      GXSetVtxDesc(GX_VA_NRM, GX_DIRECT);
 diff --git a/platform/gx/src/gx_dualcore.cpp b/platform/gx/src/gx_dualcore.cpp
 new file mode 100644
-index 0000000..e70766c
+index 0000000..58d24f5
 --- /dev/null
 +++ b/platform/gx/src/gx_dualcore.cpp
-@@ -0,0 +1,302 @@
+@@ -0,0 +1,342 @@
 +// Dual core: the game's thread records GX, a render thread runs it.
 +//
 +// Without it the game's thread does everything: the game, then decoding its
@@ -1508,6 +1509,9 @@ index 0000000..e70766c
 +#include <psp2/kernel/processmgr.h>
 +#include <psp2/kernel/threadmgr.h>
 +#endif
++
++// sms-port platform/os (port_os_run_lower): the game's other threads run
++extern "C" void port_os_yield_wait(double seconds) __attribute__((weak));
 +
 +namespace gx {
 +
@@ -1664,26 +1668,58 @@ index 0000000..e70766c
 +    if (pipeLength() >= kChunkBytes) submit(false);
 +}
 +
++// Waits (s_mtx held) until `done`. With the testing menu's "sound in draw
++// waits" (yield) the wait is cut in slices of a millisecond, and between them
++// the game's other threads run (port_os_yield_wait): the sound sequencer's
++// work, which otherwise interrupts the game thread later, is done while it
++// waits anyway, as on the console, where GXDrawDone sleeps the caller.
++static std::atomic<int> s_yieldInWaits{0};
++template <typename Done> static void waitFor(Done done, bool yield) {
++    if (!yield || !s_yieldInWaits.load(std::memory_order_relaxed) || !port_os_yield_wait) {
++        while (!done()) pthread_cond_wait(&s_doneCv, &s_mtx);
++        return;
++    }
++    while (!done()) {
++        struct timespec ts;
++        clock_gettime(CLOCK_REALTIME, &ts);
++        ts.tv_nsec += 1000000;
++        if (ts.tv_nsec >= 1000000000) {
++            ts.tv_sec++;
++            ts.tv_nsec -= 1000000000;
++        }
++        pthread_cond_timedwait(&s_doneCv, &s_mtx, &ts);
++        if (done()) break;
++        // others may record or flush (dcQueueInvalidate) meanwhile: not under s_mtx
++        pthread_mutex_unlock(&s_mtx);
++        port_os_yield_wait(0.001);
++        pthread_mutex_lock(&s_mtx);
++    }
++}
++
 +void dcFrameDone() {
 +    submit(true);
 +    // at most one frame ahead: wait for the one before this to be drawn
 +    pthread_mutex_lock(&s_mtx);
 +    if (s_framesIn - s_framesDone > 1) {
 +        const uint64_t t0 = nowUs();
-+        while (s_framesIn - s_framesDone > 1) pthread_cond_wait(&s_doneCv, &s_mtx);
++        // (no yield: this is inside GXCopyDisp, where the console never sleeps)
++        waitFor([] { return s_framesIn - s_framesDone <= 1; }, false);
 +        s_waitUs += nowUs() - t0;
 +    }
 +    pthread_mutex_unlock(&s_mtx);
 +    dcDeliverDrawSyncs();
 +}
 +
-+void dcSync() {
++void dcSync(bool mayYield) {
 +    if (!g_dcOn || onRenderThread()) return;
 +    submit(false);
 +    pthread_mutex_lock(&s_mtx);
 +    const uint64_t t0 = nowUs();
-+    while (s_chunksDone != s_chunksIn || s_busy) pthread_cond_wait(&s_doneCv, &s_mtx);
-+    applyInvalidations();  // the render thread is idle: nothing else touches the cache
++    // (everything submitted until now: what another thread records while
++    // this one yields is not waited for)
++    const uint64_t target = s_chunksIn;
++    waitFor([target] { return s_chunksDone >= target; }, mayYield);
++    if (s_chunksDone == s_chunksIn && !s_busy) applyInvalidations();  // the render thread is idle
 +    s_waitUs += nowUs() - t0;
 +    pthread_mutex_unlock(&s_mtx);
 +    s_syncs++;
@@ -1743,7 +1779,7 @@ index 0000000..e70766c
 +bool dcStart() { return false; }
 +void dcMaybeSubmit() {}
 +void dcFrameDone() {}
-+void dcSync() {}
++void dcSync(bool) {}
 +void dcHostOp(HostOpFn, const void*, uint32_t) {}
 +void dcQueueInvalidate(const void*, uint32_t) {}
 +void dcPushDrawSync(uint16_t, uint32_t) {}
@@ -1766,6 +1802,11 @@ index 0000000..e70766c
 +// every frame in place (some models' matrices, shadows) can then be drawn
 +// with the next frame's values: a slight shake. Off by default.
 +static std::atomic<int> s_overlap{0};
++#ifdef __vita__
++extern "C" void GXPC_SetYieldInWaits(int on) { gx::s_yieldInWaits.store(on ? 1 : 0); }
++#else
++extern "C" void GXPC_SetYieldInWaits(int) {}
++#endif
 +extern "C" void GXPC_SetFrameOverlap(int on) { s_overlap.store(on ? 1 : 0); }
 +extern "C" int GXPC_DualCore(void) { return gx::g_dcOn && s_overlap.load() ? 1 : 0; }
 +
@@ -2307,10 +2348,10 @@ index 393b8f9..96571bd 100644
  }
  
 diff --git a/platform/gx/src/gx_internal.h b/platform/gx/src/gx_internal.h
-index 2c62b5e..7e53e9b 100644
+index 2c62b5e..844b6ca 100644
 --- a/platform/gx/src/gx_internal.h
 +++ b/platform/gx/src/gx_internal.h
-@@ -126,12 +126,48 @@ void resetState();
+@@ -126,12 +126,49 @@ void resetState();
  
  // Command-stream parsing.  Big-endian bytes.
  void runCommands(const uint8_t* data, uint32_t size);
@@ -2336,7 +2377,8 @@ index 2c62b5e..7e53e9b 100644
 +bool dcStart();                 // game thread, at a display copy: the render thread takes over
 +void dcFrameDone();             // game thread: a display copy was recorded
 +void dcMaybeSubmit();           // game thread, between commands: hand over a large part early
-+void dcSync();                  // game thread: wait until everything recorded has run
++void dcSync(bool mayYield = false);  // game thread: wait until everything recorded has run
++                                     // (mayYield: other game threads run meanwhile, GXDrawDone)
 +bool dcOnRenderThread();
 +void dcHostOp(HostOpFn fn, const void* payload, uint32_t len);
 +void dcQueueInvalidate(const void* p, uint32_t n);  // texture memory rewritten (any game thread)
@@ -2360,7 +2402,7 @@ index 2c62b5e..7e53e9b 100644
  // ---------------------------------------------------------------- vertices
  struct HostVertex {
      float pos[3];
-@@ -191,6 +227,9 @@ struct ArenaRef {
+@@ -191,6 +228,9 @@ struct ArenaRef {
      size_t iOff = 0;   // byte offset of its indices
  };
  bool arenaEnabled();
@@ -2370,7 +2412,7 @@ index 2c62b5e..7e53e9b 100644
  uint32_t arenaGeneration();
  bool arenaUpload(const uint8_t* verts, uint32_t count, uint32_t stride, const uint32_t* idx, uint32_t nidx, ArenaRef& out);
  // Like appendDecoded, drawing a run stored by arenaUpload; `verts` is its CPU
-@@ -200,7 +239,7 @@ void appendArena(PrimClass cls, uint32_t fmt, uint32_t stride, const ArenaRef& r
+@@ -200,7 +240,7 @@ void appendArena(PrimClass cls, uint32_t fmt, uint32_t stride, const ArenaRef& r
  bool batchUsesArena();
  void onStateChange();  // called before any register write that changes state
  void executeCopy(uint32_t execReg);
@@ -2379,7 +2421,7 @@ index 2c62b5e..7e53e9b 100644
  uint32_t peekColor(int x, int y);  // A<<24|R<<16|G<<8|B
  uint32_t peekZ(int x, int y);      // 24-bit
  void pixMetricClear();
-@@ -268,17 +307,25 @@ const uint8_t* promptImage(int glyph, int* style);
+@@ -268,17 +308,25 @@ const uint8_t* promptImage(int glyph, int* style);
  // ---------------------------------------------------------------- shaders (gx_shader.cpp)
  // The uniform values a program was last given (uploadUniforms skips the ones
  // that did not change; `init` is false until the first upload).
@@ -2407,7 +2449,7 @@ index 2c62b5e..7e53e9b 100644
      mutable UniformCache uc;
  };
  bool shaderHasEarlyFragmentTests();
-@@ -321,6 +368,49 @@ uint64_t hashBytes(const void* data, size_t n, uint64_t seed = 0);
+@@ -321,6 +369,49 @@ uint64_t hashBytes(const void* data, size_t n, uint64_t seed = 0);
  [[noreturn]] void fatal(const char* fmt, ...);
  void logmsg(const char* fmt, ...);
  
@@ -5044,6 +5086,92 @@ index 5aed54d..c61ef37 100644
  #else
  // Other hosts (on arm64 fmaf is an instruction), and the qemu test build.
  namespace mtx_host {
+diff --git a/platform/mtx/mtx_ps.inc b/platform/mtx/mtx_ps.inc
+index 557f2c9..d9cb6ce 100644
+--- a/platform/mtx/mtx_ps.inc
++++ b/platform/mtx/mtx_ps.inc
+@@ -18,7 +18,7 @@
+ // -(a * c + b), the negation after the rounding: GCC would otherwise fold
+ // -fma(a, c, -b) into fnmadd, -(a * c) + b, which differs in the sign of a zero
+ // result (fnmsubs gives -0 where a * c == b).
+-static inline f32 NFMA(f32 a, f32 c, f32 b)
++static inline __attribute__((always_inline)) f32 NFMA(f32 a, f32 c, f32 b)
+ {
+ 	f32 r = FMA(a, c, b);
+ 	OPAQUE(r);
+@@ -29,39 +29,39 @@ struct ps {
+ 	f32 a, b; // ps0, ps1
+ };
+ 
+-static inline ps L(const f32* p) { return ps { p[0], p[1] }; }     // psq_l, W=0
+-static inline ps L1(const f32* p) { return ps { p[0], 1.0f }; }    // psq_l, W=1
+-static inline void S(f32* p, ps v) { p[0] = v.a, p[1] = v.b; }     // psq_st, W=0
+-static inline void S1(f32* p, ps v) { p[0] = v.a; }                // psq_st, W=1
+-static inline ps F(f32 v) { return ps { v, v }; } // lfs and single-precision scalar results fill both halves
++static inline __attribute__((always_inline)) ps L(const f32* p) { return ps { p[0], p[1] }; }     // psq_l, W=0
++static inline __attribute__((always_inline)) ps L1(const f32* p) { return ps { p[0], 1.0f }; }    // psq_l, W=1
++static inline __attribute__((always_inline)) void S(f32* p, ps v) { p[0] = v.a, p[1] = v.b; }     // psq_st, W=0
++static inline __attribute__((always_inline)) void S1(f32* p, ps v) { p[0] = v.a; }                // psq_st, W=1
++static inline __attribute__((always_inline)) ps F(f32 v) { return ps { v, v }; } // lfs and single-precision scalar results fill both halves
+ 
+-static inline ps add(ps a, ps b) { return ps { a.a + b.a, a.b + b.b }; }
+-static inline ps sub(ps a, ps b) { return ps { a.a - b.a, a.b - b.b }; }
+-static inline ps neg(ps a) // after rounding, as NFMA
++static inline __attribute__((always_inline)) ps add(ps a, ps b) { return ps { a.a + b.a, a.b + b.b }; }
++static inline __attribute__((always_inline)) ps sub(ps a, ps b) { return ps { a.a - b.a, a.b - b.b }; }
++static inline __attribute__((always_inline)) ps neg(ps a) // after rounding, as NFMA
+ {
+ 	OPAQUE(a.a);
+ 	OPAQUE(a.b);
+ 	return ps { -a.a, -a.b };
+ }
+-static inline ps mul(ps a, ps c) { return ps { a.a * c.a, a.b * c.b }; }
+-static inline ps muls0(ps a, ps c) { return ps { a.a * c.a, a.b * c.a }; }
+-static inline ps muls1(ps a, ps c) { return ps { a.a * c.b, a.b * c.b }; }
+-static inline ps madd(ps a, ps c, ps b) { return ps { FMA(a.a, c.a, b.a), FMA(a.b, c.b, b.b) }; }
+-static inline ps madds0(ps a, ps c, ps b) { return ps { FMA(a.a, c.a, b.a), FMA(a.b, c.a, b.b) }; }
+-static inline ps madds1(ps a, ps c, ps b) { return ps { FMA(a.a, c.b, b.a), FMA(a.b, c.b, b.b) }; }
+-static inline ps msub(ps a, ps c, ps b) { return ps { FMA(a.a, c.a, -b.a), FMA(a.b, c.b, -b.b) }; }
+-static inline ps nmadd(ps a, ps c, ps b) { return ps { NFMA(a.a, c.a, b.a), NFMA(a.b, c.b, b.b) }; }
+-static inline ps nmsub(ps a, ps c, ps b) { return ps { NFMA(a.a, c.a, -b.a), NFMA(a.b, c.b, -b.b) }; }
+-static inline ps sum0(ps a, ps c, ps b) { return ps { a.a + b.b, c.b }; }
+-static inline ps sum1(ps a, ps c, ps b) { return ps { c.a, a.a + b.b }; }
+-static inline ps m00(ps a, ps b) { return ps { a.a, b.a }; }
+-static inline ps m01(ps a, ps b) { return ps { a.a, b.b }; }
+-static inline ps m10(ps a, ps b) { return ps { a.b, b.a }; }
+-static inline ps m11(ps a, ps b) { return ps { a.b, b.b }; }
++static inline __attribute__((always_inline)) ps mul(ps a, ps c) { return ps { a.a * c.a, a.b * c.b }; }
++static inline __attribute__((always_inline)) ps muls0(ps a, ps c) { return ps { a.a * c.a, a.b * c.a }; }
++static inline __attribute__((always_inline)) ps muls1(ps a, ps c) { return ps { a.a * c.b, a.b * c.b }; }
++static inline __attribute__((always_inline)) ps madd(ps a, ps c, ps b) { return ps { FMA(a.a, c.a, b.a), FMA(a.b, c.b, b.b) }; }
++static inline __attribute__((always_inline)) ps madds0(ps a, ps c, ps b) { return ps { FMA(a.a, c.a, b.a), FMA(a.b, c.a, b.b) }; }
++static inline __attribute__((always_inline)) ps madds1(ps a, ps c, ps b) { return ps { FMA(a.a, c.b, b.a), FMA(a.b, c.b, b.b) }; }
++static inline __attribute__((always_inline)) ps msub(ps a, ps c, ps b) { return ps { FMA(a.a, c.a, -b.a), FMA(a.b, c.b, -b.b) }; }
++static inline __attribute__((always_inline)) ps nmadd(ps a, ps c, ps b) { return ps { NFMA(a.a, c.a, b.a), NFMA(a.b, c.b, b.b) }; }
++static inline __attribute__((always_inline)) ps nmsub(ps a, ps c, ps b) { return ps { NFMA(a.a, c.a, -b.a), NFMA(a.b, c.b, -b.b) }; }
++static inline __attribute__((always_inline)) ps sum0(ps a, ps c, ps b) { return ps { a.a + b.b, c.b }; }
++static inline __attribute__((always_inline)) ps sum1(ps a, ps c, ps b) { return ps { c.a, a.a + b.b }; }
++static inline __attribute__((always_inline)) ps m00(ps a, ps b) { return ps { a.a, b.a }; }
++static inline __attribute__((always_inline)) ps m01(ps a, ps b) { return ps { a.a, b.b }; }
++static inline __attribute__((always_inline)) ps m10(ps a, ps b) { return ps { a.b, b.a }; }
++static inline __attribute__((always_inline)) ps m11(ps a, ps b) { return ps { a.b, b.b }; }
+ 
+ // The Newton-Raphson step of PSVECNormalize, PSVECMag and PSVECDistance:
+ // frsqrte e; fmuls e*e; fmuls e*0.5; fnmsubs 3 - sq*e*e; fmuls.
+-static inline f32 rsqrt_step(f32 sq)
++static inline __attribute__((always_inline)) f32 rsqrt_step(f32 sq)
+ {
+ 	double e, c; // the estimate, and the estimate as fmuls's frC operand
+ 	FRSQRTE(sq, e, c);
+@@ -71,7 +71,7 @@ static inline f32 rsqrt_step(f32 sq)
+ 	return t * half;
+ }
+ // fsel r, r, r, sq; fmuls sq * r: the square root, and 0 for 0.
+-static inline f32 sqrt_tail(f32 sq, f32 r) { return sq * (r >= 0.0f ? r : sq); }
++static inline __attribute__((always_inline)) f32 sqrt_tail(f32 sq, f32 r) { return sq * (r >= 0.0f ? r : sq); }
+ 
+ // --- mtx.c ---
+ static void gMTXIdentity(Mtx m)
 diff --git a/platform/os/crash_info.cpp b/platform/os/crash_info.cpp
 index 56ff7cc..3f30df5 100644
 --- a/platform/os/crash_info.cpp
@@ -5095,7 +5223,7 @@ index b3a27d9..2ffd5fe 100644
  	localtime_r(&now, &lt);
  	s64 local = (s64)now + lt.tm_gmtoff - 946684800LL;
 diff --git a/platform/os/os_thread.cpp b/platform/os/os_thread.cpp
-index 61b058a..7a1e1ae 100644
+index 61b058a..6cd5c38 100644
 --- a/platform/os/os_thread.cpp
 +++ b/platform/os/os_thread.cpp
 @@ -227,11 +227,23 @@ static inline void cpu_relax()
@@ -5123,7 +5251,21 @@ index 61b058a..7a1e1ae 100644
  	for (int i = 1;; i++) {
  		if (g_cur_spin.load(std::memory_order_acquire) == self)
  			return true;
-@@ -910,3 +922,7 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
+@@ -620,6 +632,13 @@ extern "C" void port_os_run_lower(double seconds)
+ 		lower_restore();
+ }
+ 
++// For a thread blocked outside the OS (GXDrawDone waiting for the dual-core
++// render thread, gx_dualcore.cpp): delivers pending interrupts and lets the
++// other runnable threads run until they block or `seconds` pass, as the
++// console runs them while GXDrawDone sleeps the caller. Returns at once
++// inside an interrupt or with the scheduler disabled.
++extern "C" void port_os_yield_wait(double seconds) { port_os_run_lower(seconds); }
++
+ extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, void* stack, u32 stackSize,
+                               OSPriority prio, u16 attr)
+ {
+@@ -910,3 +929,7 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
  extern "C" void OSSignalCond(OSCond* c) { OSWakeupThread(&c->queue); }
  
  extern "C" double port_idle_seconds(void) { return g_idle_seconds; }

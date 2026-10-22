@@ -291,3 +291,21 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   cd sms-port && git add -N decomp-patches/ platform/gx/src/gx_shader_vita.inc \
     platform/gx/src/gx_dualcore.cpp \
     && git diff > ../patches/sms-port/0001-build-for-the-ps-vita.patch && git reset -q
+- 4:3 test (21dffa6; fps statue/sea/Bianco): 16:9 100% 8.3/12.9/8.2-9;
+  4:3 100% 8.7/13.4/8.6-9.6; 4:3 75% 9.7/13.7/9.2-9.6; 4:3 50% 9.9/13.5-14/
+  9.8-10. Below 75% nothing changes: the game thread (~95 ms) is the wall,
+  waiting only ~5 ms for the render thread at 4:3 75%.
+- Maths: the Vita build already uses float multiply-adds (not the Gekko's
+  single rounding) in platform/mtx and MSL; but the paired-single helpers of
+  mtx_ps.inc (L, S, madds0, muls0...) were out-of-line calls (in the
+  profile). Now always_inline: identical results, less call overhead.
+- "SOUND IN DRAW WAITS" (testing menu, live; GXPC_SetYieldInWaits): in dual
+  core GXDrawDone/GXWaitDrawDone (THPPlayerDrawDone every frame) waited for
+  the render thread holding the emulated CPU; now, with it on, the wait is cut
+  in 1 ms slices and port_os_yield_wait (port_os_run_lower) delivers
+  interrupts and runs the other game threads between them, as GXDrawDone
+  sleeps the caller on the console. JASystem's sequencer (~13% of wall time,
+  serialised with the game) then works during the wait instead of
+  interrupting the game later. Not in dcFrameDone's wait (inside GXCopyDisp).
+  True concurrency (the sequencer on its own core while the game runs) would
+  need the emulated OS to run two threads at once: not attempted.
