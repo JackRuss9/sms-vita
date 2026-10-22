@@ -35,15 +35,19 @@ slow one.
 | Up + R / Down + L | save a state (in the pause menu: the state menu) / load the newest state |
 | Start / Select | Start / Z |
 | D-pad Left + Circle | the cheat menu |
+| D-pad Right + Square | the testing menu (speed settings) |
 | D-pad | D-pad |
 
-**Cheat menu: D-pad Left + Circle** (Up/Down choose, Cross changes, Circle
-closes; the game gets no input while it is open): infinite health, water
-and lives, moon jump (hold Cross in the air), jump height and the FPS
-counter, and test settings: the internal resolution (100% to 50%, changed at
-once), dual core, frame overlap, the GL thread, fast shading (OFF, ON, or
-HALF: the same in half precision; on the next start) and the share of a
-late frame given to background threads (25%, 10%, 0%; changed at once). The choices are kept in
+**Cheat menu: D-pad Left + Circle**: infinite health, water and lives, moon
+jump (hold Cross in the air) and jump height.
+**Testing menu: D-pad Right + Square**: the FPS counter, the internal
+resolution (100% to 50%, changed at once), the screen (16:9 or 4:3), fast
+shading (ON, OFF, or HALF: the same in half precision), the heat-wave
+shimmer, dual core and the GL thread (these at the next start), frame
+overlap and the share of a late frame given to background threads (0%,
+10%, 25%; changed at once). In both: Up/Down choose, Cross changes, Circle
+closes; the game gets no input while one is open; values that differ from
+the default are green. The choices are kept in
 `ux0:data/sms/cheats.txt` (they win over env.txt). The same cheats
 can be set in env.txt: `SMS_CHEAT_HEALTH=1` (health never goes
 down), `SMS_CHEAT_WATER=1` (FLUDD's tank stays full), `SMS_CHEAT_LIVES=1`,

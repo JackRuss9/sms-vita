@@ -1,7 +1,8 @@
-// The cheat menu: D-pad Left + Circle opens and closes it (Circle alone also
-// closes it). Up/Down choose, Cross or Left/Right change. While it is open the
-// game gets no input. The choices are kept in ux0:data/sms/cheats.txt (they
-// override env.txt's SMS_CHEAT_* lines).
+// Two menus: cheats (D-pad Left + Circle) and testing options (D-pad Right +
+// Square: speed settings, some taking effect at the next start). Circle
+// closes either. Up/Down choose, Cross or Left/Right change. While one is
+// open the game gets no input. The choices of both are kept in
+// ux0:data/sms/cheats.txt (they override env.txt's lines).
 //
 // The cheats are the PC port's own (sms-port platform/misc/port_cheats.cpp,
 // read by its decomp patches; moon jump is sms-vita's,
@@ -27,13 +28,15 @@ extern "C" int sms_vita_dualcore = 1;     // takes effect at the next start
 extern "C" int sms_vita_overlap = 0;      // dual core: frame overlap
 extern "C" int sms_vita_glthread = 0;     // vitaGL on a thread of its own, at the next start
 extern "C" int sms_vita_fastshade = 1;    // simpler pixel shaders (2: in half precision), at the next start
-extern "C" int sms_vita_late_yield = 0;   // a late frame's share for background threads, percent
+extern "C" int sms_vita_late_yield = 0; 
+extern "C" int sms_vita_widescreen = 1;   // 16:9 (0: 4:3), at the next start
+extern "C" int sms_vita_heat_haze = 0;    // the heat-wave shimmer, at the next start  // a late frame's share for background threads, percent
 
 namespace {
 
 const char* const kFile = "ux0:data/sms/cheats.txt";
 
-enum Shown { ON_OFF, TIMES, PERCENT, OFF_ON_HALF };
+enum Shown { ON_OFF, TIMES, PERCENT, OFF_ON_HALF, ASPECT };
 struct Item {
 	const char* key;   // in cheats.txt
 	const char* label;
@@ -49,26 +52,41 @@ void lateYieldChanged(int pct) { port_vi_set_late_yield(pct / 100.0); }
 const int kOnOff[] = {0, 1};
 const int kHeights[] = {1, 2, 4, 6};
 const int kScales[] = {100, 87, 75, 62, 50};
-const int kFastShading[] = {0, 1, 2};
+const int kFastShading[] = {1, 0, 2};  // the first of each list is the default
+const int kOnFirst[] = {1, 0};
 const int kLateYield[] = {0, 10, 25};
-const Item kItems[] = {
+const Item kCheats[] = {
 	{"health", "INFINITE HEALTH", &port_cheat_god_mode, kOnOff, 2, ON_OFF, nullptr},
 	{"water", "INFINITE WATER", &port_cheat_infinite_fludd, kOnOff, 2, ON_OFF, nullptr},
 	{"lives", "INFINITE LIVES", &port_cheat_infinite_lives, kOnOff, 2, ON_OFF, nullptr},
 	{"moon_jump", "MOON JUMP (HOLD CROSS)", &port_cheat_moon_jump, kOnOff, 2, ON_OFF, nullptr},
 	{"jump_height", "JUMP HEIGHT", &port_cheat_jump_height, kHeights, 4, TIMES, nullptr},
-	{"show_fps", "SHOW FPS", &sms_vita_show_fps, kOnOff, 2, ON_OFF, nullptr},
+};
+const int kWide[] = {1, 0};
+const Item kTesting[] = {
+	{"show_fps", "SHOW FPS", &sms_vita_show_fps, kOnFirst, 2, ON_OFF, nullptr},
 	{"resolution", "RESOLUTION", &sms_vita_scale_pct, kScales, 5, PERCENT, scaleChanged},
-	{"dual_core", "DUAL CORE (NEXT START)", &sms_vita_dualcore, kOnOff, 2, ON_OFF, nullptr},
-	{"overlap", "FRAME OVERLAP (MAY SHAKE)", &sms_vita_overlap, kOnOff, 2, ON_OFF, overlapChanged},
-	{"gl_thread", "GL THREAD (NEXT START)", &sms_vita_glthread, kOnOff, 2, ON_OFF, nullptr},
+	{"widescreen", "SCREEN (NEXT START)", &sms_vita_widescreen, kWide, 2, ASPECT, nullptr},
 	{"fast_shading", "FAST SHADING (NEXT START)", &sms_vita_fastshade, kFastShading, 3, OFF_ON_HALF, nullptr},
 	{"late_yield", "LATE FRAME: BACKGROUND", &sms_vita_late_yield, kLateYield, 3, PERCENT, lateYieldChanged},
+	{"heat_haze", "HEAT SHIMMER (NEXT START)", &sms_vita_heat_haze, kOnOff, 2, ON_OFF, nullptr},
+	{"dual_core", "DUAL CORE (NEXT START)", &sms_vita_dualcore, kOnFirst, 2, ON_OFF, nullptr},
+	{"overlap", "FRAME OVERLAP (MAY SHAKE)", &sms_vita_overlap, kOnOff, 2, ON_OFF, overlapChanged},
+	{"gl_thread", "GL THREAD (NEXT START)", &sms_vita_glthread, kOnOff, 2, ON_OFF, nullptr},
 };
-const int kCount = sizeof kItems / sizeof kItems[0];
+struct Menu {
+	const char* title;
+	const char* opened;  // for the log
+	const Item* items;
+	int count;
+	int selected;
+};
+Menu g_menus[2] = {
+	{"CHEATS", "cheat menu open", kCheats, int(sizeof kCheats / sizeof kCheats[0]), 0},
+	{"TESTING", "testing menu open", kTesting, int(sizeof kTesting / sizeof kTesting[0]), 0},
+};
 
-volatile bool g_open;
-volatile int g_selected;
+volatile int g_open = -1;  // the menu shown (-1: none)
 uint32_t g_prev;
 bool g_waitRelease;  // after closing: the buttons stay away from the game until let go
 
@@ -77,8 +95,9 @@ void save()
 	FILE* f = fopen(kFile, "w");
 	if (!f)
 		return;
-	for (const Item& it : kItems)
-		fprintf(f, "%s=%d\n", it.key, *it.value);
+	for (const Menu& m : g_menus)
+		for (int i = 0; i < m.count; i++)
+			fprintf(f, "%s=%d\n", m.items[i].key, *m.items[i].value);
 	fclose(f);
 }
 
@@ -205,32 +224,41 @@ extern "C" bool sms_vita_menu_pad(uint32_t buttons)
 {
 	const uint32_t pressed = buttons & ~g_prev;
 	g_prev = buttons;
-	if (!g_open) {
+	if (g_open < 0) {
 		if (g_waitRelease) {
-			if (buttons & (SCE_CTRL_CIRCLE | SCE_CTRL_LEFT | SCE_CTRL_CROSS))
+			if (buttons & (SCE_CTRL_CIRCLE | SCE_CTRL_SQUARE | SCE_CTRL_LEFT | SCE_CTRL_RIGHT | SCE_CTRL_CROSS))
 				return true;
 			g_waitRelease = false;
 		}
-		if ((buttons & SCE_CTRL_LEFT) && (buttons & SCE_CTRL_CIRCLE) && (pressed & (SCE_CTRL_LEFT | SCE_CTRL_CIRCLE))) {
-			g_open = true;
-			fprintf(stderr, "[vita] cheat menu open\n");
-			return true;
-		}
-		return false;
+		int open = -1;
+		if ((buttons & SCE_CTRL_LEFT) && (buttons & SCE_CTRL_CIRCLE) && (pressed & (SCE_CTRL_LEFT | SCE_CTRL_CIRCLE)))
+			open = 0;
+		else if ((buttons & SCE_CTRL_RIGHT) && (buttons & SCE_CTRL_SQUARE) &&
+		         (pressed & (SCE_CTRL_RIGHT | SCE_CTRL_SQUARE)))
+			open = 1;
+		if (open < 0)
+			return false;
+		g_open = open;
+		fprintf(stderr, "[vita] %s\n", g_menus[open].opened);
+		// the buttons that opened it stay down: no change until let go
+		g_prev = buttons;
+		g_waitRelease = false;
+		return true;
 	}
+	Menu& m = g_menus[g_open];
 	if (pressed & SCE_CTRL_CIRCLE) {
-		g_open = false;
+		g_open = -1;
 		g_waitRelease = true;
 		return true;
 	}
 	if (pressed & SCE_CTRL_UP)
-		g_selected = (g_selected + kCount - 1) % kCount;
+		m.selected = (m.selected + m.count - 1) % m.count;
 	if (pressed & SCE_CTRL_DOWN)
-		g_selected = (g_selected + 1) % kCount;
+		m.selected = (m.selected + 1) % m.count;
 	if (pressed & (SCE_CTRL_CROSS | SCE_CTRL_RIGHT))
-		step(kItems[g_selected], 1);
+		step(m.items[m.selected], 1);
 	if (pressed & SCE_CTRL_LEFT)
-		step(kItems[g_selected], -1);
+		step(m.items[m.selected], -1);
 	return true;
 }
 
@@ -246,8 +274,11 @@ extern "C" void sms_vita_menu_load(void)
 		if (!eq)
 			continue;
 		*eq = '\0';
-		for (const Item& it : kItems)
-			if (!strcmp(line, it.key)) {
+		for (const Menu& m : g_menus)
+			for (int k = 0; k < m.count; k++) {
+				const Item& it = m.items[k];
+				if (strcmp(line, it.key))
+					continue;
 				const int v = atoi(eq + 1);
 				for (int i = 0; i < it.count; i++)
 					if (it.choices[i] == v)
@@ -262,8 +293,10 @@ extern "C" void sms_vita_menu_load(void)
 // Right before the swap, into the screen (vita_gl.cpp).
 extern "C" void sms_vita_menu_draw(void)
 {
-	if (!g_open)
+	const int open = g_open;
+	if (open < 0)
 		return;
+	const Menu& m = g_menus[open];
 	GLint fb = 0, box[4];
 	GLfloat cc[4];
 	GLboolean cm[4];
@@ -278,37 +311,39 @@ extern "C" void sms_vita_menu_draw(void)
 	glEnable(GL_SCISSOR_TEST);
 
 	const int x0 = 24, y0 = 56, pad = 12, valueCol = 26 * kCellW;
-	const int w = valueCol + 4 * kCellW + 2 * pad, h = (kCount + 3) * kLineH + 2 * pad;
+	const int w = valueCol + 4 * kCellW + 2 * pad, h = (m.count + 3) * kLineH + 2 * pad;
 	color(0.05f, 0.05f, 0.12f);
 	rect(x0, y0, w, h);
 	color(0.95f, 0.75f, 0.1f);
-	text(x0 + pad, y0 + pad, "CHEATS");
-	const int sel = g_selected;
-	for (int i = 0; i < kCount; i++) {
+	text(x0 + pad, y0 + pad, m.title);
+	for (int i = 0; i < m.count; i++) {
+		const Item& it = m.items[i];
 		const int y = y0 + pad + (i + 1) * kLineH + kLineH / 2;
-		if (i == sel) {
+		if (i == m.selected) {
 			color(0.2f, 0.3f, 0.6f);
 			rect(x0 + pad / 2, y - 3, w - pad, kLineH);
 		}
 		color(1.0f, 1.0f, 1.0f);
-		text(x0 + pad, y, kItems[i].label);
+		text(x0 + pad, y, it.label);
 		char v[8];
-		if (kItems[i].shown == ON_OFF)
-			snprintf(v, sizeof v, "%s", *kItems[i].value ? "ON" : "OFF");
-		else if (kItems[i].shown == OFF_ON_HALF)
-			snprintf(v, sizeof v, "%s", *kItems[i].value == 2 ? "HALF" : *kItems[i].value ? "ON" : "OFF");
-		else if (kItems[i].shown == PERCENT)
-			snprintf(v, sizeof v, "%d%%", *kItems[i].value);
+		if (it.shown == ON_OFF)
+			snprintf(v, sizeof v, "%s", *it.value ? "ON" : "OFF");
+		else if (it.shown == OFF_ON_HALF)
+			snprintf(v, sizeof v, "%s", *it.value == 2 ? "HALF" : *it.value ? "ON" : "OFF");
+		else if (it.shown == ASPECT)
+			snprintf(v, sizeof v, "%s", *it.value ? "16:9" : "4:3");
+		else if (it.shown == PERCENT)
+			snprintf(v, sizeof v, "%d%%", *it.value);
 		else
-			snprintf(v, sizeof v, "X%d", *kItems[i].value);
-		if (*kItems[i].value != kItems[i].choices[0])
+			snprintf(v, sizeof v, "X%d", *it.value);
+		if (*it.value != it.choices[0])  // changed from the default
 			color(0.4f, 1.0f, 0.4f);
 		else
 			color(0.6f, 0.6f, 0.6f);
 		text(x0 + pad + valueCol, y, v);
 	}
 	color(0.7f, 0.7f, 0.7f);
-	text(x0 + pad, y0 + pad + (kCount + 2) * kLineH, "CROSS: CHANGE   CIRCLE: CLOSE");
+	text(x0 + pad, y0 + pad + (m.count + 2) * kLineH, "CROSS: CHANGE   CIRCLE: CLOSE");
 
 	glClearColor(cc[0], cc[1], cc[2], cc[3]);
 	glScissor(box[0], box[1], box[2], box[3]);

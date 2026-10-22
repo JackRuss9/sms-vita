@@ -136,7 +136,7 @@ extern "C" int port_cheat_god_mode, port_cheat_infinite_fludd, port_cheat_infini
 
 extern "C" int sms_vita_show_fps;          // vita_gl.cpp
 extern "C" int sms_vita_scale_pct, sms_vita_dualcore, sms_vita_glthread, sms_vita_fastshade,
-	sms_vita_late_yield;  // vita_menu.cpp
+	sms_vita_late_yield, sms_vita_widescreen, sms_vita_heat_haze;  // vita_menu.cpp
 extern "C" void sms_vita_menu_load(void);  // vita_menu.cpp
 
 static int env_int(const char* name, int def)
@@ -166,7 +166,12 @@ static void set_cheats()
 		const int pct = s && *s ? int(atof(s) * 100.0 + 0.5) : 0;
 		sms_vita_late_yield = pct >= 18 ? 25 : pct >= 5 ? 10 : 0;
 	}
-	sms_vita_menu_load();  // the cheat menu's saved choices win
+	{  // SMS_WIDESCREEN=0 (or 4:3, off): the GameCube's 4:3
+		const char* w = getenv("SMS_WIDESCREEN");
+		sms_vita_widescreen = !(w && (!strcmp(w, "0") || !strcmp(w, "4:3") || !strcmp(w, "off")));
+	}
+	sms_vita_heat_haze = env_int("SMS_HEAT_HAZE", 0) != 0;
+	sms_vita_menu_load();  // the menus' saved choices win
 	// the menu's resolution and dual core, for the renderer and sms_gx
 	char scale[16];
 	snprintf(scale, sizeof scale, "%.3f", sms_vita_scale_pct / 100.0);
@@ -179,11 +184,20 @@ static void set_cheats()
 	char share[16];
 	snprintf(share, sizeof share, "%.2f", sms_vita_late_yield / 100.0);
 	setenv("SMS_VI_LATE_YIELD", share, 1);
+	if (!sms_vita_widescreen)
+		setenv("SMS_WIDESCREEN", "0", 1);
+	else {
+		const char* w = getenv("SMS_WIDESCREEN");
+		if (!w || !*w || !strcmp(w, "0") || !strcmp(w, "4:3") || !strcmp(w, "off"))
+			setenv("SMS_WIDESCREEN", "16:9", 1);
+	}
+	setenv("SMS_HEAT_HAZE", sms_vita_heat_haze ? "1" : "0", 1);
 	fprintf(stderr,
 	        "[vita] settings: resolution %d%%, dual core %s, GL thread %s, fast shading %s, late frame background "
-	        "%d%%, fps shown %d\n",
+	        "%d%%, screen %s, heat shimmer %s, fps shown %d\n",
 	        sms_vita_scale_pct, sms_vita_dualcore ? "on" : "off", sms_vita_glthread ? "on" : "off",
 	        sms_vita_fastshade == 2 ? "half" : sms_vita_fastshade ? "on" : "off", sms_vita_late_yield,
+	        sms_vita_widescreen ? "16:9" : "4:3", sms_vita_heat_haze ? "on" : "off",
 	        sms_vita_show_fps);
 	if (port_cheat_god_mode || port_cheat_infinite_fludd || port_cheat_infinite_lives || port_cheat_moon_jump ||
 	    port_cheat_jump_height != 1)
