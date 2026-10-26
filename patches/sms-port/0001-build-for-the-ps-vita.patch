@@ -341,6 +341,57 @@ index 0000000..430ad4a
 + 	if (Initialized) {
 + 		while (TRUE) {
 + 			void* tex = PopUsedTextureSet();
+diff --git a/decomp-patches/zzzzzzzz-vita-93-matdl-timer.patch b/decomp-patches/zzzzzzzz-vita-93-matdl-timer.patch
+new file mode 100644
+index 0000000..2d583ea
+--- /dev/null
++++ b/decomp-patches/zzzzzzzz-vita-93-matdl-timer.patch
+@@ -0,0 +1,45 @@
++Reason: PS Vita profiling: time materials' display-list building (sms-vita vita/src/vita_perf.cpp, "mat DL"); nothing changes elsewhere.
++--- a/libs/JSystem/src/J3D/J3DGraphAnimator/J3DJoint.cpp	2026-10-26 19:15:55.788988332 +0100
+++++ b/libs/JSystem/src/J3D/J3DGraphAnimator/J3DJoint.cpp	2026-10-26 19:16:06.296724762 +0100
++@@ -7,6 +7,20 @@
++ #include <JSystem/J3D/J3DGraphBase/J3DDrawBuffer.hpp>
++ #include <JSystem/J3D/J3DGraphBase/J3DShape.hpp>
++ #include <JSystem/J3D/J3DGraphAnimator/J3DMaterialAnm.hpp>
+++#ifdef __vita__
+++// sms-vita: time spent building materials' display lists ("mat DL" in the
+++// perf report, vita/src/vita_perf.cpp stage 15)
+++extern "C" unsigned long long sms_vita_prof_now(void);
+++extern "C" void sms_vita_prof_add(int stage, unsigned long long since);
+++#define SMS_VITA_MATDL(stmt)                                          \
+++	do {                                                              \
+++		const unsigned long long sms_vita_t0_ = sms_vita_prof_now();  \
+++		stmt;                                                         \
+++		sms_vita_prof_add(15, sms_vita_t0_);                          \
+++	} while (0)
+++#else
+++#define SMS_VITA_MATDL(stmt) stmt
+++#endif
++ 
++ void J3DMtxCalcAnm::calc(u16 jntNo)
++ {
++@@ -311,9 +325,9 @@
++ 			if (matPacket->entry(drawBuffer)) {
++ 				j3dSys.setMatPacket(matPacket);
++ 				if (!mesh->getSomeFlag())
++-					mesh->makeDisplayList();
+++					SMS_VITA_MATDL(mesh->makeDisplayList());
++ 				else
++-					mesh->safeMakeDisplayList();
+++					SMS_VITA_MATDL(mesh->safeMakeDisplayList());
++ 			}
++ 			mesh = mesh->getNext();
++ 		}
++@@ -379,7 +393,7 @@
++ 			if (r) {
++ 				j3dSys.setMatPacket(matPacket);
++ 				J3DDrawBuffer::entryNum++;
++-				mesh->makeDisplayList();
+++				SMS_VITA_MATDL(mesh->makeDisplayList());
++ 			}
++ 			mesh = mesh->getNext();
++ 		}
 diff --git a/ext/multiplayer/net/mp_socket.cpp b/ext/multiplayer/net/mp_socket.cpp
 index 92fc44f..24d98c5 100644
 --- a/ext/multiplayer/net/mp_socket.cpp
@@ -636,7 +687,7 @@ index 1cc2e06..b0b39db 100644
  if(WIN32)
      # HDR output: a Direct3D 11 swap chain shares the frame with OpenGL (gx_hdr.cpp)
 diff --git a/platform/gx/include/sms_gx/gx_pc.h b/platform/gx/include/sms_gx/gx_pc.h
-index 437933e..683f89e 100644
+index 437933e..95266bd 100644
 --- a/platform/gx/include/sms_gx/gx_pc.h
 +++ b/platform/gx/include/sms_gx/gx_pc.h
 @@ -98,6 +98,20 @@ void sms_gx_rumble_shutdown(void);
@@ -660,6 +711,14 @@ index 437933e..683f89e 100644
  
  /* Before endian conversion, discover HD replacements in BTI, J3D TEX1 and
   * JPA resources. Thread-safe; hashes synchronously and keeps no game pointers.
+@@ -252,6 +266,7 @@ void GXPC_SetIdleClock(double (*idleSeconds)(void));
+  * magnified by scale. Call between GXPC_PresentXFB and the swap.
+  * rgba = NULL reuses the last uploaded panel (w and h must match). */
+ void GXPC_DrawOverlay(const uint8_t* rgba, int w, int h, int x, int y, int scale, int winW, int winH);
++void GXPC_DrawVitaPanel(const uint8_t* rgba, int w, int h, int x, int y);  /* sms-vita menus (null: last bitmap) */
+ /* Debug overlay (backtick in the window): toggle, and draw it before a swap. */
+ void GXPC_OverlayToggle(void);
+ void GXPC_OverlayDraw(int winW, int winH);
 diff --git a/platform/gx/src/gx_api.cpp b/platform/gx/src/gx_api.cpp
 index 0568a7f..5403550 100644
 --- a/platform/gx/src/gx_api.cpp
@@ -2638,7 +2697,7 @@ index 86098b1..e47fd0d 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..2d004cc 100644
+index 0ec1bf2..cf9e04a 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -50,6 +50,14 @@ static bool statsEnv() {
@@ -3982,7 +4041,7 @@ index 0ec1bf2..2d004cc 100644
  double GXPC_GxSeconds(void) { return s_gxSeconds + g_decodeSeconds; }
  
  void GXPC_GetTimes(GXPCTimes* out) {
-@@ -3020,6 +3732,25 @@ void GXPC_GetTimes(GXPCTimes* out) {
+@@ -3020,11 +3732,35 @@ void GXPC_GetTimes(GXPCTimes* out) {
  }
  
  void GXPC_SetDetailedTimers(int on) { g_gxStats = on || statsEnv(); }
@@ -4008,6 +4067,95 @@ index 0ec1bf2..2d004cc 100644
  void GXPC_SetIdleClock(double (*idleSeconds)(void)) { s_idleClock = idleSeconds; }
  
  void GXPC_DrawOverlay(const uint8_t* rgba, int w, int h, int x, int y, int scale, int winW, int winH) {
+     drawOverlayPanel(OVERLAY_DEBUG, rgba, w, h, x, y, scale, winW, winH);
+ }
++// sms-vita's menus: a bitmap drawn over the screen right before the swap
++// (rgba null: the one uploaded last time).
++void GXPC_DrawVitaPanel(const uint8_t* rgba, int w, int h, int x, int y) {
++    drawOverlayPanel(OVERLAY_CHEAT_MENU, rgba, w, h, x, y, 1, 960, 544);
++}
+ 
+ }  // extern "C"
+ 
+@@ -3059,8 +3795,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
+     }
+ }
+ 
++#ifdef __vita__
++// The Vita's version: a Cg program over s_copyVao's quad (no gl_VertexID),
++// drawn into the screen right before the swap. The GL state cache is
++// invalidated, so the renderer sets its own state again at its next draw;
++// only what it does not track is put back.
++static void drawOverlayPanelVita(OverlaySlot slot, const uint8_t* rgba, int w, int h, int x, int y, int scale, int winW,
++                                 int winH) {
++    if (!s_overlayProg) {
++        static const char* vs = R"(
++void main(float2 a_quad, uniform float4 u_rect, uniform float2 u_window, out float4 gl_Position : POSITION,
++          out float2 v_uv : TEXCOORD0) {
++  v_uv = float2(a_quad.x, 1.0 - a_quad.y);
++  gl_Position = float4((u_rect.xy + a_quad * u_rect.zw) / u_window * 2.0 - 1.0, 0.0, 1.0);
++}
++)";
++        static const char* fs = R"(
++float4 main(float2 v_uv : TEXCOORD0, uniform sampler2D u_color) : COLOR { return tex2D(u_color, v_uv); }
++)";
++        s_overlayProg = compileProgram(vs, fs);
++        s_overlayRect = glGetUniformLocation(s_overlayProg, "u_rect");
++        s_overlayWindow = glGetUniformLocation(s_overlayProg, "u_window");
++    }
++    glActiveTexture(GL_TEXTURE0);
++    if (!s_overlayTex[slot]) {
++        glGenTextures(1, &s_overlayTex[slot]);
++        glBindTexture(GL_TEXTURE_2D, s_overlayTex[slot]);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++    } else {
++        glBindTexture(GL_TEXTURE_2D, s_overlayTex[slot]);
++    }
++    if (rgba) {
++        if (w != s_overlayW[slot] || h != s_overlayH[slot]) {
++            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
++            s_overlayW[slot] = w;
++            s_overlayH[slot] = h;
++        } else {
++            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
++        }
++    }
++    glDisable(GL_SCISSOR_TEST);
++    glDisable(GL_DEPTH_TEST);
++    glDisable(GL_STENCIL_TEST);
++    glDisable(GL_CULL_FACE);
++    glEnable(GL_BLEND);
++    glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
++    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
++    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
++    glBindFramebuffer(GL_FRAMEBUFFER, 0);
++    glViewport(0, 0, winW, winH);
++    glUseProgram(s_overlayProg);
++    glUniform1i(glGetUniformLocation(s_overlayProg, "u_color"), 0);
++    glBindVertexArray(s_copyVao);
++    float rect[4] = {float(x), float(winH - y - h * scale), float(w * scale), float(h * scale)};
++    float window[2] = {float(winW), float(winH)};
++    glUniform4fv(s_overlayRect, 1, rect);
++    glUniform2fv(s_overlayWindow, 1, window);
++    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
++    glBindVertexArray(s_vao);
++    glUseProgram(0);
++}
++#endif
++
+ void gx::drawOverlayPanel(OverlaySlot slot, const uint8_t* rgba, int w, int h, int x, int y, int scale, int winW, int winH) {
+     if (!s_ready || w <= 0 || h <= 0) return;
++#ifdef __vita__
++    if (!rgba && (!s_overlayTex[slot] || w != s_overlayW[slot] || h != s_overlayH[slot])) return;
++    flushBatch();
++    glcInvalidate();
++    drawOverlayPanelVita(slot, rgba, w, h, x, y, scale, winW, winH);
++    return;
++#endif
+     if (!rgba && (!s_overlayTex[slot] || w != s_overlayW[slot] || h != s_overlayH[slot])) return;
+     flushBatch();
+     glcInvalidate();
 diff --git a/platform/gx/src/gx_savestate_overlay.cpp b/platform/gx/src/gx_savestate_overlay.cpp
 index 857db8f..b34d5e4 100644
 --- a/platform/gx/src/gx_savestate_overlay.cpp

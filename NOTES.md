@@ -352,4 +352,12 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   9.4-10.5/16.1-17.5, on 9.4-10.5/14-16.5; layout 0 off 9.4-10.2/13.1-13.7,
   on 8.2-9.2/10.2-12.5. The music "really much better" with it on in both.
   Defaults now: thread layout 1, sound preemption on.
+- Menus drawn into a bitmap (redrawn only when what they show changes) and
+  put on the screen as one textured quad (GXPC_DrawVitaPanel ->
+  drawOverlayPanel's Vita path: a Cg program over s_copyVao, the GL cache
+  invalidated): the clears cost the render thread ~100 ms a frame.
+- "(mat DL)" stage (decomp-patches zzzzzzzz-vita-93): the normal build's time
+  in J3DMaterial::makeDisplayList from J3DJoint::entryIn, to size the J3D work
+  without the profiler's distortion. With SMS_GX_ZONES=1 the render thread's
+  zones show where its time goes, also undistorted.
 

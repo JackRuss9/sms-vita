@@ -40,7 +40,10 @@ const char* const kStages[] = {"hits",   "move",   "unk30", "movement", "anim", 
                                "(swap)",
                                // port_vi_frame_wait (sms-port vi.cpp), between frames: all of it, and
                                // the late frame's share given to lower-priority threads
-                               "(frame wait)", "(late yield)"};
+                               "(frame wait)", "(late yield)",
+                               // J3D materials' display lists (decomp-patches zzzzzzzz-vita-93),
+                               // inside "gx list"/"anim" above
+                               "(mat DL)"};
 constexpr int kSwapStage = 12;
 constexpr int kStageCount = sizeof kStages / sizeof kStages[0];
 std::atomic<uint64_t> g_stage[kStageCount];

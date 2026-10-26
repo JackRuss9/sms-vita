@@ -198,10 +198,22 @@ const uint8_t* glyph(char c)
 
 const int kScale = 2, kCellW = 6 * kScale, kLineH = 10 * kScale;
 
-void rect(int x, int y, int w, int h)  // y from the top of the 960x544 screen
+// The menu is drawn into a bitmap (only when what it shows changes) that the
+// renderer puts on the screen as one textured quad (GXPC_DrawVitaPanel): as
+// a few thousand scissored clears it cost the render thread ~100 ms a frame.
+const int kBmpMax = 512;
+uint32_t g_bmp[kBmpMax * kBmpMax];
+int g_bmpW, g_bmpH, g_orgX, g_orgY;  // its size, and its top left on the screen
+uint32_t g_color = 0xFFFFFFFF;
+
+void rect(int x, int y, int w, int h)  // screen coordinates, y from the top
 {
-	glScissor(x, 544 - y - h, w, h);
-	glClear(GL_COLOR_BUFFER_BIT);
+	x -= g_orgX;
+	y -= g_orgY;
+	const int x1 = x + w < g_bmpW ? x + w : g_bmpW, y1 = y + h < g_bmpH ? y + h : g_bmpH;
+	for (int yy = y < 0 ? 0 : y; yy < y1; yy++)
+		for (int xx = x < 0 ? 0 : x; xx < x1; xx++)
+			g_bmp[yy * g_bmpW + xx] = g_color;
 }
 
 void text(int x, int y, const char* s)
@@ -225,7 +237,11 @@ void text(int x, int y, const char* s)
 	}
 }
 
-void color(float r, float g, float b) { glClearColor(r, g, b, 1.0f); }
+void color(float r, float g, float b, float a = 1.0f)  // RGBA bytes in memory order
+{
+	g_color = uint32_t(r * 255.0f + 0.5f) | uint32_t(g * 255.0f + 0.5f) << 8 | uint32_t(b * 255.0f + 0.5f) << 16 |
+	          uint32_t(a * 255.0f + 0.5f) << 24;
+}
 
 } // namespace
 
@@ -301,6 +317,8 @@ extern "C" void sms_vita_menu_load(void)
 	fclose(f);
 }
 
+extern "C" void GXPC_DrawVitaPanel(const uint8_t* rgba, int w, int h, int x, int y);  // sms-port gx_render.cpp
+
 // Right before the swap, into the screen (vita_gl.cpp).
 extern "C" void sms_vita_menu_draw(void)
 {
@@ -308,61 +326,57 @@ extern "C" void sms_vita_menu_draw(void)
 	if (open < 0)
 		return;
 	const Menu& m = g_menus[open];
-	GLint fb = 0, box[4];
-	GLfloat cc[4];
-	GLboolean cm[4];
-	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fb);
-	const GLboolean sc = glIsEnabled(GL_SCISSOR_TEST);
-	glGetIntegerv(GL_SCISSOR_BOX, box);
-	glGetFloatv(GL_COLOR_CLEAR_VALUE, cc);
-	glGetBooleanv(GL_COLOR_WRITEMASK, cm);
-	if (fb)
-		glBindFramebuffer(GL_FRAMEBUFFER, 0);
-	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-	glEnable(GL_SCISSOR_TEST);
-
 	const int x0 = 24, y0 = 56, pad = 12, valueCol = 26 * kCellW;
 	const int w = valueCol + 4 * kCellW + 2 * pad, h = (m.count + 3) * kLineH + 2 * pad;
-	color(0.05f, 0.05f, 0.12f);
-	rect(x0, y0, w, h);
-	color(0.95f, 0.75f, 0.1f);
-	text(x0 + pad, y0 + pad, m.title);
-	for (int i = 0; i < m.count; i++) {
-		const Item& it = m.items[i];
-		const int y = y0 + pad + (i + 1) * kLineH + kLineH / 2;
-		if (i == m.selected) {
-			color(0.2f, 0.3f, 0.6f);
-			rect(x0 + pad / 2, y - 3, w - pad, kLineH);
+	// what the bitmap shows: redrawn only when this changes
+	static uint32_t lastKey = 0;
+	uint32_t key = 2166136261u;
+	auto mix = [&key](uint32_t v) { key = (key ^ v) * 16777619u; };
+	mix(uint32_t(open));
+	mix(uint32_t(m.selected));
+	for (int i = 0; i < m.count; i++)
+		mix(uint32_t(*m.items[i].value));
+	const bool redraw = key != lastKey || g_bmpW != w || g_bmpH != h;
+	if (redraw) {
+		lastKey = key;
+		g_bmpW = w;
+		g_bmpH = h;
+		g_orgX = x0;
+		g_orgY = y0;
+		color(0.05f, 0.05f, 0.12f, 0.92f);
+		rect(x0, y0, w, h);
+		color(0.95f, 0.75f, 0.1f);
+		text(x0 + pad, y0 + pad, m.title);
+		for (int i = 0; i < m.count; i++) {
+			const Item& it = m.items[i];
+			const int y = y0 + pad + (i + 1) * kLineH + kLineH / 2;
+			if (i == m.selected) {
+				color(0.2f, 0.3f, 0.6f);
+				rect(x0 + pad / 2, y - 3, w - pad, kLineH);
+			}
+			color(1.0f, 1.0f, 1.0f);
+			text(x0 + pad, y, it.label);
+			char v[8];
+			if (it.shown == ON_OFF)
+				snprintf(v, sizeof v, "%s", *it.value ? "ON" : "OFF");
+			else if (it.shown == OFF_ON_HALF)
+				snprintf(v, sizeof v, "%s", *it.value == 2 ? "HALF" : *it.value ? "ON" : "OFF");
+			else if (it.shown == ASPECT)
+				snprintf(v, sizeof v, "%s", *it.value ? "16:9" : "4:3");
+			else if (it.shown == NUMBER)
+				snprintf(v, sizeof v, "%d", *it.value);
+			else if (it.shown == PERCENT)
+				snprintf(v, sizeof v, "%d%%", *it.value);
+			else
+				snprintf(v, sizeof v, "X%d", *it.value);
+			if (*it.value != it.choices[0])  // changed from the default
+				color(0.4f, 1.0f, 0.4f);
+			else
+				color(0.6f, 0.6f, 0.6f);
+			text(x0 + pad + valueCol, y, v);
 		}
-		color(1.0f, 1.0f, 1.0f);
-		text(x0 + pad, y, it.label);
-		char v[8];
-		if (it.shown == ON_OFF)
-			snprintf(v, sizeof v, "%s", *it.value ? "ON" : "OFF");
-		else if (it.shown == OFF_ON_HALF)
-			snprintf(v, sizeof v, "%s", *it.value == 2 ? "HALF" : *it.value ? "ON" : "OFF");
-		else if (it.shown == ASPECT)
-			snprintf(v, sizeof v, "%s", *it.value ? "16:9" : "4:3");
-		else if (it.shown == NUMBER)
-			snprintf(v, sizeof v, "%d", *it.value);
-		else if (it.shown == PERCENT)
-			snprintf(v, sizeof v, "%d%%", *it.value);
-		else
-			snprintf(v, sizeof v, "X%d", *it.value);
-		if (*it.value != it.choices[0])  // changed from the default
-			color(0.4f, 1.0f, 0.4f);
-		else
-			color(0.6f, 0.6f, 0.6f);
-		text(x0 + pad + valueCol, y, v);
+		color(0.7f, 0.7f, 0.7f);
+		text(x0 + pad, y0 + pad + (m.count + 2) * kLineH, "CROSS: CHANGE   CIRCLE: CLOSE");
 	}
-	color(0.7f, 0.7f, 0.7f);
-	text(x0 + pad, y0 + pad + (m.count + 2) * kLineH, "CROSS: CHANGE   CIRCLE: CLOSE");
-
-	glClearColor(cc[0], cc[1], cc[2], cc[3]);
-	glScissor(box[0], box[1], box[2], box[3]);
-	if (!sc)
-		glDisable(GL_SCISSOR_TEST);
-	glColorMask(cm[0], cm[1], cm[2], cm[3]);
-	if (fb)
-		glBindFramebuffer(GL_FRAMEBUFFER, fb);
+	GXPC_DrawVitaPanel(redraw ? reinterpret_cast<const uint8_t*>(g_bmp) : nullptr, w, h, x0, y0);
 }
