@@ -136,7 +136,7 @@ extern "C" int port_cheat_god_mode, port_cheat_infinite_fludd, port_cheat_infini
 
 extern "C" int sms_vita_show_fps;          // vita_gl.cpp
 extern "C" int sms_vita_scale_pct, sms_vita_dualcore, sms_vita_glthread, sms_vita_fastshade,
-	sms_vita_late_yield, sms_vita_widescreen, sms_vita_heat_haze, sms_vita_thread_layout;  // vita_menu.cpp
+	sms_vita_late_yield, sms_vita_widescreen, sms_vita_heat_haze, sms_vita_thread_layout, sms_vita_gpu_buffers;  // vita_menu.cpp
 extern "C" void sms_vita_menu_load(void);  // vita_menu.cpp
 extern "C" int sms_vita_sound_waits;              // vita_menu.cpp
 extern "C" void GXPC_SetYieldInWaits(int on);     // sms-port gx_dualcore.cpp
@@ -178,6 +178,9 @@ static void set_cheats()
 	sms_vita_thread_layout = env_int("SMS_VITA_THREAD_LAYOUT", 1);
 	if (sms_vita_thread_layout < 0 || sms_vita_thread_layout > 2)
 		sms_vita_thread_layout = 0;
+	sms_vita_gpu_buffers = env_int("SMS_VITA_GPU_BUFFERS", 1);
+	if (sms_vita_gpu_buffers != 2 && sms_vita_gpu_buffers != 4)
+		sms_vita_gpu_buffers = 1;
 	sms_vita_menu_load();  // the menus' saved choices win
 	GXPC_SetYieldInWaits(sms_vita_sound_waits);
 	GXPC_SetPreemptPoints(sms_vita_sound_preempt);
@@ -208,11 +211,11 @@ static void set_cheats()
 	}
 	fprintf(stderr,
 	        "[vita] settings: resolution %d%%, dual core %s, GL thread %s, fast shading %s, late frame background "
-	        "%d%%, screen %s, heat shimmer %s, thread layout %d, fps shown %d\n",
+	        "%d%%, screen %s, heat shimmer %s, thread layout %d, GPU buffers x%d, fps shown %d\n",
 	        sms_vita_scale_pct, sms_vita_dualcore ? "on" : "off", sms_vita_glthread ? "on" : "off",
 	        sms_vita_fastshade == 2 ? "half" : sms_vita_fastshade ? "on" : "off", sms_vita_late_yield,
 	        sms_vita_widescreen ? "16:9" : "4:3", sms_vita_heat_haze ? "on" : "off", sms_vita_thread_layout,
-	        sms_vita_show_fps);
+	        sms_vita_gpu_buffers, sms_vita_show_fps);
 	if (port_cheat_god_mode || port_cheat_infinite_fludd || port_cheat_infinite_lives || port_cheat_moon_jump ||
 	    port_cheat_jump_height != 1)
 		fprintf(stderr, "[vita] cheats: health %d, water %d, lives %d, moon jump %d, jump height x%d\n",

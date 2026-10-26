@@ -27,6 +27,9 @@ struct GXPCStats {
 extern "C" void GXPC_GetTimes(GXPCTimes* out);
 extern "C" void GXPC_SetDetailedTimers(int on);
 extern "C" void GXPC_GetLastFrameStats(GXPCStats* out);
+// vitaGL's own draw timers (vita/vitagl-patches/0006): its set-up of each
+// draw, and the time in sceGxmDraw (long when the GPU's buffers are full).
+extern "C" void vglSmsDrawTimes(uint64_t* setup_us, uint64_t* gxm_us, uint32_t* draws);
 extern "C" int GXPC_GetZones(const char** names, double* seconds, unsigned* calls, int max);
 extern "C" void GXPC_GetDualCoreTimes(double* busy, double* wait, double* megabytes, uint32_t* syncs);
 
@@ -198,6 +201,14 @@ int report_thread(SceSize, void*)
 		if (su < (int)sizeof stages)
 			snprintf(stages + su, sizeof stages - su, "; stages %.1f of %.1f ms", sum, 1000.0 * seconds / nf);
 		fprintf(stderr, "%s\n", stages);
+		{
+			uint64_t setupUs = 0, gxmUs = 0;
+			uint32_t draws = 0;
+			vglSmsDrawTimes(&setupUs, &gxmUs, &draws);
+			if (draws)
+				fprintf(stderr, "[vita] vitaGL per frame: draw set-up %.1f ms, sceGxmDraw %.1f ms, %.0f draws\n",
+				        setupUs / 1000.0 / nf, gxmUs / 1000.0 / nf, (double)draws / nf);
+		}
 		// SMS_GX_ZONES=1: the graphics layer's zones, per displayed frame
 		{
 			const char* zn[32];

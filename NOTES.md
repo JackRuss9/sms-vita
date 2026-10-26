@@ -269,6 +269,24 @@ SMS_VITA_DUALCORE, default on, Vita only):
   read a frame late (flicker); compare with SMS_VITA_DUALCORE=0.
 - Perf line: "[vita] dual core: render thread N% busy, ms/frame; game
   waited ms/frame; KiB/frame of commands; syncs/frame".
+- Texture bind memo (gx_texture.cpp, s_bindMemo + s_texEpoch): the textures
+  zone at the statue 9.0 -> ~6.8 ms per frame; fps unchanged (statue ~9.5,
+  sea ~14.5 at 4:3 75%).
+
+## Direct GXM (option 1), stage 1: where vitaGL's draw time goes
+- At the statue the render thread spends ~22 ms per frame inside vitaGL's
+  glDrawElements (~900 draws, ~24 us each). vita/vitagl-patches/0006 splits
+  it: vitaGL's set-up (shader/texture/uniform binding, vertex streams) and
+  the time inside sceGxmDraw, which is long only when a GXM ring or the
+  parameter buffer is full and the CPU waits for the GPU. Perf line:
+  "[vita] vitaGL per frame: draw set-up X ms, sceGxmDraw Y ms, N draws".
+- GPU BUFFERS (testing menu, next start; SMS_VITA_GPU_BUFFERS=1/2/4): the
+  VDM/vertex/fragment/USSE rings x2 or x4 and a 32 MiB parameter buffer
+  (default 16 MiB) via vglSet*BufferSize before vglInitExtended.
+- Next by the result: sceGxmDraw large -> buffers / fewer, bigger draws;
+  set-up large -> our own GXM draw path for the TEV programs (prebuilt
+  vertex/fragment programs per shader key, uniforms written straight into
+  sceGxmReserve*DefaultUniformBuffer, no GL state tracking).
 
 ## Options (env.txt)
 - SMS_ASPECT=stretch: the 4:3 picture over the whole screen.

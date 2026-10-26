@@ -29,6 +29,7 @@
 
 extern "C" SceGxmContext* gxm_context; // vitaGL's (gxm.c)
 extern "C" void* sms_vita_null_gl_get_proc(const char* name);
+extern "C" int sms_vita_gpu_buffers;  // vita_menu.cpp
 
 namespace {
 
@@ -442,6 +443,18 @@ extern "C" int sms_vita_gl_init(void)
 			vglUseCachedMem(GL_TRUE);
 			fprintf(stderr, "[vita] GL: cached memory for the GPU's data\n");
 		}
+	}
+	// GPU BUFFERS x2/x4 (testing menu): bigger GXM rings, and a 32 MiB
+	// parameter buffer (the default 16 MiB, when full, makes the GPU render
+	// the scene in parts and the CPU wait for it).
+	if (sms_vita_gpu_buffers == 2 || sms_vita_gpu_buffers == 4) {
+		const uint32_t n = (uint32_t)sms_vita_gpu_buffers;
+		vglSetVDMBufferSize(n * SCE_GXM_DEFAULT_VDM_RING_BUFFER_SIZE);
+		vglSetVertexBufferSize(n * SCE_GXM_DEFAULT_VERTEX_RING_BUFFER_SIZE);
+		vglSetFragmentBufferSize(n * SCE_GXM_DEFAULT_FRAGMENT_RING_BUFFER_SIZE);
+		vglSetUSSEBufferSize(n * SCE_GXM_DEFAULT_FRAGMENT_USSE_RING_BUFFER_SIZE);
+		vglSetParamBufferSize(32 * 1024 * 1024);
+		fprintf(stderr, "[vita] GL: GPU buffers x%u (parameter buffer 32 MiB)\n", n);
 	}
 	if (vglInitExtended(0, 960, 544, 32 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE))
 		fprintf(stderr, "[vita] GL: vitaGL lowered the screen resolution\n");

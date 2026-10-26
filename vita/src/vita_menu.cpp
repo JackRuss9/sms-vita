@@ -34,6 +34,7 @@ extern "C" int sms_vita_late_yield = 0;
 extern "C" int sms_vita_widescreen = 1;   // 16:9 (0: 4:3), at the next start
 extern "C" int sms_vita_heat_haze = 0;    // the heat-wave shimmer, at the next start
 extern "C" int sms_vita_thread_layout = 1;  // 1: DSP mixer off core 0; 2: also game threads on core 0 (next start)
+extern "C" int sms_vita_gpu_buffers = 1;  // GXM ring/parameter buffers x1, x2, x4 (next start)
 extern "C" int sms_vita_sound_waits = 1;
 extern "C" int sms_vita_sound_preempt = 1;  // GX calls as interrupt check points (the sound's turns)  // dual core: game threads (sound) run while GXDrawDone waits  // a late frame's share for background threads, percent
 
@@ -63,6 +64,7 @@ const int kFastShading[] = {1, 0, 2};  // the first of each list is the default
 const int kOnFirst[] = {1, 0};
 const int kLateYield[] = {0, 10, 25};
 const int kLayouts[] = {1, 0, 2};
+const int kGpuBuffers[] = {1, 2, 4};
 const Item kCheats[] = {
 	{"health", "INFINITE HEALTH", &port_cheat_god_mode, kOnOff, 2, ON_OFF, nullptr},
 	{"water", "INFINITE WATER", &port_cheat_infinite_fludd, kOnOff, 2, ON_OFF, nullptr},
@@ -80,6 +82,7 @@ const Item kTesting[] = {
 	{"sound_waits", "SOUND IN DRAW WAITS", &sms_vita_sound_waits, kOnFirst, 2, ON_OFF, soundWaitsChanged},
 	{"sound_preempt", "SOUND PREEMPTION", &sms_vita_sound_preempt, kOnFirst, 2, ON_OFF, soundPreemptChanged},
 	{"thread_layout", "THREAD LAYOUT (NEXT START)", &sms_vita_thread_layout, kLayouts, 3, NUMBER, nullptr},
+	{"gpu_buffers", "GPU BUFFERS (NEXT START)", &sms_vita_gpu_buffers, kGpuBuffers, 3, TIMES, nullptr},
 	{"heat_haze", "HEAT SHIMMER (NEXT START)", &sms_vita_heat_haze, kOnOff, 2, ON_OFF, nullptr},
 	{"dual_core", "DUAL CORE (NEXT START)", &sms_vita_dualcore, kOnFirst, 2, ON_OFF, nullptr},
 	{"overlap", "FRAME OVERLAP (MAY SHAKE)", &sms_vita_overlap, kOnOff, 2, ON_OFF, overlapChanged},

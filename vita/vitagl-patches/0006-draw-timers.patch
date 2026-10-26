@@ -1,0 +1,121 @@
+diff --git a/source/draw.c b/source/draw.c
+index e9e6c8c..722dc27 100644
+--- a/source/draw.c
++++ b/source/draw.c
+@@ -25,6 +25,39 @@
+ 
+ GLboolean prim_is_non_native = GL_FALSE; // Flag for when a primitive not supported natively by sceGxm is used
+ 
++// sms-vita: where a draw's time goes (read by the game's perf report through
++// vglSmsDrawTimes): the setup (program, textures, uniforms, vertex streams)
++// and sceGxmDraw itself, which waits when the GPU's ring buffers are full.
++static uint64_t sms_setup_us, sms_gxm_us;
++static uint32_t sms_draws;
++void vglSmsDrawTimes(uint64_t *setup_us, uint64_t *gxm_us, uint32_t *draws) {
++	*setup_us = sms_setup_us;
++	*gxm_us = sms_gxm_us;
++	*draws = sms_draws;
++	sms_setup_us = sms_gxm_us = 0;
++	sms_draws = 0;
++}
++static inline __attribute__((always_inline)) uint64_t sms_now(void) { return sceKernelGetProcessTimeWide(); }
++#define sceGxmDraw(...) \
++	do { \
++		const uint64_t sms_t0_ = sms_now(); \
++		sceGxmDraw(__VA_ARGS__); \
++		sms_gxm_us += sms_now() - sms_t0_; \
++		sms_draws++; \
++	} while (0)
++static inline __attribute__((always_inline)) GLboolean sms_timed_setup_e(uint16_t *idx_buf, GLsizei count, uint32_t top_idx, uint32_t base_idx, SceGxmIndexSource index_type) {
++	const uint64_t t0 = sms_now();
++	GLboolean r = sms_timed_setup_e(idx_buf, count, top_idx, base_idx, index_type);
++	sms_setup_us += sms_now() - t0;
++	return r;
++}
++static inline __attribute__((always_inline)) GLboolean sms_timed_setup_a(GLint first, GLsizei count, GLboolean instanced) {
++	const uint64_t t0 = sms_now();
++	GLboolean r = sms_timed_setup_a(first, count, instanced);
++	sms_setup_us += sms_now() - t0;
++	return r;
++}
++
+ #ifndef INDICES_DRAW_SPEEDHACK
+ #define setup_elements_indices(type_t) \
+ 	type_t *ptr; \
+@@ -173,7 +206,7 @@ void glDrawArrays(GLenum mode, GLint first, GLsizei count) {
+ 	GLboolean is_draw_legal = GL_TRUE;
+ 
+ 	if (cur_program != 0)
+-		is_draw_legal = _glDrawArrays_CustomShadersIMPL(first, count, GL_FALSE);
++		is_draw_legal = sms_timed_setup_a(first, count, GL_FALSE);
+ 	else {
+ 		if (!(ffp_vertex_attrib_state & (1 << 0)))
+ 			return;
+@@ -290,7 +323,7 @@ void glDrawArraysInstanced(GLenum mode, GLint first, GLsizei count, GLsizei prim
+ 	SceGxmPrimitiveType gxm_p;
+ 	gl_primitive_to_gxm(mode, gxm_p, count);
+ 	scene_reset();
+-	GLboolean is_draw_legal = _glDrawArrays_CustomShadersIMPL(first, count, GL_TRUE);
++	GLboolean is_draw_legal = sms_timed_setup_a(first, count, GL_TRUE);
+ 
+ #ifndef SKIP_ERROR_HANDLING
+ 	if (is_draw_legal)
+@@ -365,7 +398,7 @@ void glDrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid *gl_in
+ 	}
+ 	
+ 	if (cur_program != 0)
+-		is_draw_legal = _glDrawElements_CustomShadersIMPL(src, count, 0, 0, type != GL_UNSIGNED_INT ? SCE_GXM_INDEX_SOURCE_INDEX_16BIT : SCE_GXM_INDEX_SOURCE_INDEX_32BIT);
++		is_draw_legal = sms_timed_setup_e(src, count, 0, 0, type != GL_UNSIGNED_INT ? SCE_GXM_INDEX_SOURCE_INDEX_16BIT : SCE_GXM_INDEX_SOURCE_INDEX_32BIT);
+ 	else {
+ 		if (!(ffp_vertex_attrib_state & (1 << 0)))
+ 			return;
+@@ -411,7 +444,7 @@ void glDrawElementsBaseVertex(GLenum mode, GLsizei count, GLenum type, const GLv
+ 	vbo *gpu_buf = (vbo *)cur_vao->index_array_unit;
+ 	uint16_t *src = gpu_buf ? (uint16_t *)((uint8_t *)gpu_buf->ptr + (uint32_t)gl_indices) : (uint16_t *)gl_indices;
+ 	if (cur_program != 0)
+-		is_draw_legal = _glDrawElements_CustomShadersIMPL(src, count, 0, baseVertex, type == GL_UNSIGNED_SHORT ? SCE_GXM_INDEX_SOURCE_INDEX_16BIT : SCE_GXM_INDEX_SOURCE_INDEX_32BIT);
++		is_draw_legal = sms_timed_setup_e(src, count, 0, baseVertex, type == GL_UNSIGNED_SHORT ? SCE_GXM_INDEX_SOURCE_INDEX_16BIT : SCE_GXM_INDEX_SOURCE_INDEX_32BIT);
+ 	else {
+ 		if (!(ffp_vertex_attrib_state & (1 << 0)))
+ 			return;
+@@ -458,7 +491,7 @@ void glDrawRangeElements(GLenum mode, GLuint start, GLuint end, GLsizei count, G
+ 	vbo *gpu_buf = (vbo *)cur_vao->index_array_unit;
+ 	uint16_t *src = gpu_buf ? (uint16_t *)((uint8_t *)gpu_buf->ptr + (uint32_t)gl_indices) : (uint16_t *)gl_indices;
+ 	if (cur_program != 0)
+-		is_draw_legal = _glDrawElements_CustomShadersIMPL(src, count, end + 1, 0, type == GL_UNSIGNED_SHORT ? SCE_GXM_INDEX_SOURCE_INDEX_16BIT : SCE_GXM_INDEX_SOURCE_INDEX_32BIT);
++		is_draw_legal = sms_timed_setup_e(src, count, end + 1, 0, type == GL_UNSIGNED_SHORT ? SCE_GXM_INDEX_SOURCE_INDEX_16BIT : SCE_GXM_INDEX_SOURCE_INDEX_32BIT);
+ 	else {
+ 		if (!(ffp_vertex_attrib_state & (1 << 0)))
+ 			return;
+@@ -503,7 +536,7 @@ void glDrawRangeElementsBaseVertex(GLenum mode, GLuint start, GLuint end, GLsize
+ 	vbo *gpu_buf = (vbo *)cur_vao->index_array_unit;
+ 	uint16_t *src = gpu_buf ? (uint16_t *)((uint8_t *)gpu_buf->ptr + (uint32_t)gl_indices) : (uint16_t *)gl_indices;
+ 	if (cur_program != 0)
+-		is_draw_legal = _glDrawElements_CustomShadersIMPL(src, count, end + baseVertex + 1, baseVertex, type == GL_UNSIGNED_SHORT ? SCE_GXM_INDEX_SOURCE_INDEX_16BIT : SCE_GXM_INDEX_SOURCE_INDEX_32BIT);
++		is_draw_legal = sms_timed_setup_e(src, count, end + baseVertex + 1, baseVertex, type == GL_UNSIGNED_SHORT ? SCE_GXM_INDEX_SOURCE_INDEX_16BIT : SCE_GXM_INDEX_SOURCE_INDEX_32BIT);
+ 	else {
+ 		if (!(ffp_vertex_attrib_state & (1 << 0)))
+ 			return;
+@@ -548,7 +581,7 @@ void glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, const void
+ 
+ 	vbo *gpu_buf = (vbo *)cur_vao->index_array_unit;
+ 	uint16_t *src = gpu_buf ? (uint16_t *)((uint8_t *)gpu_buf->ptr + (uint32_t)gl_indices) : (uint16_t *)gl_indices;
+-	GLboolean is_draw_legal = _glDrawElements_CustomShadersIMPL(src, count, 0, 0, type == GL_UNSIGNED_SHORT ? SCE_GXM_INDEX_SOURCE_INSTANCE_16BIT : SCE_GXM_INDEX_SOURCE_INSTANCE_32BIT);
++	GLboolean is_draw_legal = sms_timed_setup_e(src, count, 0, 0, type == GL_UNSIGNED_SHORT ? SCE_GXM_INDEX_SOURCE_INSTANCE_16BIT : SCE_GXM_INDEX_SOURCE_INSTANCE_32BIT);
+ 
+ #ifndef SKIP_ERROR_HANDLING
+ 	if (is_draw_legal)
+diff --git a/source/vitaGL.h b/source/vitaGL.h
+index 336bc14..13f9aee 100644
+--- a/source/vitaGL.h
++++ b/source/vitaGL.h
+@@ -1271,6 +1271,9 @@ void vglSetUSSEBufferSize(uint32_t size);
+ // Setup the VDM ring buffer size of sceGxm. Must be called before vglInit*. Default value: SCE_GXM_DEFAULT_VDM_RING_BUFFER_SIZE.
+ void vglSetVDMBufferSize(uint32_t size);
+ 
++/* sms-vita: microseconds since the last call in draw setup and in sceGxmDraw, and the draws */
++void vglSmsDrawTimes(uint64_t *setup_us, uint64_t *gxm_us, uint32_t *draws);
++
+ // Setup the circular pools size used for generic attribute values. There is a unique pool per vertex array object. Default values: Main: 256 * 1024, Auxiliary: 64 * 1024.
+ void vglSetVertexAttribPoolSize(uint32_t main_size, uint32_t aux_size);
+ 
