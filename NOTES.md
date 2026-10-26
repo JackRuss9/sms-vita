@@ -328,4 +328,15 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   preempted. THREAD LAYOUT (testing menu, next start; SMS_VITA_THREAD_LAYOUT):
   1 moves the DSP mixer (~30% of a core) to cores 1-2; 2 also pins every
   game thread's host to core 0 and switches without spinning.
+- THREAD LAYOUT test (2e74708, 4:3 75%, fps statue/sea): 0: 9.4-9.9/13.1-13.5;
+  1: 9.8-9.9/16.7-16.9 (game thread's own stages much shorter: last tick
+  9 -> 3.6 ms, gx list 18.5 -> 12.6 at the sea; Main 55% -> 68%: the DSP
+  mixer had been taking the game's core); 2: 9.9/12.9-13.1 (no spinning on
+  one core is worse). At the statue with 1 the render thread is the wall
+  (94% busy, ~96 ms/frame). Sound: best with 0, more stutter with 1 and 2
+  (the mixer waits behind the render thread on cores 1-2), much less with
+  the testing menu open (the menu costs the render thread ~100 ms a frame,
+  the game waits, and the sound gets its turns: the stutter is the game
+  thread starving the sound). Now layout 1 also raises the mixer to
+  priority 65 (above the render thread, below the output thread's 64).
 

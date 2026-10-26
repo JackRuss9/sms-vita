@@ -436,7 +436,7 @@ index c85815a..85b1181 100644
  
  void init_output()
 diff --git a/platform/audio/dsp_hle.cpp b/platform/audio/dsp_hle.cpp
-index 65b07f9..bc300f2 100644
+index 65b07f9..01bc25a 100644
 --- a/platform/audio/dsp_hle.cpp
 +++ b/platform/audio/dsp_hle.cpp
 @@ -19,7 +19,15 @@
@@ -481,7 +481,7 @@ index 65b07f9..bc300f2 100644
  const uint8_t* aram_lookup(uint32_t a) { return port_aram_ptr(a); }
  
  void post(u32 m) { g.fromDsp.push_back(m); }
-@@ -88,10 +113,96 @@ void maybe_dump_aram()
+@@ -88,10 +113,101 @@ void maybe_dump_aram()
  	}
  }
  
@@ -494,7 +494,12 @@ index 65b07f9..bc300f2 100644
 +		const char* e = getenv("SMS_VITA_THREAD_LAYOUT");
 +		if (e && atoi(e) >= 1) {
 +			const int r = sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), 0x20000 | 0x40000);
-+			port_log("[audio] DSP mixer on cores 1-2%s\n", r < 0 ? " failed" : "");
++			// above the render thread there, just below the output thread
++			// (ai.cpp, 64): a mix that waits behind the drawing runs late
++			// and the sound stutters
++			const int pr = sceKernelChangeThreadPriority(sceKernelGetThreadId(), 65);
++			port_log("[audio] DSP mixer on cores 1-2%s, priority 65%s\n", r < 0 ? " failed" : "",
++			         pr < 0 ? " failed" : "");
 +		}
 +	}
 +#endif
