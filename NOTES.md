@@ -348,4 +348,8 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   live; GXPC_SetPreemptPoints): GXBegin, GXCallDisplayList and
   GXLoadPosMtxImm call port_irq_check, as interrupts would preempt the game
   there on the console.
+- Sound preemption test (03a0187, 4:3 75%, statue/sea): layout 1 off
+  9.4-10.5/16.1-17.5, on 9.4-10.5/14-16.5; layout 0 off 9.4-10.2/13.1-13.7,
+  on 8.2-9.2/10.2-12.5. The music "really much better" with it on in both.
+  Defaults now: thread layout 1, sound preemption on.
 

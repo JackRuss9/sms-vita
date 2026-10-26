@@ -140,6 +140,8 @@ extern "C" int sms_vita_scale_pct, sms_vita_dualcore, sms_vita_glthread, sms_vit
 extern "C" void sms_vita_menu_load(void);  // vita_menu.cpp
 extern "C" int sms_vita_sound_waits;              // vita_menu.cpp
 extern "C" void GXPC_SetYieldInWaits(int on);     // sms-port gx_dualcore.cpp
+extern "C" int sms_vita_sound_preempt;            // vita_menu.cpp
+extern "C" void GXPC_SetPreemptPoints(int on);    // sms-port gx_api.cpp
 
 static int env_int(const char* name, int def)
 {
@@ -173,11 +175,12 @@ static void set_cheats()
 		sms_vita_widescreen = !(w && (!strcmp(w, "0") || !strcmp(w, "4:3") || !strcmp(w, "off")));
 	}
 	sms_vita_heat_haze = env_int("SMS_HEAT_HAZE", 0) != 0;
-	sms_vita_thread_layout = env_int("SMS_VITA_THREAD_LAYOUT", 0);
+	sms_vita_thread_layout = env_int("SMS_VITA_THREAD_LAYOUT", 1);
 	if (sms_vita_thread_layout < 0 || sms_vita_thread_layout > 2)
 		sms_vita_thread_layout = 0;
 	sms_vita_menu_load();  // the menus' saved choices win
 	GXPC_SetYieldInWaits(sms_vita_sound_waits);
+	GXPC_SetPreemptPoints(sms_vita_sound_preempt);
 	// the menu's resolution and dual core, for the renderer and sms_gx
 	char scale[16];
 	snprintf(scale, sizeof scale, "%.3f", sms_vita_scale_pct / 100.0);
