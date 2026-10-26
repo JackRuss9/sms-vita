@@ -339,4 +339,13 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   the game waits, and the sound gets its turns: the stutter is the game
   thread starving the sound). Now layout 1 also raises the mixer to
   priority 65 (above the render thread, below the output thread's 64).
+- Layout test 2 (abfc6e0, 4:3 75%, statue/sea): 0: 9.4-9.9/13.5-14.9;
+  1 (mixer priority 65): 10.2-10.5/17.5-17.9. Spraying water costs little fps
+  but the music stutters more; the user hears more stutter with 1 even so.
+  Likely cause: the emulated OS switches threads only at OS calls; the game's
+  drawing runs tens of ms without one, so JASystem's thread (woken by the
+  AI/DSP interrupts) waits for its turn. "SOUND PREEMPTION" (testing menu,
+  live; GXPC_SetPreemptPoints): GXBegin, GXCallDisplayList and
+  GXLoadPosMtxImm call port_irq_check, as interrupts would preempt the game
+  there on the console.
 

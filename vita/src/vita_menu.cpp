@@ -23,6 +23,7 @@ extern "C" void GXPC_SetScale(float scale);  // sms-port gx_render.cpp
 extern "C" void GXPC_SetFrameOverlap(int on);  // sms-port gx_dualcore.cpp
 extern "C" void port_vi_set_late_yield(double share);  // sms-port vi.cpp
 extern "C" void GXPC_SetYieldInWaits(int on);  // sms-port gx_dualcore.cpp
+extern "C" void GXPC_SetPreemptPoints(int on);  // sms-port gx_api.cpp
 // Settings the menu also changes (vita_main.cpp reads them at start-up)
 extern "C" int sms_vita_scale_pct = 100;  // internal resolution, percent
 extern "C" int sms_vita_dualcore = 1;     // takes effect at the next start
@@ -33,7 +34,8 @@ extern "C" int sms_vita_late_yield = 0;
 extern "C" int sms_vita_widescreen = 1;   // 16:9 (0: 4:3), at the next start
 extern "C" int sms_vita_heat_haze = 0;    // the heat-wave shimmer, at the next start
 extern "C" int sms_vita_thread_layout = 0;  // 1: DSP mixer off core 0; 2: also game threads on core 0 (next start)
-extern "C" int sms_vita_sound_waits = 1;  // dual core: game threads (sound) run while GXDrawDone waits  // a late frame's share for background threads, percent
+extern "C" int sms_vita_sound_waits = 1;
+extern "C" int sms_vita_sound_preempt = 0;  // GX calls as interrupt check points (the sound's turns)  // dual core: game threads (sound) run while GXDrawDone waits  // a late frame's share for background threads, percent
 
 namespace {
 
@@ -53,6 +55,7 @@ void scaleChanged(int pct) { GXPC_SetScale(float(pct) / 100.0f); }
 void overlapChanged(int on) { GXPC_SetFrameOverlap(on); }
 void lateYieldChanged(int pct) { port_vi_set_late_yield(pct / 100.0); }
 void soundWaitsChanged(int on) { GXPC_SetYieldInWaits(on); }
+void soundPreemptChanged(int on) { GXPC_SetPreemptPoints(on); }
 const int kOnOff[] = {0, 1};
 const int kHeights[] = {1, 2, 4, 6};
 const int kScales[] = {100, 87, 75, 62, 50};
@@ -75,6 +78,7 @@ const Item kTesting[] = {
 	{"fast_shading", "FAST SHADING (NEXT START)", &sms_vita_fastshade, kFastShading, 3, OFF_ON_HALF, nullptr},
 	{"late_yield", "LATE FRAME: BACKGROUND", &sms_vita_late_yield, kLateYield, 3, PERCENT, lateYieldChanged},
 	{"sound_waits", "SOUND IN DRAW WAITS", &sms_vita_sound_waits, kOnFirst, 2, ON_OFF, soundWaitsChanged},
+	{"sound_preempt", "SOUND PREEMPTION", &sms_vita_sound_preempt, kOnOff, 2, ON_OFF, soundPreemptChanged},
 	{"thread_layout", "THREAD LAYOUT (NEXT START)", &sms_vita_thread_layout, kLayouts, 3, NUMBER, nullptr},
 	{"heat_haze", "HEAT SHIMMER (NEXT START)", &sms_vita_heat_haze, kOnOff, 2, ON_OFF, nullptr},
 	{"dual_core", "DUAL CORE (NEXT START)", &sms_vita_dualcore, kOnFirst, 2, ON_OFF, nullptr},
