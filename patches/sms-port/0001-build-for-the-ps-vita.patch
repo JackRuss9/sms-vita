@@ -4973,7 +4973,7 @@ index 0000000..d6adfd5
 +    return s;
 +}
 diff --git a/platform/gx/src/gx_texture.cpp b/platform/gx/src/gx_texture.cpp
-index 871d672..b3d19f1 100644
+index 871d672..100d779 100644
 --- a/platform/gx/src/gx_texture.cpp
 +++ b/platform/gx/src/gx_texture.cpp
 @@ -11,6 +11,9 @@
@@ -4986,7 +4986,112 @@ index 871d672..b3d19f1 100644
  
  namespace gx {
  
-@@ -743,11 +746,41 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -219,6 +222,10 @@ static std::vector<std::pair<uintptr_t, TexEntry*>> s_ranges;
+ static bool s_rangesSorted = true;
+ static uint32_t s_maxBytes = 0;
+ static uint32_t s_gen = 1;
++// Bumped by everything that can change what a texture map's registers bind
++// without changing the registers (cache invalidations, EFB copies): the
++// per-unit memo of bindTextureMap is valid only within one epoch and gen.
++static uint32_t s_texEpoch = 1;
+ static std::vector<uint8_t> s_decodeBuf, s_prevLevelBuf;
+ 
+ // How far a decoded mip level (w x h RGBA8) is from a 2x2 box reduction of
+@@ -261,6 +268,7 @@ static void drainDeletedCopies();
+ 
+ void textureInvalidateAll() {
+     s_gen++;
++    s_texEpoch++;
+     g_statTexInvalidates++;
+ }
+ 
+@@ -272,6 +280,7 @@ void textureInvalidateRange(const void* p, uint32_t size) {
+                   });
+         s_rangesSorted = true;
+     }
++    s_texEpoch++;
+     uintptr_t lo = reinterpret_cast<uintptr_t>(p), hi = lo + size;
+     uintptr_t from = lo > s_maxBytes ? lo - s_maxBytes : 0;
+     auto it = std::lower_bound(s_ranges.begin(), s_ranges.end(), from,
+@@ -281,6 +290,7 @@ void textureInvalidateRange(const void* p, uint32_t size) {
+ }
+ 
+ void textureShutdown() {
++    s_texEpoch++;
+     glcInvalidate();
+     hiresShutdown();
+     for (auto& kv : s_cache) glDeleteTextures(1, &kv.second.tex);
+@@ -302,6 +312,7 @@ unsigned efbCopyLookup(const void* addr, int* w, int* h) {
+ }
+ 
+ void efbCopyRegister(const void* addr, unsigned tex, int w, int h, uint32_t fmt) {
++    s_texEpoch++;
+     drainDeletedCopies();
+     auto it = s_copies.find(addr);
+     if (it != s_copies.end() && it->second.tex != tex) {
+@@ -340,6 +351,7 @@ void textureCpuWrote(const void* p, uint32_t size) {
+         if (it->second.bytes && a < hi && a + it->second.bytes > lo) {
+             s_deadCopyTex.push_back(it->second.tex);
+             it = s_copies.erase(it);
++            s_texEpoch++;
+         } else {
+             ++it;
+         }
+@@ -631,7 +643,53 @@ static GLuint overrideTexture(const uint8_t* ptr, int map, uint32_t w, uint64_t
+     return o.tex;
+ }
+ 
++static unsigned bindTextureMapFull(int map, float* outW, float* outH);
++
++// Consecutive draws mostly sample the same textures: a unit whose registers
++// are the ones of its last bind, in the same gen and epoch, binds the same
++// texture and sampler again without the lookups and checks. Not for
++// palette formats (their colours live in TMEM), replacements or overrides.
++struct BindMemo {
++    uint32_t mode0, mode1, img0, gen, epoch;
++    const uint8_t* ptr;
++    GLuint tex, sampler;
++    float w, h;
++    bool valid;
++};
++static BindMemo s_bindMemo[8];
++
+ unsigned bindTextureMap(int map, float* outW, float* outH) {
++    const uint32_t mode0 = g.bp[bpTexReg(BP_TX_MODE0, map)], mode1 = g.bp[bpTexReg(BP_TX_MODE1, map)],
++                   img0 = g.bp[bpTexReg(BP_TX_IMAGE0, map)];
++    const uint8_t* ptr = g.texImage[map];
++    BindMemo& m = s_bindMemo[map];
++    if (m.valid && m.gen == s_gen && m.epoch == s_texEpoch && m.ptr == ptr && m.mode0 == mode0 && m.mode1 == mode1 &&
++        m.img0 == img0 && s_deadCopyTex.empty()) {
++        *outW = m.w;
++        *outH = m.h;
++        glcBindTexture(map, m.tex);
++        glcBindSampler(map, m.sampler);
++        return m.tex;
++    }
++    const unsigned tex = bindTextureMapFull(map, outW, outH);
++    const uint32_t fmt = (img0 >> 20) & 15;
++    const bool palette = fmt == 8 || fmt == 9 || fmt == 10;
++    m.valid = !palette && !hiresEnabled() && !s_overrideCount.load(std::memory_order_relaxed) &&
++              g_glc.tex[map] == tex && g_glc.sampler[map] != ~0u;
++    m.mode0 = mode0;
++    m.mode1 = mode1;
++    m.img0 = img0;
++    m.ptr = ptr;
++    m.gen = s_gen;
++    m.epoch = s_texEpoch;
++    m.tex = tex;
++    m.sampler = g_glc.sampler[map];
++    m.w = *outW;
++    m.h = *outH;
++    return tex;
++}
++
++static unsigned bindTextureMapFull(int map, float* outW, float* outH) {
+     drainDeletedCopies();
+     uint32_t mode0 = g.bp[bpTexReg(BP_TX_MODE0, map)];
+     uint32_t mode1 = g.bp[bpTexReg(BP_TX_MODE1, map)];
+@@ -743,11 +801,41 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
          uint32_t pw = w, ph = h;
          float mipDiff = 0.0f;
          std::vector<float> coverage;  // for the replacement's levels (hiresNoteOriginal)
@@ -5029,7 +5134,7 @@ index 871d672..b3d19f1 100644
              if (!e.hires.empty()) coverage.push_back(alphaCoverage(s_decodeBuf.data(), size_t(lw) * lh));
              if (l > 0) mipDiff += mipLevelDiff(s_prevLevelBuf.data(), pw, ph, s_decodeBuf.data(), lw, lh);
              s_prevLevelBuf.swap(s_decodeBuf);
-@@ -757,6 +790,29 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -757,6 +845,29 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
              lw = lw > 1 ? lw / 2 : 1;
              lh = lh > 1 ? lh / 2 : 1;
          }
@@ -5059,7 +5164,7 @@ index 871d672..b3d19f1 100644
          e.arbitraryMips = levels > 1 && mipDiff / float(levels - 1) > kArbitraryMipThreshold;
          hiresNoteOriginal(e.hires, std::move(coverage));
          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-@@ -793,6 +849,7 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -793,6 +904,7 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
  }  // namespace gx
  
  extern "C" void GXPC_SetTextureOverride(const void* data, size_t bytes, const uint8_t* rgba, int w, int h) {
@@ -5067,7 +5172,7 @@ index 871d672..b3d19f1 100644
      if (!data) return;
      std::lock_guard<std::mutex> hold(gx::s_overrideMu);
      auto it = gx::s_overrides.find(data);
-@@ -815,6 +872,7 @@ extern "C" void GXPC_SetTextureOverride(const void* data, size_t bytes, const ui
+@@ -815,6 +927,7 @@ extern "C" void GXPC_SetTextureOverride(const void* data, size_t bytes, const ui
  }
  
  extern "C" void GXPC_ClearTextureOverrides(void) {

@@ -360,4 +360,13 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   in J3DMaterial::makeDisplayList from J3DJoint::entryIn, to size the J3D work
   without the profiler's distortion. With SMS_GX_ZONES=1 the render thread's
   zones show where its time goes, also undistorted.
+- Zones (2cc0a43, 4:3 75%, statue): render thread ~100 ms/frame, ~900 draws:
+  draw 21.8 ms (vitaGL's draw call), textures 9.0, uniforms 8.4, dl replay
+  9.5, dl check 7.5, flush 6, program 5.6, stream 6, glstate 3, decode 3.9,
+  copy 6 (GPU waits): ~65 us a draw. "(mat DL)" only ~5 ms of the game
+  thread's ~75 (so the J3D material work is worth little). Menu: ~10 fps
+  open as closed. Next: direct GXM (Aurora's lib/gxm) for the per-draw cost.
+- bindTextureMap: per-unit memo (same registers, gen and s_texEpoch: bumped
+  by invalidations and EFB copy changes) skips the lookups; not for palette
+  formats, replacements or overrides.
 
