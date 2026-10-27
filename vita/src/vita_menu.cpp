@@ -26,6 +26,7 @@ extern "C" void GXPC_SetYieldInWaits(int on);  // sms-port gx_dualcore.cpp
 extern "C" void GXPC_SetPreemptPoints(int on);  // sms-port gx_api.cpp
 extern "C" void GXPC_SetDlReuse(int on);        // sms-port gx_api.cpp
 extern "C" void port_audio_set_lean_irq(int on);  // sms-port audio/ai.cpp
+extern "C" void GXPC_SetGoopReadback(int on);     // sms-port gx_render.cpp
 extern "C" void GXPC_SetUniformCache(int on);   // sms-port gx_render.cpp
 // Settings the menu also changes (vita_main.cpp reads them at start-up)
 extern "C" int sms_vita_scale_pct = 100;  // internal resolution, percent
@@ -37,6 +38,7 @@ extern "C" int sms_vita_late_yield = 0;
 extern "C" int sms_vita_widescreen = 1;   // 16:9 (0: 4:3), at the next start
 extern "C" int sms_vita_heat_haze = 0;    // the heat-wave shimmer, at the next start
 extern "C" int sms_vita_thread_layout = 1;  // 1: DSP mixer off core 0; 2: also game threads on core 0 (next start)
+extern "C" int sms_vita_goop = 1;  // 8-bit EFB copies written back to RAM (the goop's pollution maps)
 extern "C" int sms_vita_lean_irq = 0;  // the AI layer waits for the mixer's kick instead of re-polling (off: the sound stuttered more)
 extern "C" int sms_vita_dl_reuse = 1;      // unchanged display lists sent by address
 extern "C" int sms_vita_uniform_cache = 1;  // uniform uploads with the same inputs skipped
@@ -66,6 +68,7 @@ void soundWaitsChanged(int on) { GXPC_SetYieldInWaits(on); }
 void soundPreemptChanged(int on) { GXPC_SetPreemptPoints(on); }
 void dlReuseChanged(int on) { GXPC_SetDlReuse(on); }
 void leanIrqChanged(int on) { port_audio_set_lean_irq(on); }
+void goopChanged(int on) { GXPC_SetGoopReadback(on); }
 void uniformCacheChanged(int on) { GXPC_SetUniformCache(on); }
 const int kOnOff[] = {0, 1};
 const int kHeights[] = {1, 2, 4, 6};
@@ -93,6 +96,7 @@ const Item kTesting[] = {
 	{"sound_preempt", "SOUND PREEMPTION", &sms_vita_sound_preempt, kOnFirst, 2, ON_OFF, soundPreemptChanged},
 	{"lean_irq", "LEAN IRQ CHECKS", &sms_vita_lean_irq, kOnOff, 2, ON_OFF, leanIrqChanged},
 	{"thread_layout", "THREAD LAYOUT (NEXT START)", &sms_vita_thread_layout, kLayouts, 3, NUMBER, nullptr},
+	{"goop_readback", "GOOP READBACK", &sms_vita_goop, kOnFirst, 2, ON_OFF, goopChanged},
 	{"direct_draw", "DIRECT DRAW", &sms_vita_direct_draw, kOnFirst, 2, ON_OFF, nullptr},
 	{"dl_reuse", "DL REUSE", &sms_vita_dl_reuse, kOnFirst, 2, ON_OFF, dlReuseChanged},
 	{"uniform_cache", "UNIFORM CACHE", &sms_vita_uniform_cache, kOnFirst, 2, ON_OFF, uniformCacheChanged},

@@ -371,9 +371,13 @@ SMS_VITA_DUALCORE, default on, Vita only):
 - Result (Bianco Hills): with it on (irq turns ~12-13 ms vs 18-21 off, fps
   ~0.5 higher) the sound stuttered more to the ear, though the output never
   ran dry: off by default, kept in the menu.
-- Reported: Mario's goo (TMario::addDirty: the body and hand materials' konst
-  colour 0 alpha = mDirty) seems to stay after washing it off. To bisect with
-  FAST SHADING, DL REUSE and UNIFORM CACHE off.
+- Goop bug (since the start of the port): after goop was cleaned, Mario
+  still slid on it and burned. The game cleans goop on the GPU: each pollution
+  layer is drawn, stamped and copied from the EFB into its own texture
+  (GX_CTF_R8, MarDirectorInitECT), whose bytes TPollutionLayer::isPolluted
+  reads on the CPU. The Vita had copy write-backs off (each waits for the GPU),
+  so the map in RAM never changed. GOOP READBACK (testing menu, on): one-channel
+  8-bit copies are written back (synchronous read, encoded on the CPU).
 - The 70 ms audio queue did not stop the Shine stutter: the queue had grown to
   its 157 ms maximum already and still ran dry at the moment Mario touches
   the Shine (for later).
