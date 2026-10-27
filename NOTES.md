@@ -383,6 +383,15 @@ SMS_VITA_DUALCORE, default on, Vita only):
   texture's memory (vglGetTexDataPointer, linear RGBA8, rows ALIGN(w, 8) * 4)
   without waiting, from the third copy to a place on: an earlier frame's
   copy, a frame or so old; the GPU keeps sampling its own copy texture.
+  Result (build 3d1593e): no cost in Delfino, but in a goop level still
+  9-10 fps with it on against 12-14 off (the render thread ~100% busy): the
+  CPU reads GPU memory slowly, and every layer was read whole every frame.
+  Now nothing is written back: the game's only reads of the maps (isPolluted
+  and cleaned, one texel each) go through GXPC_GoopTexel (decomp patch
+  zzzzzzzz-vita-95), which reads that texel from the copy texture's memory
+  (a table the render thread fills per copy, from the third copy on; a map
+  not copied for 4 frames falls back to RAM). The counters (goop left) use
+  GPU pixel metrics, not the map.
 - The 70 ms audio queue did not stop the Shine stutter: the queue had grown to
   its 157 ms maximum already and still ran dry at the moment Mario touches
   the Shine (for later).
