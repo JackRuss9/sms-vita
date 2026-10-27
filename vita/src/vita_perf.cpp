@@ -37,6 +37,7 @@ extern "C" int sms_vita_direct_draw;
 extern "C" void GXPC_GetJ3DRender(double* seconds, uint64_t* j3dVerts, uint64_t* allVerts);
 extern "C" int GXPC_GetZones(const char** names, double* seconds, unsigned* calls, int max);
 extern "C" void GXPC_GetZonesJ3D(double* seconds);  // the next GXPC_GetZones fills it: J3D's part
+extern "C" void GXPC_GetZonesJ3DCalls(unsigned* calls);  // and the calls and counts
 extern "C" void GXPC_GetDualCoreTimes(double* busy, double* wait, double* megabytes, uint32_t* syncs);
 
 namespace {
@@ -58,7 +59,9 @@ const char* const kStages[] = {"hits",   "move",   "unk30", "movement", "anim", 
                                "(J3D draw)", "(J3D calc)", "(J3D view)",
                                // port_irq_check (sms-port os_thread.cpp): interrupts and the threads they
                                // woke (the game's sound code) run at GX calls, inside the stages above
-                               "(irq turns)"};
+                               "(irq turns)",
+                               // the part of "(irq turns)" inside "(J3D draw)"
+                               "(irq in J3D draw)"};
 constexpr int kSwapStage = 12;
 constexpr int kStageCount = sizeof kStages / sizeof kStages[0];
 std::atomic<uint64_t> g_stage[kStageCount];
@@ -198,7 +201,7 @@ int report_thread(SceSize, void*)
 		}
 		// The frame's stages, in milliseconds per displayed frame.
 		const uint32_t nf = frames - lastFrames ? frames - lastFrames : 1;
-		char stages[768];
+		char stages[1024];
 		int su = snprintf(stages, sizeof stages, "[vita] ms per frame:");
 		double sum = 0;
 		for (int i = 0; i < kStageCount && su < (int)sizeof stages; i++) {
@@ -240,7 +243,9 @@ int report_thread(SceSize, void*)
 			double zs[32];
 			unsigned zc[32];
 			double zj[32] = {};
+			unsigned zjc[32] = {};
 			GXPC_GetZonesJ3D(zj);
+			GXPC_GetZonesJ3DCalls(zjc);
 			const int nz = GXPC_GetZones(zn, zs, zc, 32);
 			if (nz > 0) {
 				char zl[1400];
@@ -262,7 +267,10 @@ int report_thread(SceSize, void*)
 				int ju = snprintf(zl, sizeof zl, "[vita] zones per frame inside J3D:");
 				for (int i = 0; i < nz && ju < (int)sizeof zl; i++)
 					if (zj[i] > 0)
-						ju += snprintf(zl + ju, sizeof zl - ju, " %s %.1f ms", zn[i], zj[i] * 1000.0 / nf);
+						ju += snprintf(zl + ju, sizeof zl - ju, " %s %.1f ms (x%.0f)", zn[i], zj[i] * 1000.0 / nf,
+						               (double)zjc[i] / nf);
+					else if (zjc[i])
+						ju += snprintf(zl + ju, sizeof zl - ju, " %s x%.0f", zn[i], (double)zjc[i] / nf);
 				fprintf(stderr, "%s\n", zl);
 			}
 		}

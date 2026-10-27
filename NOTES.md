@@ -500,3 +500,15 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   by invalidations and EFB copy changes) skips the lookups; not for palette
   formats, replacements or overrides.
 
+
+## J3D renderer, stage 1: measuring the J3D draw as it is now
+- The last zone measurement (2cd17f0) predates DL REUSE, UNIFORM CACHE, FRAME
+  OVERLAP and DIRECT DRAW, so where a J3D draw's time goes now is unknown;
+  the renderer's design depends on it (state replay vs. vertex decoding vs.
+  the game thread's recording).
+- Added (build after 78dd17c): zone counts "DL calls uncached" (lists run
+  without the cache: changing every frame, e.g. CPU-skinned models), "DL
+  reused verts" (vertices drawn from cached lists) and "DL state replays"
+  (material lists replayed), and every count also split "inside J3D". Game
+  thread: "(irq in J3D draw)", the part of "(irq turns)" spent inside "(J3D
+  draw)", so the J3D recording's own cost is (J3D draw) minus it.
