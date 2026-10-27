@@ -306,6 +306,18 @@ SMS_VITA_DUALCORE, default on, Vita only):
   tops out near 12 fps unless the game thread gets faster too.
 - SMS_VITA_O3=1 ./build.sh (build-o3/): everything at -O3 instead of -O2,
   to see whether the compiler buys the game thread time.
+- -O3 vs -O2: the same (statue 11.1-11.9 vs 10.5-11.5, sea ~15.3): kept -O2.
+  With SMS_GX_ZONES off the statue is ~1 fps faster than with the zones.
+- DL REUSE (testing menu, on, switchable while playing; gx_api.cpp): dual
+  core sent every GXCallDisplayList's bytes through the command stream, copied
+  twice on the game thread (~1.8 MB a frame). Now copied once (dcHostOp2), and
+  a list called again with its memory unwritten since it was last sent (the
+  write stamps: cache flushes, DMA, DVD) goes as its address; the render
+  thread keeps each address's last bytes (24 MB at most).
+- UNIFORM CACHE (testing menu, on, switchable; gx_render.cpp): uploadUniforms
+  first gathers its inputs (~100 words: TEV/konst registers, fog, indirect
+  matrices, XF registers, texture sizes, ...) and returns when they equal the
+  program's last ones.
 - Next by the result: sceGxmDraw large -> buffers / fewer, bigger draws;
   set-up large -> our own GXM draw path for the TEV programs (prebuilt
   vertex/fragment programs per shader key, uniforms written straight into

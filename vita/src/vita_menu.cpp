@@ -24,6 +24,8 @@ extern "C" void GXPC_SetFrameOverlap(int on);  // sms-port gx_dualcore.cpp
 extern "C" void port_vi_set_late_yield(double share);  // sms-port vi.cpp
 extern "C" void GXPC_SetYieldInWaits(int on);  // sms-port gx_dualcore.cpp
 extern "C" void GXPC_SetPreemptPoints(int on);  // sms-port gx_api.cpp
+extern "C" void GXPC_SetDlReuse(int on);        // sms-port gx_api.cpp
+extern "C" void GXPC_SetUniformCache(int on);   // sms-port gx_render.cpp
 // Settings the menu also changes (vita_main.cpp reads them at start-up)
 extern "C" int sms_vita_scale_pct = 100;  // internal resolution, percent
 extern "C" int sms_vita_dualcore = 1;     // takes effect at the next start
@@ -34,6 +36,8 @@ extern "C" int sms_vita_late_yield = 0;
 extern "C" int sms_vita_widescreen = 1;   // 16:9 (0: 4:3), at the next start
 extern "C" int sms_vita_heat_haze = 0;    // the heat-wave shimmer, at the next start
 extern "C" int sms_vita_thread_layout = 1;  // 1: DSP mixer off core 0; 2: also game threads on core 0 (next start)
+extern "C" int sms_vita_dl_reuse = 1;      // unchanged display lists sent by address
+extern "C" int sms_vita_uniform_cache = 1;  // uniform uploads with the same inputs skipped
 extern "C" int sms_vita_direct_draw = 1;  // vitaGL's bigger program caches, no index scans (vita_gl.cpp)
 extern "C" int sms_vita_gpu_buffers = 1;  // GXM ring/parameter buffers x1, x2, x4 (next start)
 extern "C" int sms_vita_sound_waits = 1;
@@ -58,6 +62,8 @@ void overlapChanged(int on) { GXPC_SetFrameOverlap(on); }
 void lateYieldChanged(int pct) { port_vi_set_late_yield(pct / 100.0); }
 void soundWaitsChanged(int on) { GXPC_SetYieldInWaits(on); }
 void soundPreemptChanged(int on) { GXPC_SetPreemptPoints(on); }
+void dlReuseChanged(int on) { GXPC_SetDlReuse(on); }
+void uniformCacheChanged(int on) { GXPC_SetUniformCache(on); }
 const int kOnOff[] = {0, 1};
 const int kHeights[] = {1, 2, 4, 6};
 const int kScales[] = {100, 87, 75, 62, 50};
@@ -84,6 +90,8 @@ const Item kTesting[] = {
 	{"sound_preempt", "SOUND PREEMPTION", &sms_vita_sound_preempt, kOnFirst, 2, ON_OFF, soundPreemptChanged},
 	{"thread_layout", "THREAD LAYOUT (NEXT START)", &sms_vita_thread_layout, kLayouts, 3, NUMBER, nullptr},
 	{"direct_draw", "DIRECT DRAW", &sms_vita_direct_draw, kOnFirst, 2, ON_OFF, nullptr},
+	{"dl_reuse", "DL REUSE", &sms_vita_dl_reuse, kOnFirst, 2, ON_OFF, dlReuseChanged},
+	{"uniform_cache", "UNIFORM CACHE", &sms_vita_uniform_cache, kOnFirst, 2, ON_OFF, uniformCacheChanged},
 	{"gpu_buffers", "GPU BUFFERS (NEXT START)", &sms_vita_gpu_buffers, kGpuBuffers, 3, TIMES, nullptr},
 	{"heat_haze", "HEAT SHIMMER (NEXT START)", &sms_vita_heat_haze, kOnOff, 2, ON_OFF, nullptr},
 	{"dual_core", "DUAL CORE (NEXT START)", &sms_vita_dualcore, kOnFirst, 2, ON_OFF, nullptr},

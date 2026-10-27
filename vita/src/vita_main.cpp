@@ -142,6 +142,9 @@ extern "C" int sms_vita_sound_waits;              // vita_menu.cpp
 extern "C" void GXPC_SetYieldInWaits(int on);     // sms-port gx_dualcore.cpp
 extern "C" int sms_vita_sound_preempt;            // vita_menu.cpp
 extern "C" void GXPC_SetPreemptPoints(int on);    // sms-port gx_api.cpp
+extern "C" int sms_vita_dl_reuse, sms_vita_uniform_cache;  // vita_menu.cpp
+extern "C" void GXPC_SetDlReuse(int on);          // sms-port gx_api.cpp
+extern "C" void GXPC_SetUniformCache(int on);     // sms-port gx_render.cpp
 
 static int env_int(const char* name, int def)
 {
@@ -179,12 +182,16 @@ static void set_cheats()
 	if (sms_vita_thread_layout < 0 || sms_vita_thread_layout > 2)
 		sms_vita_thread_layout = 0;
 	sms_vita_direct_draw = env_int("SMS_VITA_DIRECT_DRAW", 1) != 0;
+	sms_vita_dl_reuse = env_int("SMS_VITA_DL_REUSE", 1) != 0;
+	sms_vita_uniform_cache = env_int("SMS_VITA_UNIFORM_CACHE", 1) != 0;
 	sms_vita_gpu_buffers = env_int("SMS_VITA_GPU_BUFFERS", 1);
 	if (sms_vita_gpu_buffers != 2 && sms_vita_gpu_buffers != 4)
 		sms_vita_gpu_buffers = 1;
 	sms_vita_menu_load();  // the menus' saved choices win
 	GXPC_SetYieldInWaits(sms_vita_sound_waits);
 	GXPC_SetPreemptPoints(sms_vita_sound_preempt);
+	GXPC_SetDlReuse(sms_vita_dl_reuse);
+	GXPC_SetUniformCache(sms_vita_uniform_cache);
 	// the menu's resolution and dual core, for the renderer and sms_gx
 	char scale[16];
 	snprintf(scale, sizeof scale, "%.3f", sms_vita_scale_pct / 100.0);
@@ -212,11 +219,12 @@ static void set_cheats()
 	}
 	fprintf(stderr,
 	        "[vita] settings: resolution %d%%, dual core %s, GL thread %s, fast shading %s, late frame background "
-	        "%d%%, screen %s, heat shimmer %s, thread layout %d, GPU buffers x%d, direct draw %s, fps shown %d\n",
+	        "%d%%, screen %s, heat shimmer %s, thread layout %d, GPU buffers x%d, direct draw %s, DL reuse %s, uniform cache %s, fps shown %d\n",
 	        sms_vita_scale_pct, sms_vita_dualcore ? "on" : "off", sms_vita_glthread ? "on" : "off",
 	        sms_vita_fastshade == 2 ? "half" : sms_vita_fastshade ? "on" : "off", sms_vita_late_yield,
 	        sms_vita_widescreen ? "16:9" : "4:3", sms_vita_heat_haze ? "on" : "off", sms_vita_thread_layout,
-	        sms_vita_gpu_buffers, sms_vita_direct_draw ? "on" : "off", sms_vita_show_fps);
+	        sms_vita_gpu_buffers, sms_vita_direct_draw ? "on" : "off",
+	        sms_vita_dl_reuse ? "on" : "off", sms_vita_uniform_cache ? "on" : "off", sms_vita_show_fps);
 	if (port_cheat_god_mode || port_cheat_infinite_fludd || port_cheat_infinite_lives || port_cheat_moon_jump ||
 	    port_cheat_jump_height != 1)
 		fprintf(stderr, "[vita] cheats: health %d, water %d, lives %d, moon jump %d, jump height x%d\n",
