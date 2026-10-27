@@ -489,6 +489,9 @@ extern "C" void* sms_vita_gl_get_proc(const char* name)
 }
 
 extern "C" int sms_vita_gl_active(void) { return g_ready; }
+// The memory of the bound 2D texture (sms-port gx_render.cpp: the goop's
+// copy write-backs read it without waiting for the GPU).
+extern "C" void* sms_vita_bound_tex_data(void) { return vglGetTexDataPointer(GL_TEXTURE_2D); }
 
 // Shows the frame drawn into the default framebuffer.
 extern "C" int sms_vita_gx_debug;  // vita_pad.cpp

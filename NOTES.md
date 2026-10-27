@@ -378,6 +378,11 @@ SMS_VITA_DUALCORE, default on, Vita only):
   reads on the CPU. The Vita had copy write-backs off (each waits for the GPU),
   so the map in RAM never changed. GOOP READBACK (testing menu, on): one-channel
   8-bit copies are written back (synchronous read, encoded on the CPU).
+  Result: the goop works, but ~5 fps less (glReadPixels on the target being
+  drawn does sceGxmFinish). Now the goop's write-backs read the copy
+  texture's memory (vglGetTexDataPointer, linear RGBA8, rows ALIGN(w, 8) * 4)
+  without waiting, from the third copy to a place on: an earlier frame's
+  copy, a frame or so old; the GPU keeps sampling its own copy texture.
 - The 70 ms audio queue did not stop the Shine stutter: the queue had grown to
   its 157 ms maximum already and still ran dry at the moment Mario touches
   the Shine (for later).

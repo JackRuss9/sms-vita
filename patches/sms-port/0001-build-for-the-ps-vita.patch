@@ -3040,7 +3040,7 @@ index 86098b1..e47fd0d 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..21d622a 100644
+index 0ec1bf2..af40c3e 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -50,6 +50,15 @@ static bool statsEnv() {
@@ -4018,13 +4018,12 @@ index 0ec1bf2..21d622a 100644
      if (streamed) {
          pc[np++] = {s_bdata.data, s_bdata.size, s_bstride, 0};
          pc[np++] = {s_bidx.data, s_bidx.size * 4, 4, 0};
--    }
--    if (np) s_stream.appendAll(pc, np);
 +#ifdef __vita__
 +        pc[np - 1].baseOf = np - 2;  // absolute indices: no base vertex
 +        pc[np - 1].baseStride = s_bstride;
 +#endif
-+    }
+     }
+-    if (np) s_stream.appendAll(pc, np);
 +    if (np) {
 +        if (g_zonesOn) {
 +            size_t bytes = 0;
@@ -4117,7 +4116,7 @@ index 0ec1bf2..21d622a 100644
  // GXCopyTex stores into main memory on the hardware, and the game reads some
  // copies back on the CPU: Delfino's goop is cleaned by drawing into the EFB
  // and copying into the pollution texture, whose bytes TPollutionLayer::
-@@ -2257,10 +2867,31 @@ static bool copyWriteBackEnabled() {
+@@ -2257,10 +2867,45 @@ static bool copyWriteBackEnabled() {
      static int on = -1;
      if (on < 0) {
          const char* e = getenv("SMS_GX_COPY_WRITEBACK");
@@ -4137,6 +4136,20 @@ index 0ec1bf2..21d622a 100644
 +// SMS_GX_COPY_WRITEBACK=1 writes back every copy, as on the PC.)
 +static int s_wb8 = 1;
 +extern "C" void GXPC_SetGoopReadback(int on) { s_wb8 = on ? 1 : 0; }
++// The goop's write-backs read the copy texture's memory straight away, with
++// no wait for the GPU (glReadPixels finished the GPU's work first: ~5 fps):
++// what they read is what an earlier frame's copy left there, a frame or so
++// old, which is soon enough for the game's goop checks. The GPU keeps
++// sampling its own copy texture meanwhile (efbCopyLookup), so the cleaning
++// itself is not held back. vitaGL's texture memory, per copy texture (a
++// linear RGBA8 surface, rows ALIGN(width, 8) * 4 bytes apart):
++extern "C" void* sms_vita_bound_tex_data(void) __attribute__((weak));  // vita_gl.cpp
++static std::unordered_map<GLuint, const uint8_t*> s_copyTexMem;
++struct GoopSeen {
++    GLuint tex;
++    uint32_t copies;
++};
++static std::unordered_map<const void*, GoopSeen> s_goopSeen;
 +#endif
 +static bool copyWriteBackFor(uint32_t layout) {
 +#ifdef __vita__
@@ -4149,7 +4162,7 @@ index 0ec1bf2..21d622a 100644
  
  // Stores a write-back's encoded bytes (n of them) at its destination.
  static void storeEncoded(const uint8_t* enc, const void* dest, uint32_t n) {
-@@ -2410,11 +3041,30 @@ static void resolveWriteBacks(bool all) {
+@@ -2410,11 +3055,51 @@ static void resolveWriteBacks(bool all) {
  
  // tw x th: the copy's size in texels as the game sees it.
  static void writeBackCopy(const void* dest, GLuint tex, int ow, int oh, int tw, int th, uint32_t layout) {
@@ -4160,6 +4173,27 @@ index 0ec1bf2..21d622a 100644
      if (!bytes) return;
      efbCopySetBytes(dest, bytes);
 +#ifdef __vita__
++    if (layout == 1 && s_wb8 && !copyWriteBackEnabled()) {  // the goop: no wait (above)
++        auto mem = s_copyTexMem.find(tex);
++        GoopSeen& seen = s_goopSeen[dest];
++        if (seen.tex != tex) seen = GoopSeen{tex, 0};
++        if (mem != s_copyTexMem.end() && mem->second) {
++            // from the third copy on: the first ones have been drawn by now
++            if (++seen.copies < 3) return;
++            static std::vector<uint8_t> texels, enc;
++            texels.resize(size_t(tw) * th * 4);
++            enc.resize(bytes);
++            const uint8_t* src = mem->second;
++            const size_t stride = size_t((ow + 7) & ~7) * 4;
++            for (int y = 0; y < th; y++) {
++                const uint8_t* row = src + size_t(y) * oh / th * stride;
++                for (int x = 0; x < tw; x++) memcpy(&texels[(size_t(y) * tw + x) * 4], row + size_t(x) * ow / tw * 4, 4);
++            }
++            encodeTexture(texels.data(), layout, uint32_t(tw), uint32_t(th), enc.data());
++            storeEncoded(enc.data(), dest, bytes);
++            return;
++        }
++    }
 +    {  // read the copy and encode it on the CPU, now (the GPU is waited for)
 +        static std::vector<uint8_t> px, texels, enc;
 +        px.resize(size_t(ow) * oh * 4);
@@ -4181,7 +4215,7 @@ index 0ec1bf2..21d622a 100644
      const int rows = encodeCopy(tex, ow, oh, tw, th, layout, bytes);
      const uint32_t readBytes = uint32_t(rows) * 1024;
      if (!asyncReads() || copyVerify()) {
-@@ -2490,6 +3140,8 @@ static void prefetchWriteBacks() {
+@@ -2490,6 +3175,8 @@ static void prefetchWriteBacks() {
  }
  
  static void prefetchPeeks();
@@ -4190,7 +4224,7 @@ index 0ec1bf2..21d622a 100644
  static void copyEfb(uint32_t ctrl) {
      GxTimer timer;
      GxTimer tc(&s_copySeconds);
-@@ -2536,6 +3188,10 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2536,6 +3223,10 @@ static void copyEfb(uint32_t ctrl) {
      glDisable(GL_CLIP_DISTANCE0 + 1);
      glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
  
@@ -4201,7 +4235,7 @@ index 0ec1bf2..21d622a 100644
      if (disp) {
          Xfb& xfb = s_xfbs[dest];
          const int y0 = scaled(y), sw = x1 - x0, sh = scaled(y + h) - y0;
-@@ -2548,10 +3204,30 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2548,10 +3239,30 @@ static void copyEfb(uint32_t ctrl) {
              xfb.w = sw;
              xfb.h = sh;
          }
@@ -4232,7 +4266,17 @@ index 0ec1bf2..21d622a 100644
          s_lastXfb = dest;
          s_stats.efbCopies++;
      } else {
-@@ -2580,8 +3256,12 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2575,13 +3286,22 @@ static void copyEfb(uint32_t ctrl) {
+             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, ow, oh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
++#ifdef __vita__
++            s_copyTexMem[tex] = sms_vita_bound_tex_data && !glt::active()
++                                    ? static_cast<const uint8_t*>(sms_vita_bound_tex_data())
++                                    : nullptr;
++#endif
+         }
+         uint32_t mode = fmt | (intensity ? 16u : 0u) | (zcopy ? 32u : 0u);
          efbCopyRegister(dest, tex, ow, oh, mode);
          // s_efbColor (s_efbDepth for depth copies), sampled below, holds the current EFB
          efbReadFbo(x0, scaled(y), x1, scaled(y + h), zcopy ? GL_DEPTH_BUFFER_BIT : GL_COLOR_BUFFER_BIT);
@@ -4245,7 +4289,7 @@ index 0ec1bf2..21d622a 100644
          glViewport(0, 0, ow, oh);
          glUseProgram(s_copyProg);
          glActiveTexture(GL_TEXTURE1);
-@@ -2596,6 +3276,12 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2596,6 +3316,12 @@ static void copyEfb(uint32_t ctrl) {
          glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
          glBindVertexArray(s_vao);
          s_stats.efbCopies++;
@@ -4258,7 +4302,7 @@ index 0ec1bf2..21d622a 100644
          writeBackCopy(dest, tex, ow, oh, tw, th, copyLayout(fmt, zcopy));
      }
      if (clear) clearRect(x0, x1, y, h);
-@@ -2614,9 +3300,45 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2614,9 +3340,45 @@ static void copyEfb(uint32_t ctrl) {
      }
  }
  
@@ -4304,7 +4348,7 @@ index 0ec1bf2..21d622a 100644
      glcInvalidate();  // copies, clears and write-backs set GL state directly
      pixMetricPause();
      struct Resume { ~Resume() { pixMetricResume(); } } resume;
-@@ -2625,6 +3347,7 @@ void executeCopy(uint32_t ctrl) {
+@@ -2625,6 +3387,7 @@ void executeCopy(uint32_t ctrl) {
      copyEfb(ctrl);
      // presenting (the hook) is timed apart from sms_gx: GXPC_GetTimes
      if (disp && g_displayCopyHook) g_displayCopyHook(dest);
@@ -4312,7 +4356,7 @@ index 0ec1bf2..21d622a 100644
      if (disp && glt::active()) {  // the frame is shown: the GL thread reads its results (see gx_glthread.h)
          prefetchWriteBacks();
          prefetchPeeks();
-@@ -2651,6 +3374,7 @@ void GXPC_PrefetchResource(const void* data, uint32_t size, const char* name) {
+@@ -2651,6 +3414,7 @@ void GXPC_PrefetchResource(const void* data, uint32_t size, const char* name) {
  }
  
  void GXPC_PreloadTextures(void) {
@@ -4320,7 +4364,7 @@ index 0ec1bf2..21d622a 100644
      if (!s_ready) return;
      flushBatch();
      glcInvalidate();
-@@ -2658,6 +3382,7 @@ void GXPC_PreloadTextures(void) {
+@@ -2658,6 +3422,7 @@ void GXPC_PreloadTextures(void) {
  }
  
  void GXPC_PrepareStage(int stage) {
@@ -4328,7 +4372,7 @@ index 0ec1bf2..21d622a 100644
      if (!s_ready) return;
      flushBatch();
      glcInvalidate();
-@@ -2666,6 +3391,7 @@ void GXPC_PrepareStage(int stage) {
+@@ -2666,6 +3431,7 @@ void GXPC_PrepareStage(int stage) {
  }
  
  void GXPC_Shutdown(void) {
@@ -4336,7 +4380,7 @@ index 0ec1bf2..21d622a 100644
      if (!s_ready) return;
      textureShutdown();
      shaderShutdown();
-@@ -2685,6 +3411,10 @@ void GXPC_Shutdown(void) {
+@@ -2685,6 +3451,10 @@ void GXPC_Shutdown(void) {
  
  void GXPC_InvalidateRange(const void* p, uint32_t size) {
      memoryWritten(p, size);
@@ -4347,7 +4391,7 @@ index 0ec1bf2..21d622a 100644
      if (copyWriteBackEnabled()) textureCpuWrote(p, size);
      else textureInvalidateRange(p, size);
  }
-@@ -2797,6 +3527,20 @@ static GLuint peekSource(bool depth) {
+@@ -2797,6 +3567,20 @@ static GLuint peekSource(bool depth) {
  
  // Returns the raw texel: RGBA bytes packed little-endian, or the 32-bit depth.
  static uint32_t peekRaw(int x, int y, bool depth) {
@@ -4368,7 +4412,7 @@ index 0ec1bf2..21d622a 100644
      if (s_efbW != EFB_W && x >= 0) x = int((float(x) + 0.5f) * s_wide);  // the game camera's coordinates: stretched
      flushBatch();
      glcInvalidate();
-@@ -2911,6 +3655,7 @@ void GXPC_EndPresent(void) {
+@@ -2911,6 +3695,7 @@ void GXPC_EndPresent(void) {
  }
  
  void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
@@ -4376,7 +4420,7 @@ index 0ec1bf2..21d622a 100644
      flushBatch();
      glcInvalidate();
      *w = scaled(s_efbW);
-@@ -2922,6 +3667,7 @@ void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
+@@ -2922,6 +3707,7 @@ void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
  }
  
  int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
@@ -4384,7 +4428,7 @@ index 0ec1bf2..21d622a 100644
      flushBatch();
      glcInvalidate();
      if (!xfb) xfb = s_lastXfb;
-@@ -2930,11 +3676,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
+@@ -2930,11 +3716,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
      *w = it->second.w;
      *h = it->second.h;
      if (!rgba) return 1;
@@ -4406,7 +4450,7 @@ index 0ec1bf2..21d622a 100644
      return 1;
  }
  
-@@ -2944,7 +3700,22 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
+@@ -2944,7 +3740,22 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
      out->textureUploads = g_statTexUploads;
  }
  
@@ -4429,7 +4473,7 @@ index 0ec1bf2..21d622a 100644
      if (!s_hudEdges || s_hud == (on != 0)) return;
      flushBatch();
      s_hud = on != 0;
-@@ -2968,24 +3739,29 @@ static void hudReanchor() {
+@@ -2968,24 +3779,29 @@ static void hudReanchor() {
  }
  
  void GXPC_HudPaneBegin(float x1, float x2) {
@@ -4459,7 +4503,7 @@ index 0ec1bf2..21d622a 100644
      if (s_efbW == EFB_W || s_wide2D == (on != 0)) return;
      flushBatch();
      s_wide2D = on != 0;
-@@ -2997,6 +3773,9 @@ void GXPC_SetWidescreen(float widthOver43) {
+@@ -2997,6 +3813,9 @@ void GXPC_SetWidescreen(float widthOver43) {
  }
  float GXPC_GetWidescreen(void) { return s_wide; }
  
@@ -4469,7 +4513,7 @@ index 0ec1bf2..21d622a 100644
  double GXPC_GxSeconds(void) { return s_gxSeconds + g_decodeSeconds; }
  
  void GXPC_GetTimes(GXPCTimes* out) {
-@@ -3020,11 +3799,39 @@ void GXPC_GetTimes(GXPCTimes* out) {
+@@ -3020,11 +3839,39 @@ void GXPC_GetTimes(GXPCTimes* out) {
  }
  
  void GXPC_SetDetailedTimers(int on) { g_gxStats = on || statsEnv(); }
@@ -4509,7 +4553,7 @@ index 0ec1bf2..21d622a 100644
  
  }  // extern "C"
  
-@@ -3059,8 +3866,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
+@@ -3059,8 +3906,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
      }
  }
  
