@@ -37,6 +37,14 @@ add_compile_options("SHELL:-idirafter ${SMS_VITA_DIR}/include")
 # No libdl: dlopen/dlsym are vita/src/posix_shims.cpp.
 set(CMAKE_DL_LIBS "")
 set(SMS_GX_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+# SMS_VITA_O3=1 ./build.sh (build-o3/): -O3 instead of the port's -O2 for
+# everything (after the build type's flags on the command line, so it wins).
+option(SMS_VITA_O3 "Compile with -O3" OFF)
+set(SMS_VITA_BUILD_TAG "")
+if(SMS_VITA_O3)
+  add_compile_options(-O3)
+  set(SMS_VITA_BUILD_TAG ", -O3")
+endif()
 add_subdirectory(sms-port ${CMAKE_BINARY_DIR}/port)
 # vita-elf-create cannot convert position-independent code (its GOT
 # relocations, R_ARM_BASE_PREL), which sms_gx asks for on desktop hosts.
@@ -66,7 +74,7 @@ set_source_files_properties(
 # set in the directory of the target that compiles the file (sms, in port/).
 set(SMS_VITA_COMMIT "unknown" CACHE STRING "commit being built")
 set_source_files_properties(${SMS_VITA_DIR}/src/vita_main.cpp TARGET_DIRECTORY sms PROPERTIES
-  COMPILE_DEFINITIONS "SMS_VITA_COMMIT=\"${SMS_VITA_COMMIT}\"")
+  COMPILE_DEFINITIONS "SMS_VITA_COMMIT=\"${SMS_VITA_COMMIT}${SMS_VITA_BUILD_TAG}\"")
 # vitaGL's header (and its GL types) only here; the graphics layer has its own.
 set_source_files_properties(${SMS_VITA_DIR}/src/vita_gl.cpp ${SMS_VITA_DIR}/src/vita_menu.cpp TARGET_DIRECTORY sms
   PROPERTIES COMPILE_OPTIONS -fshort-enums INCLUDE_DIRECTORIES "${SMS_VITA_DEPS}/include")

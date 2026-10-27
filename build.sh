@@ -12,15 +12,22 @@
 #   SMS_VITA_PROFILE=1 ./build.sh   the profiling build, in build-profile/
 #                                   (build-profile/sms.vpk; slower, logs the
 #                                   busiest functions)
+#   SMS_VITA_O3=1 ./build.sh        everything compiled with -O3 (the normal
+#                                   build uses -O2), in build-o3/
 set -euo pipefail
 cd "$(dirname "$0")"
 
 SMS_PORT_URL=https://github.com/chasem-dev/sms-pc-port.git
 SMS_PORT_COMMIT=fb2a93ba014cd5888c85c00a5e32412328d81fa0
 JOBS=${JOBS:-$(nproc)}
+O3=OFF
 if [[ "${SMS_VITA_PROFILE:-0}" == "1" ]]; then
   B=build-profile
   PROFILE=ON
+elif [[ "${SMS_VITA_O3:-0}" == "1" ]]; then
+  B=build-o3
+  PROFILE=OFF
+  O3=ON
 else
   B=build
   PROFILE=OFF
@@ -64,7 +71,7 @@ pad=$(cat "$B/text_pad" 2>/dev/null || echo 0)
 for attempt in 1 2 3; do
   echo "== Configuring (code segment padding: $pad bytes)"
   cmake -S . -B "$B" -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" \
-    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMS_VITA_TEXT_PAD="$pad" -DSMS_VITA_PROFILE="$PROFILE" \
+    -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSMS_VITA_TEXT_PAD="$pad" -DSMS_VITA_PROFILE="$PROFILE" -DSMS_VITA_O3="$O3" \
     -DSMS_VITA_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
   echo "== Building with $JOBS jobs"
   set +e

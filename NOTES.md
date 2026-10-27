@@ -295,6 +295,17 @@ SMS_VITA_DUALCORE, default on, Vita only):
   glDrawRangeElements with "any index" as the end, so vitaGL never scans the
   indices for the highest one. The perf line counts layout misses, vertex and
   fragment patches and index scans per frame.
+- Result: DIRECT DRAW on: vitaGL set-up 16.3 -> 4.5 ms at the statue, ~1100
+  rebuilds/scans a frame -> 0, render thread 104 -> 92 ms; statue 8.9 -> 9.9
+  fps, sea 14.5 -> 15.1.
+- Profile after it (statue, profiling build): the game thread is ~80 ms of its
+  own work (actors, hit checks, animation, matrix maths; recording GX ~10%)
+  and waits ~15% for the render thread; the render thread's cost is spread
+  over the GX layer (display-list checks and replays, BP/XF state writes,
+  flushBatch, uniforms, textures). With both threads near 80-90 ms the statue
+  tops out near 12 fps unless the game thread gets faster too.
+- SMS_VITA_O3=1 ./build.sh (build-o3/): everything at -O3 instead of -O2,
+  to see whether the compiler buys the game thread time.
 - Next by the result: sceGxmDraw large -> buffers / fewer, bigger draws;
   set-up large -> our own GXM draw path for the TEV programs (prebuilt
   vertex/fragment programs per shader key, uniforms written straight into
