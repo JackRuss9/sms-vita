@@ -36,6 +36,7 @@ extern "C" int sms_vita_direct_draw;
 // sms-port gx_fifo.cpp: the render thread's time and vertices for J3D's drawing
 extern "C" void GXPC_GetJ3DRender(double* seconds, uint64_t* j3dVerts, uint64_t* allVerts);
 extern "C" int GXPC_GetZones(const char** names, double* seconds, unsigned* calls, int max);
+extern "C" void GXPC_GetZonesJ3D(double* seconds);  // the next GXPC_GetZones fills it: J3D's part
 extern "C" void GXPC_GetDualCoreTimes(double* busy, double* wait, double* megabytes, uint32_t* syncs);
 
 namespace {
@@ -54,7 +55,10 @@ const char* const kStages[] = {"hits",   "move",   "unk30", "movement", "anim", 
                                "(mat DL)",
                                // J3D (decomp-patches zzzzzzzz-vita-94): packet drawing (J3DDrawBuffer::draw),
                                // model calc and view calc, inside the stages above
-                               "(J3D draw)", "(J3D calc)", "(J3D view)"};
+                               "(J3D draw)", "(J3D calc)", "(J3D view)",
+                               // port_irq_check (sms-port os_thread.cpp): interrupts and the threads they
+                               // woke (the game's sound code) run at GX calls, inside the stages above
+                               "(irq turns)"};
 constexpr int kSwapStage = 12;
 constexpr int kStageCount = sizeof kStages / sizeof kStages[0];
 std::atomic<uint64_t> g_stage[kStageCount];
@@ -235,6 +239,8 @@ int report_thread(SceSize, void*)
 			const char* zn[32];
 			double zs[32];
 			unsigned zc[32];
+			double zj[32] = {};
+			GXPC_GetZonesJ3D(zj);
 			const int nz = GXPC_GetZones(zn, zs, zc, 32);
 			if (nz > 0) {
 				char zl[1400];
@@ -251,6 +257,12 @@ int report_thread(SceSize, void*)
 					else if (zc[i])
 						zu += snprintf(zl + zu, sizeof zl - zu, " %s x%.0f", zn[i], (double)zc[i] / nf);
 				}
+				fprintf(stderr, "%s\n", zl);
+				// the same zones while J3D's packets were drawn (J3DDrawBuffer::draw)
+				int ju = snprintf(zl, sizeof zl, "[vita] zones per frame inside J3D:");
+				for (int i = 0; i < nz && ju < (int)sizeof zl; i++)
+					if (zj[i] > 0)
+						ju += snprintf(zl + ju, sizeof zl - ju, " %s %.1f ms", zn[i], zj[i] * 1000.0 / nf);
 				fprintf(stderr, "%s\n", zl);
 			}
 		}

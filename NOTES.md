@@ -346,6 +346,16 @@ SMS_VITA_DUALCORE, default on, Vita only):
   envelopes, CPU skin deform) and "(J3D view)" (J3DModel::viewCalc) on the
   game thread; J3DDrawBuffer::draw marks its commands (GXPC_MarkJ3D) and the
   render thread reports "J3D on the render thread: ms per frame, vertices".
+- Result (statue): game thread (J3D draw) 18.6, (mat DL) 5.6, (J3D calc) 3.5,
+  (J3D view) 2.8 ms; render thread: J3D 42 of ~82 ms, 158k of 194k vertices.
+  Sea: (J3D draw) ~7, render J3D ~18 of 35 ms. But "(J3D draw)" also holds
+  the game's sound code: the interrupt checks at GX calls (sound preemption)
+  run it there; and the render thread's J3D vertices are mostly cached runs
+  already on the GPU (the arena), so its J3D cost is per-draw state work.
+- Next measurement: "(irq turns)" (port_irq_check: time handed to interrupts
+  and the threads they woke) and the zones split into "inside J3D".
+- Audio: the Vita's output keeps 4 blocks (70 ms) queued, not 3: a Shine
+  (the fanfare's mixing at ~54% of a core) ran it dry at 52 ms.
 - Next by the result: sceGxmDraw large -> buffers / fewer, bigger draws;
   set-up large -> our own GXM draw path for the TEV programs (prebuilt
   vertex/fragment programs per shader key, uniforms written straight into
