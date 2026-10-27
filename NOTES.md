@@ -325,6 +325,9 @@ SMS_VITA_DUALCORE, default on, Vita only):
   (overlap only): GXLoadPosMtxIndx / GXLoadNrmMtxIndx3x3 / GXLoadTexMtxIndx
   read the matrix from the game's array on the game thread (the arrays 12-15
   as GXSetArray last set them) and send it as an immediate XF load.
+- Result: no shaking seen with the matrices read on the game thread; statue
+  ~12.1-12.3 fps (11.5 without overlap), sea ~18.9. FRAME OVERLAP is now on
+  by default (menu and SMS_VITA_FRAME_OVERLAP).
 - Next by the result: sceGxmDraw large -> buffers / fewer, bigger draws;
   set-up large -> our own GXM draw path for the TEV programs (prebuilt
   vertex/fragment programs per shader key, uniforms written straight into

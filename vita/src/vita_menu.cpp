@@ -29,7 +29,7 @@ extern "C" void GXPC_SetUniformCache(int on);   // sms-port gx_render.cpp
 // Settings the menu also changes (vita_main.cpp reads them at start-up)
 extern "C" int sms_vita_scale_pct = 100;  // internal resolution, percent
 extern "C" int sms_vita_dualcore = 1;     // takes effect at the next start
-extern "C" int sms_vita_overlap = 0;      // dual core: frame overlap
+extern "C" int sms_vita_overlap = 1;      // dual core: frame overlap (the next frame computed while this one is drawn)
 extern "C" int sms_vita_glthread = 0;     // vitaGL on a thread of its own, at the next start
 extern "C" int sms_vita_fastshade = 1;    // simpler pixel shaders (2: in half precision), at the next start
 extern "C" int sms_vita_late_yield = 0; 
@@ -95,7 +95,7 @@ const Item kTesting[] = {
 	{"gpu_buffers", "GPU BUFFERS (NEXT START)", &sms_vita_gpu_buffers, kGpuBuffers, 3, TIMES, nullptr},
 	{"heat_haze", "HEAT SHIMMER (NEXT START)", &sms_vita_heat_haze, kOnOff, 2, ON_OFF, nullptr},
 	{"dual_core", "DUAL CORE (NEXT START)", &sms_vita_dualcore, kOnFirst, 2, ON_OFF, nullptr},
-	{"overlap", "FRAME OVERLAP (MAY SHAKE)", &sms_vita_overlap, kOnOff, 2, ON_OFF, overlapChanged},
+	{"overlap", "FRAME OVERLAP", &sms_vita_overlap, kOnFirst, 2, ON_OFF, overlapChanged},
 	{"gl_thread", "GL THREAD (NEXT START)", &sms_vita_glthread, kOnOff, 2, ON_OFF, nullptr},
 };
 struct Menu {

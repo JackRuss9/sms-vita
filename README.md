@@ -44,7 +44,7 @@ jump (hold Cross in the air) and jump height.
 resolution (100% to 50%, changed at once), the screen (16:9 or 4:3), fast
 shading (ON, OFF, or HALF: the same in half precision), the heat-wave
 shimmer, dual core and the GL thread (these at the next start), frame
-overlap, the share of a late frame given to background threads (0%,
+overlap (on: the next frame is computed while this one is drawn), the share of a late frame given to background threads (0%,
 10%, 25%) and "sound in draw waits" (the game's sound code runs while the
 game waits for the drawing; these three changed at once). In both: Up/Down choose, Cross changes, Circle
 closes; the game gets no input while one is open; values that differ from

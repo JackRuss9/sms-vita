@@ -1650,10 +1650,10 @@ index 0568a7f..766b3ca 100644
      GXSetVtxDesc(GX_VA_NRM, GX_DIRECT);
 diff --git a/platform/gx/src/gx_dualcore.cpp b/platform/gx/src/gx_dualcore.cpp
 new file mode 100644
-index 0000000..79e02a6
+index 0000000..9f99618
 --- /dev/null
 +++ b/platform/gx/src/gx_dualcore.cpp
-@@ -0,0 +1,354 @@
+@@ -0,0 +1,355 @@
 +// Dual core: the game's thread records GX, a render thread runs it.
 +//
 +// Without it the game's thread does everything: the game, then decoding its
@@ -1993,9 +1993,10 @@ index 0000000..79e02a6
 +// Frame overlap (sms-vita's menu): THPPlayerDrawDone, at the end of every
 +// frame, skips its wait for the render thread (decomp-patches
 +// zzzzzzzz-vita-92), so the game computes its next frame while this one is
-+// drawn. Faster where the drawing is the limit, but what the game rewrites
-+// every frame in place (some models' matrices, shadows) can then be drawn
-+// with the next frame's values: a slight shake. Off by default.
++// drawn. Faster where the drawing is the limit. What the game rewrites every
++// frame in place could then be drawn with the next frame's values (a shake):
++// matrices loaded by index are read on the game thread meanwhile
++// (gx_api.cpp loadMtxNow). On by default in sms-vita.
 +static std::atomic<int> s_overlap{0};
 +#ifdef __vita__
 +extern "C" void GXPC_SetYieldInWaits(int on) { gx::s_yieldInWaits.store(on ? 1 : 0); }
