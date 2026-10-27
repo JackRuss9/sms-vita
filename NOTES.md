@@ -318,6 +318,13 @@ SMS_VITA_DUALCORE, default on, Vita only):
   first gathers its inputs (~100 words: TEV/konst registers, fog, indirect
   matrices, XF registers, texture sizes, ...) and returns when they equal the
   program's last ones.
+- Result: DL REUSE + UNIFORM CACHE: statue 10.9 -> 11.5 fps, sea 15.7 ->
+  17-18; commands 1.8 MB -> ~0.4 MB a frame; no glitches seen.
+- FRAME OVERLAP on top: statue 12.3-14.5, sea 18.9, but palms, shadows, the
+  "M" graffiti and sometimes characters shook (the sea did not). First fix
+  (overlap only): GXLoadPosMtxIndx / GXLoadNrmMtxIndx3x3 / GXLoadTexMtxIndx
+  read the matrix from the game's array on the game thread (the arrays 12-15
+  as GXSetArray last set them) and send it as an immediate XF load.
 - Next by the result: sceGxmDraw large -> buffers / fewer, bigger draws;
   set-up large -> our own GXM draw path for the TEV programs (prebuilt
   vertex/fragment programs per shader key, uniforms written straight into
