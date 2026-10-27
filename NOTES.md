@@ -328,6 +328,10 @@ SMS_VITA_DUALCORE, default on, Vita only):
 - Result: no shaking seen with the matrices read on the game thread; statue
   ~12.1-12.3 fps (11.5 without overlap), sea ~18.9. FRAME OVERLAP is now on
   by default (menu and SMS_VITA_FRAME_OVERLAP).
+- Program choice cached by generation (gx_shader.cpp, with UNIFORM CACHE):
+  writeBP/writeXF bump g_shaderGen when a register buildKey reads changes;
+  shaderForCurrentState returns the last program while it is unchanged
+  (draws apart only by matrices or textures skip buildKey and the lookup).
 - Next by the result: sceGxmDraw large -> buffers / fewer, bigger draws;
   set-up large -> our own GXM draw path for the TEV programs (prebuilt
   vertex/fragment programs per shader key, uniforms written straight into
