@@ -332,6 +332,20 @@ SMS_VITA_DUALCORE, default on, Vita only):
   writeBP/writeXF bump g_shaderGen when a register buildKey reads changes;
   shaderForCurrentState returns the last program while it is unchanged
   (draws apart only by matrices or textures skip buildKey and the lookup).
+- GL THREAD on: slightly slower (statue 11.9-12.1 vs 12.1-12.3, sea ~18 vs
+  ~19): off. The program-choice cache: no visible change.
+
+## Towards a J3D-level renderer (the mh3-wii approach)
+- Why mh3-wii is far faster: its renderer (Aurora) hooks the game's own engine
+  and draws models natively (vertex data on the GPU once, shaders made ahead,
+  per frame only matrices and material values). Here the game's J3D emits GX
+  commands each frame, and the render thread parses them, replays display
+  lists, decodes ~190k vertices and uploads them again.
+- Measurement build (decomp-patches zzzzzzzz-vita-94): perf stages "(J3D
+  draw)" (J3DDrawBuffer::draw), "(J3D calc)" (J3DModel::calc: matrices,
+  envelopes, CPU skin deform) and "(J3D view)" (J3DModel::viewCalc) on the
+  game thread; J3DDrawBuffer::draw marks its commands (GXPC_MarkJ3D) and the
+  render thread reports "J3D on the render thread: ms per frame, vertices".
 - Next by the result: sceGxmDraw large -> buffers / fewer, bigger draws;
   set-up large -> our own GXM draw path for the TEV programs (prebuilt
   vertex/fragment programs per shader key, uniforms written straight into

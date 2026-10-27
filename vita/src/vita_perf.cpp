@@ -33,6 +33,8 @@ extern "C" void vglSmsDrawTimes(uint64_t* setup_us, uint64_t* gxm_us, uint32_t* 
 // vita/vitagl-patches/0007: layout misses, vertex/fragment program patches, index scans
 extern "C" void vglSmsDrawCounts(uint32_t* out);
 extern "C" int sms_vita_direct_draw;
+// sms-port gx_fifo.cpp: the render thread's time and vertices for J3D's drawing
+extern "C" void GXPC_GetJ3DRender(double* seconds, uint64_t* j3dVerts, uint64_t* allVerts);
 extern "C" int GXPC_GetZones(const char** names, double* seconds, unsigned* calls, int max);
 extern "C" void GXPC_GetDualCoreTimes(double* busy, double* wait, double* megabytes, uint32_t* syncs);
 
@@ -49,7 +51,10 @@ const char* const kStages[] = {"hits",   "move",   "unk30", "movement", "anim", 
                                "(frame wait)", "(late yield)",
                                // J3D materials' display lists (decomp-patches zzzzzzzz-vita-93),
                                // inside "gx list"/"anim" above
-                               "(mat DL)"};
+                               "(mat DL)",
+                               // J3D (decomp-patches zzzzzzzz-vita-94): packet drawing (J3DDrawBuffer::draw),
+                               // model calc and view calc, inside the stages above
+                               "(J3D draw)", "(J3D calc)", "(J3D view)"};
 constexpr int kSwapStage = 12;
 constexpr int kStageCount = sizeof kStages / sizeof kStages[0];
 std::atomic<uint64_t> g_stage[kStageCount];
@@ -189,7 +194,7 @@ int report_thread(SceSize, void*)
 		}
 		// The frame's stages, in milliseconds per displayed frame.
 		const uint32_t nf = frames - lastFrames ? frames - lastFrames : 1;
-		char stages[512];
+		char stages[768];
 		int su = snprintf(stages, sizeof stages, "[vita] ms per frame:");
 		double sum = 0;
 		for (int i = 0; i < kStageCount && su < (int)sizeof stages; i++) {
@@ -208,6 +213,13 @@ int report_thread(SceSize, void*)
 			uint64_t setupUs = 0, gxmUs = 0;
 			uint32_t draws = 0;
 			vglSmsDrawTimes(&setupUs, &gxmUs, &draws);
+			{
+				double j3dSec = 0;
+				uint64_t j3dV = 0, allV = 0;
+				GXPC_GetJ3DRender(&j3dSec, &j3dV, &allV);
+				fprintf(stderr, "[vita] J3D on the render thread: %.1f ms per frame, %.0f of %.0f vertices per frame\n",
+				        j3dSec * 1000.0 / nf, (double)j3dV / nf, (double)allV / nf);
+			}
 			uint32_t cnt[4];
 			vglSmsDrawCounts(cnt);
 			if (draws)
