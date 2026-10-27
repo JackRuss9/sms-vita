@@ -28,13 +28,13 @@ index e9e6c8c..722dc27 100644
 +	} while (0)
 +static inline __attribute__((always_inline)) GLboolean sms_timed_setup_e(uint16_t *idx_buf, GLsizei count, uint32_t top_idx, uint32_t base_idx, SceGxmIndexSource index_type) {
 +	const uint64_t t0 = sms_now();
-+	GLboolean r = sms_timed_setup_e(idx_buf, count, top_idx, base_idx, index_type);
++	GLboolean r = _glDrawElements_CustomShadersIMPL(idx_buf, count, top_idx, base_idx, index_type);
 +	sms_setup_us += sms_now() - t0;
 +	return r;
 +}
 +static inline __attribute__((always_inline)) GLboolean sms_timed_setup_a(GLint first, GLsizei count, GLboolean instanced) {
 +	const uint64_t t0 = sms_now();
-+	GLboolean r = sms_timed_setup_a(first, count, instanced);
++	GLboolean r = _glDrawArrays_CustomShadersIMPL(first, count, instanced);
 +	sms_setup_us += sms_now() - t0;
 +	return r;
 +}
