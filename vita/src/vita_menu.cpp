@@ -37,7 +37,7 @@ extern "C" int sms_vita_late_yield = 0;
 extern "C" int sms_vita_widescreen = 1;   // 16:9 (0: 4:3), at the next start
 extern "C" int sms_vita_heat_haze = 0;    // the heat-wave shimmer, at the next start
 extern "C" int sms_vita_thread_layout = 1;  // 1: DSP mixer off core 0; 2: also game threads on core 0 (next start)
-extern "C" int sms_vita_lean_irq = 1;  // the AI layer waits for the mixer's kick instead of re-polling
+extern "C" int sms_vita_lean_irq = 0;  // the AI layer waits for the mixer's kick instead of re-polling (off: the sound stuttered more)
 extern "C" int sms_vita_dl_reuse = 1;      // unchanged display lists sent by address
 extern "C" int sms_vita_uniform_cache = 1;  // uniform uploads with the same inputs skipped
 extern "C" int sms_vita_direct_draw = 1;  // vitaGL's bigger program caches, no index scans (vita_gl.cpp)
@@ -91,7 +91,7 @@ const Item kTesting[] = {
 	{"late_yield", "LATE FRAME: BACKGROUND", &sms_vita_late_yield, kLateYield, 3, PERCENT, lateYieldChanged},
 	{"sound_waits", "SOUND IN DRAW WAITS", &sms_vita_sound_waits, kOnFirst, 2, ON_OFF, soundWaitsChanged},
 	{"sound_preempt", "SOUND PREEMPTION", &sms_vita_sound_preempt, kOnFirst, 2, ON_OFF, soundPreemptChanged},
-	{"lean_irq", "LEAN IRQ CHECKS", &sms_vita_lean_irq, kOnFirst, 2, ON_OFF, leanIrqChanged},
+	{"lean_irq", "LEAN IRQ CHECKS", &sms_vita_lean_irq, kOnOff, 2, ON_OFF, leanIrqChanged},
 	{"thread_layout", "THREAD LAYOUT (NEXT START)", &sms_vita_thread_layout, kLayouts, 3, NUMBER, nullptr},
 	{"direct_draw", "DIRECT DRAW", &sms_vita_direct_draw, kOnFirst, 2, ON_OFF, nullptr},
 	{"dl_reuse", "DL REUSE", &sms_vita_dl_reuse, kOnFirst, 2, ON_OFF, dlReuseChanged},

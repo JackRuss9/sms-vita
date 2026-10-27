@@ -500,7 +500,7 @@ index 92fc44f..24d98c5 100644
  
  #include <stdio.h>
 diff --git a/platform/audio/ai.cpp b/platform/audio/ai.cpp
-index c85815a..98eb7d4 100644
+index c85815a..7e542d2 100644
 --- a/platform/audio/ai.cpp
 +++ b/platform/audio/ai.cpp
 @@ -35,8 +35,22 @@
@@ -521,7 +521,7 @@ index c85815a..98eb7d4 100644
 +// first version skipped the re-kick for the whole frame: subframes mixed
 +// without the thread then waited for an unrelated kick, and the sound
 +// stuttered.)
-+static int s_leanIrq = 1;
++static int s_leanIrq = 0;
 +extern "C" void port_audio_set_lean_irq(int on) { s_leanIrq = on ? 1 : 0; }
  extern "C" int GXPC_GetSpeed(void) __attribute__((weak));
  extern "C" void port_dtk_mix(s16* lr, size_t frames, u32 outRate);

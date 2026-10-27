@@ -368,6 +368,12 @@ SMS_VITA_DUALCORE, default on, Vita only):
   thread (render_subframe when the caller cannot block) then waited for an
   unrelated kick. Now the re-kick is skipped only while a subframe is queued
   for or being mixed by the mixing thread (job.inflight).
+- Result (Bianco Hills): with it on (irq turns ~12-13 ms vs 18-21 off, fps
+  ~0.5 higher) the sound stuttered more to the ear, though the output never
+  ran dry: off by default, kept in the menu.
+- Reported: Mario's goo (TMario::addDirty: the body and hand materials' konst
+  colour 0 alpha = mDirty) seems to stay after washing it off. To bisect with
+  FAST SHADING, DL REUSE and UNIFORM CACHE off.
 - The 70 ms audio queue did not stop the Shine stutter: the queue had grown to
   its 157 ms maximum already and still ran dry at the moment Mario touches
   the Shine (for later).
