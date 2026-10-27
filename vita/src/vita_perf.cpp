@@ -30,6 +30,9 @@ extern "C" void GXPC_GetLastFrameStats(GXPCStats* out);
 // vitaGL's own draw timers (vita/vitagl-patches/0006): its set-up of each
 // draw, and the time in sceGxmDraw (long when the GPU's buffers are full).
 extern "C" void vglSmsDrawTimes(uint64_t* setup_us, uint64_t* gxm_us, uint32_t* draws);
+// vita/vitagl-patches/0007: layout misses, vertex/fragment program patches, index scans
+extern "C" void vglSmsDrawCounts(uint32_t* out);
+extern "C" int sms_vita_direct_draw;
 extern "C" int GXPC_GetZones(const char** names, double* seconds, unsigned* calls, int max);
 extern "C" void GXPC_GetDualCoreTimes(double* busy, double* wait, double* megabytes, uint32_t* syncs);
 
@@ -205,9 +208,15 @@ int report_thread(SceSize, void*)
 			uint64_t setupUs = 0, gxmUs = 0;
 			uint32_t draws = 0;
 			vglSmsDrawTimes(&setupUs, &gxmUs, &draws);
+			uint32_t cnt[4];
+			vglSmsDrawCounts(cnt);
 			if (draws)
-				fprintf(stderr, "[vita] vitaGL per frame: draw set-up %.1f ms, sceGxmDraw %.1f ms, %.0f draws\n",
-				        setupUs / 1000.0 / nf, gxmUs / 1000.0 / nf, (double)draws / nf);
+				fprintf(stderr,
+				        "[vita] vitaGL per frame (direct draw %s): draw set-up %.1f ms, sceGxmDraw %.1f ms, %.0f draws; "
+				        "layout misses %.1f, vertex patches %.1f, fragment patches %.1f, index scans %.1f\n",
+				        sms_vita_direct_draw ? "on" : "off", setupUs / 1000.0 / nf, gxmUs / 1000.0 / nf,
+				        (double)draws / nf, (double)cnt[0] / nf, (double)cnt[1] / nf, (double)cnt[2] / nf,
+				        (double)cnt[3] / nf);
 		}
 		// SMS_GX_ZONES=1: the graphics layer's zones, per displayed frame
 		{

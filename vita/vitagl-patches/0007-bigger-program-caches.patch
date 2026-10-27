@@ -1,0 +1,195 @@
+diff --git a/source/custom_shaders.c b/source/custom_shaders.c
+index 8dc49d7..49510a3 100644
+--- a/source/custom_shaders.c
++++ b/source/custom_shaders.c
+@@ -222,7 +222,12 @@ char vgl_file_cache_path[256];
+ 	if ((p->blend_info.raw != blend_info.raw) || (is_fbo_float != p->is_fbo_float)) { \
+ 		p->is_fbo_float = is_fbo_float; \
+ 		p->blend_info.raw = blend_info.raw; \
+-		rebuild_frag_shader(p->fshader->id, &p->fprog, (SceGxmProgram *)p->vshader->prog, is_fbo_float ? SCE_GXM_OUTPUT_REGISTER_FORMAT_HALF4 : SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4); \
++		if (!vgl_sms_fast || !sms_frag_lookup(p)) { \
++			rebuild_frag_shader(p->fshader->id, &p->fprog, (SceGxmProgram *)p->vshader->prog, is_fbo_float ? SCE_GXM_OUTPUT_REGISTER_FORMAT_HALF4 : SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4); \
++			vgl_sms_cnt[2]++; \
++			if (vgl_sms_fast) \
++				sms_frag_insert(p); \
++		} \
+ 	} \
+ 	sceGxmSetFragmentProgram(gxm_context, p->fprog);
+ 	
+@@ -400,7 +405,41 @@ static uint32_t vertex_program_layout_current_ver = 0;
+ static vertex_layout_cache_entry vertex_layout_cache[VERTEX_LAYOUT_CACHE_ENTRIES] = {};
+ static uint8_t vertex_layout_cache_id = 0;
+ 
++// sms-vita (0007): the game draws with a few hundred program and vertex format
++// pairs a frame, so the 32-entry ring above missed most of the time and every
++// miss rebuilt the vertex layout (hashing it, patching a vertex program). With
++// vgl_sms_fast on: a hashed cache of 1024 entries, and fragment programs kept
++// per program and blend state (a blend change used to patch a new one).
++int vgl_sms_fast = 0;
++uint32_t vgl_sms_cnt[4]; // layout misses, vertex patches, fragment patches, index scans
++#define SMS_VLC_SETS 256
++#define SMS_VLC_WAYS 4
++static vertex_layout_cache_entry sms_vlc[SMS_VLC_SETS][SMS_VLC_WAYS];
++static uint8_t sms_vlc_next[SMS_VLC_SETS];
++static inline __attribute__((always_inline)) vertex_layout_cache_entry *sms_vlc_ways(void *p, uint8_t type) {
++	uint32_t h = ((uint32_t)p >> 2) * 2654435761u ^ ((uint32_t)cur_vao >> 2) * 2246822519u ^ type;
++	return sms_vlc[(h ^ (h >> 16)) & (SMS_VLC_SETS - 1)];
++}
++void vglSmsSetFast(int on) {
++	vgl_sms_fast = on;
++}
++void vglSmsDrawCounts(uint32_t *out) {
++	for (int i = 0; i < 4; i++) {
++		out[i] = vgl_sms_cnt[i];
++		vgl_sms_cnt[i] = 0;
++	}
++}
++
+ static inline __attribute__((always_inline)) vertex_layout_cache_entry *vertex_layout_lookup(program *p, uint8_t type, uint8_t variant) {
++	if (vgl_sms_fast) {
++		vertex_layout_cache_entry *w = sms_vlc_ways(p, type);
++		for (uint32_t i = 0; i < SMS_VLC_WAYS; i++) {
++			vertex_layout_cache_entry *entry = &w[i];
++			if (entry->prog == p && entry->vao == cur_vao && entry->type == type && entry->prog_version == p->vertex_layout_version && entry->vao_version == cur_vao->vertex_layout_version && entry->variant == variant)
++				return entry;
++		}
++		return NULL;
++	}
+ 	for (uint32_t i = 0; i < VERTEX_LAYOUT_CACHE_ENTRIES; i++) {
+ 		vertex_layout_cache_entry *entry = &vertex_layout_cache[i];
+ 		if (entry->prog == p && entry->vao == cur_vao && entry->type == type && entry->prog_version == p->vertex_layout_version && entry->vao_version == cur_vao->vertex_layout_version && entry->variant == variant) {
+@@ -411,6 +450,15 @@ static inline __attribute__((always_inline)) vertex_layout_cache_entry *vertex_l
+ }
+ 
+ static inline __attribute__((always_inline)) vertex_layout_cache_entry *vertex_layout_lookup_simple(program *p, uint8_t type) {
++	if (vgl_sms_fast) {
++		vertex_layout_cache_entry *w = sms_vlc_ways(p, type);
++		for (uint32_t i = 0; i < SMS_VLC_WAYS; i++) {
++			vertex_layout_cache_entry *entry = &w[i];
++			if (entry->prog == p && entry->vao == cur_vao && entry->type == type && entry->prog_version == p->vertex_layout_version && entry->vao_version == cur_vao->vertex_layout_version)
++				return entry;
++		}
++		return NULL;
++	}
+ 	for (uint32_t i = 0; i < VERTEX_LAYOUT_CACHE_ENTRIES; i++) {
+ 		vertex_layout_cache_entry *entry = &vertex_layout_cache[i];
+ 		if (entry->prog == p && entry->vao == cur_vao && entry->type == type && entry->prog_version == p->vertex_layout_version && entry->vao_version == cur_vao->vertex_layout_version) {
+@@ -422,8 +470,24 @@ static inline __attribute__((always_inline)) vertex_layout_cache_entry *vertex_l
+ 
+ static inline __attribute__((always_inline)) void vertex_layout_cache_insert(program *p, uint8_t type, uint8_t variant,
+ 	GLboolean is_packed, GLboolean is_full_vbo, const SceGxmVertexAttribute *attributes, const SceGxmVertexStream *streams) {
+-	vertex_layout_cache_entry *entry = &vertex_layout_cache[vertex_layout_cache_id];
+-	vertex_layout_cache_id = (vertex_layout_cache_id + 1) & (VERTEX_LAYOUT_CACHE_ENTRIES - 1);
++	vertex_layout_cache_entry *entry;
++	vgl_sms_cnt[0]++;
++	if (vgl_sms_fast) {
++		vertex_layout_cache_entry *w = sms_vlc_ways(p, type);
++		uint8_t *next = &sms_vlc_next[(w - sms_vlc[0]) / SMS_VLC_WAYS];
++		entry = &w[*next];
++		for (uint32_t i = 0; i < SMS_VLC_WAYS; i++) {
++			if (!w[i].prog || (w[i].prog == p && w[i].vao == cur_vao && w[i].type == type && (w[i].prog_version != p->vertex_layout_version || w[i].vao_version != cur_vao->vertex_layout_version))) {
++				entry = &w[i]; // an empty or outdated way
++				break;
++			}
++		}
++		if (entry == &w[*next])
++			*next = (*next + 1) & (SMS_VLC_WAYS - 1);
++	} else {
++		entry = &vertex_layout_cache[vertex_layout_cache_id];
++		vertex_layout_cache_id = (vertex_layout_cache_id + 1) & (VERTEX_LAYOUT_CACHE_ENTRIES - 1);
++	}
+ 	entry->prog = p;
+ 	entry->vao = cur_vao;
+ 	entry->prog_version = p->vertex_layout_version;
+@@ -490,6 +554,37 @@ static inline __attribute__((always_inline)) void vertex_layout_setup_ptrs(progr
+ static shader *shaders[MAX_CUSTOM_SHADERS];
+ static program progs[MAX_CUSTOM_PROGRAMS];
+ 
++// sms-vita (0007): patched fragment programs per program (by its link
++// version) and blend state; never released, as the patcher shares them.
++#define SMS_FRAG_WAYS 4
++typedef struct {
++	uint32_t version;
++	uint32_t blend;
++	uint8_t is_float;
++	SceGxmFragmentProgram *prog;
++} sms_frag_entry;
++static sms_frag_entry sms_frag[MAX_CUSTOM_PROGRAMS][SMS_FRAG_WAYS];
++static uint8_t sms_frag_next[MAX_CUSTOM_PROGRAMS];
++static inline __attribute__((always_inline)) GLboolean sms_frag_lookup(program *p) {
++	sms_frag_entry *e = sms_frag[p - progs];
++	for (int i = 0; i < SMS_FRAG_WAYS; i++) {
++		if (e[i].prog && e[i].version == p->vertex_layout_version && e[i].blend == blend_info.raw && e[i].is_float == is_fbo_float) {
++			p->fprog = e[i].prog;
++			return GL_TRUE;
++		}
++	}
++	return GL_FALSE;
++}
++static inline __attribute__((always_inline)) void sms_frag_insert(program *p) {
++	const uint32_t n = p - progs;
++	sms_frag_entry *e = &sms_frag[n][sms_frag_next[n]];
++	sms_frag_next[n] = (sms_frag_next[n] + 1) & (SMS_FRAG_WAYS - 1);
++	e->version = p->vertex_layout_version;
++	e->blend = blend_info.raw;
++	e->is_float = is_fbo_float;
++	e->prog = p->fprog;
++}
++
+ #ifdef HAVE_SHARK_LOG
+ static char *shark_log = NULL;
+ #endif
+@@ -798,6 +893,8 @@ void reset_custom_shaders(void) {
+ #if defined(HAVE_VERTEX_LAYOUT_CACHE) && !defined(STRICT_DRAW_COMPLIANCE) && !defined(DRAW_SPEEDHACK)
+ 	sceClibMemset(&vertex_layout_cache, 0, sizeof(vertex_layout_cache));
+ 	vertex_layout_cache_id = 0;
++	sceClibMemset(&sms_vlc, 0, sizeof(sms_vlc));
++	sceClibMemset(&sms_vlc_next, 0, sizeof(sms_vlc_next));
+ #endif
+ 
+ 	// Init custom shaders
+@@ -1451,6 +1548,7 @@ GLboolean _glDrawElements_CustomShadersIMPL(uint16_t *idx_buf, GLsizei count, ui
+ 	vertex_layout_cache_entry *layout_entry = vertex_layout_lookup_simple(p, VERTEX_LAYOUT_ELEMENTS);
+ 	if (layout_entry) {
+ 		if (!layout_entry->is_full_vbo && !top_idx) {
++			vgl_sms_cnt[3]++;
+ 			if ((index_type & 1) == 0) {
+ 				for (int i = 0; i < count; i++) {
+ 					if (idx_buf[i] > top_idx)
+@@ -1548,6 +1646,7 @@ GLboolean _glDrawElements_CustomShadersIMPL(uint16_t *idx_buf, GLsizei count, ui
+ 
+ 	// Detecting highest index value
+ 	if (!is_full_vbo && !top_idx) {
++		vgl_sms_cnt[3]++;
+ 		if ((index_type & 1) == 0)
+ 		{
+ 			for (int i = 0; i < count; i++) {
+diff --git a/source/utils/gxm_utils.c b/source/utils/gxm_utils.c
+index 61803f3..3b52c47 100644
+--- a/source/utils/gxm_utils.c
++++ b/source/utils/gxm_utils.c
+@@ -162,6 +162,8 @@ int vglCreateVertexProgram(SceGxmShaderPatcherId id, const SceGxmVertexAttribute
+ #ifdef HAVE_PROFILING
+ 	vgl_vcache_stats.gen_calls++;
+ #endif
++	extern uint32_t vgl_sms_cnt[4];
++	vgl_sms_cnt[1]++;
+ 	int r = sceGxmShaderPatcherCreateVertexProgram(gxm_shader_patcher, id, attr, attr_num, stream, stream_num, prog);
+ 	if (!r) {
+ 		uint32_t slot = VERTEX_PROGRAM_CACHE_WAYS;
+diff --git a/source/vitaGL.h b/source/vitaGL.h
+index 13f9aee..e1dcb42 100644
+--- a/source/vitaGL.h
++++ b/source/vitaGL.h
+@@ -1273,6 +1273,11 @@ void vglSetVDMBufferSize(uint32_t size);
+ 
+ /* sms-vita: microseconds since the last call in draw setup and in sceGxmDraw, and the draws */
+ void vglSmsDrawTimes(uint64_t *setup_us, uint64_t *gxm_us, uint32_t *draws);
++// sms-vita (0007): larger vertex layout and fragment program caches (on/off),
++// and the counts since the last call: layout misses, vertex program patches,
++// fragment program patches, index scans (4 values).
++void vglSmsSetFast(int on);
++void vglSmsDrawCounts(uint32_t *out);
+ 
+ // Setup the circular pools size used for generic attribute values. There is a unique pool per vertex array object. Default values: Main: 256 * 1024, Auxiliary: 64 * 1024.
+ void vglSetVertexAttribPoolSize(uint32_t main_size, uint32_t aux_size);

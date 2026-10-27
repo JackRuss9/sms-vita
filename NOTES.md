@@ -283,6 +283,18 @@ SMS_VITA_DUALCORE, default on, Vita only):
 - GPU BUFFERS (testing menu, next start; SMS_VITA_GPU_BUFFERS=1/2/4): the
   VDM/vertex/fragment/USSE rings x2 or x4 and a 32 MiB parameter buffer
   (default 16 MiB) via vglSet*BufferSize before vglInitExtended.
+- Result (GPU BUFFERS x1/x2/x4, statue): set-up ~16 ms, sceGxmDraw ~4 ms,
+  fps the same with every size: the GPU does not hold the CPU back; the cost
+  is the CPU's work per draw.
+- Stage 2 (vita/vitagl-patches/0007, DIRECT DRAW in the testing menu, on by
+  default, switchable while playing): vitaGL's vertex layout cache had 32
+  entries for the few hundred program/vertex-format pairs of a frame (a miss
+  rebuilds the layout, hashes it and may patch a vertex program); now 1024
+  (256 sets x 4) hashed. Fragment programs are kept per program and blend
+  state (a blend change patched a new one each time). Draws go through
+  glDrawRangeElements with "any index" as the end, so vitaGL never scans the
+  indices for the highest one. The perf line counts layout misses, vertex and
+  fragment patches and index scans per frame.
 - Next by the result: sceGxmDraw large -> buffers / fewer, bigger draws;
   set-up large -> our own GXM draw path for the TEV programs (prebuilt
   vertex/fragment programs per shader key, uniforms written straight into

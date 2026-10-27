@@ -30,6 +30,7 @@
 extern "C" SceGxmContext* gxm_context; // vitaGL's (gxm.c)
 extern "C" void* sms_vita_null_gl_get_proc(const char* name);
 extern "C" int sms_vita_gpu_buffers;  // vita_menu.cpp
+extern "C" int sms_vita_direct_draw;  // vita_menu.cpp: DIRECT DRAW
 
 namespace {
 
@@ -70,7 +71,12 @@ void drawElementsBaseVertex(GLenum mode, GLsizei count, GLenum type, const void*
 			fprintf(stderr, "[vita] GL: a draw with a base vertex (%d); drawn without it\n", (int)base);
 		}
 	}
-	glDrawElements(mode, count, type, indices);
+	// DIRECT DRAW: a range drawn up to "any index", so vitaGL does not scan
+	// the indices for the highest one (the vertices are all in one buffer).
+	if (sms_vita_direct_draw)
+		glDrawRangeElements(mode, 0, 0xFFFFFFFEu, count, type, indices);
+	else
+		glDrawElements(mode, count, type, indices);
 }
 
 void multiDrawElementsBaseVertex(GLenum mode, const GLsizei* count, GLenum type, const void* const* indices,
@@ -604,6 +610,12 @@ extern "C" void sms_vita_gl_swap(void)
 	sms_vita_menu_draw();
 	const unsigned long long t0 = sms_vita_prof_now();
 	vglSwapBuffers(GL_FALSE);
+	// the menu's DIRECT DRAW, applied between frames (on the drawing thread)
+	static int direct = -1;
+	if (direct != sms_vita_direct_draw) {
+		direct = sms_vita_direct_draw;
+		vglSmsSetFast(direct);
+	}
 	sms_vita_prof_add(12, t0);  // "(swap)" in the perf report
 	// Keep the screen bright and the Vita awake while the game shows frames:
 	// without buttons pressed (a movie, a cutscene) the system dimmed the
