@@ -356,6 +356,15 @@ SMS_VITA_DUALCORE, default on, Vita only):
   and the threads they woke) and the zones split into "inside J3D".
 - Audio: the Vita's output keeps 4 blocks (70 ms) queued, not 3: a Shine
   (the fanfare's mixing at ~54% of a core) ran it dry at 52 ms.
+- Result: "(irq turns)" 17-20 ms a frame at the statue, 1100-1500 checks
+  that found work: ai_poll re-kicked the check at every check point while the
+  DSP mixer worked on a frame (~40% of the time), so each GX call polled every
+  interrupt source and the scheduler. LEAN IRQ CHECKS (testing menu, on,
+  switchable): no re-kick while the mixing thread is busy; dsp_hle's
+  worker_poll kicks when a frame's last subframe is done.
+- The 70 ms audio queue did not stop the Shine stutter: the queue had grown to
+  its 157 ms maximum already and still ran dry at the moment Mario touches
+  the Shine (for later).
 - Next by the result: sceGxmDraw large -> buffers / fewer, bigger draws;
   set-up large -> our own GXM draw path for the TEV programs (prebuilt
   vertex/fragment programs per shader key, uniforms written straight into

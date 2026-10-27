@@ -500,10 +500,10 @@ index 92fc44f..24d98c5 100644
  
  #include <stdio.h>
 diff --git a/platform/audio/ai.cpp b/platform/audio/ai.cpp
-index c85815a..18682e9 100644
+index c85815a..9be026f 100644
 --- a/platform/audio/ai.cpp
 +++ b/platform/audio/ai.cpp
-@@ -35,6 +35,10 @@
+@@ -35,8 +35,19 @@
  #include <pthread.h>
  #include <time.h>
  #include <vector>
@@ -513,8 +513,17 @@ index c85815a..18682e9 100644
 +#endif
  
  extern "C" int port_audio_dsp_frame_pending(void) __attribute__((weak));
++extern "C" int port_audio_dsp_kicks_at_frame_end(void) __attribute__((weak));
++// sms-vita's testing menu, LEAN IRQ CHECKS: while the DSP mixes a frame on its
++// thread, the AI layer did not re-kick the interrupt check at every check
++// point (GX calls: ~1200 times a frame, each polling every interrupt source
++// and the scheduler); the mixer kicks when the frame ends.
++static int s_leanIrq = 1;
++extern "C" void port_audio_set_lean_irq(int on) { s_leanIrq = on ? 1 : 0; }
  extern "C" int GXPC_GetSpeed(void) __attribute__((weak));
-@@ -64,7 +68,11 @@ typedef const char* (*PFN_SDL_GetError)(void);
+ extern "C" void port_dtk_mix(s16* lr, size_t frames, u32 outRate);
+ 
+@@ -64,7 +75,11 @@ typedef const char* (*PFN_SDL_GetError)(void);
  
  const u32 kRate = 32000;
  const u32 kBlockFrames = 560; // JAudio's DAC block (0x460 samples), 17.5 ms
@@ -526,7 +535,7 @@ index c85815a..18682e9 100644
  const int kMaxExtra    = 5;   // more after it ran dry: up to 8 blocks, 140 ms
  
  struct Ai {
-@@ -219,8 +227,50 @@ void* null_clock(void*)
+@@ -219,8 +234,50 @@ void* null_clock(void*)
  	return NULL;
  }
  
@@ -577,7 +586,7 @@ index c85815a..18682e9 100644
  #ifdef _WIN32
  	void* h = dlopen("SDL2.dll", RTLD_NOW | RTLD_GLOBAL);
  #elif defined(__APPLE__)
-@@ -269,6 +319,7 @@ bool open_sdl()
+@@ -269,6 +326,7 @@ bool open_sdl()
  	pa(dev, 0);
  	port_log("[audio] SDL output: %d Hz, %u-frame device buffer\n", have.freq, have.samples);
  	return true;
@@ -585,8 +594,18 @@ index c85815a..18682e9 100644
  }
  
  void init_output()
+@@ -376,7 +434,8 @@ void ai_poll()
+ 	if (!g.running)
+ 		return;
+ 	if (port_audio_dsp_frame_pending && port_audio_dsp_frame_pending()) {
+-		port_irq_kick(); // the audio thread is mid-frame: retry at the next check point
++		if (!(s_leanIrq && port_audio_dsp_kicks_at_frame_end && port_audio_dsp_kicks_at_frame_end()))
++			port_irq_kick(); // the audio thread is mid-frame: retry at the next check point
+ 		return;
+ 	}
+ 	if (dac_thread_busy())
 diff --git a/platform/audio/dsp_hle.cpp b/platform/audio/dsp_hle.cpp
-index 65b07f9..01bc25a 100644
+index 65b07f9..02a9a2d 100644
 --- a/platform/audio/dsp_hle.cpp
 +++ b/platform/audio/dsp_hle.cpp
 @@ -19,7 +19,15 @@
@@ -631,7 +650,7 @@ index 65b07f9..01bc25a 100644
  const uint8_t* aram_lookup(uint32_t a) { return port_aram_ptr(a); }
  
  void post(u32 m) { g.fromDsp.push_back(m); }
-@@ -88,10 +113,101 @@ void maybe_dump_aram()
+@@ -88,10 +113,105 @@ void maybe_dump_aram()
  	}
  }
  
@@ -678,6 +697,10 @@ index 65b07f9..01bc25a 100644
 +	g.renderDone = true;
 +	g.sub++;
 +	g.subframesRendered++;
++	// the frame's last subframe: the AI layer, which waited for it without
++	// re-polling (ai.cpp ai_poll, lean checks), is polled again
++	if (g.sub >= g.subframes)
++		port_irq_kick();
 +	post(0xDCD10004u);
 +	post(kPrefix | 0xFF00);
 +	__DSPHandler(0, NULL);
@@ -733,6 +756,15 @@ index 65b07f9..01bc25a 100644
  	port_dspmix_render(g.outA + g.sub * n, g.outB + g.sub * n, (int)n, g.master);
  	g.sub++;
  	g.subframesRendered++;
+@@ -198,6 +318,8 @@ extern "C" u64 port_audio_dsp_subframes(void) { return g.subframesRendered; }
+ // faster than JAudio produces frames makes DSPBuf repeat stale samples (gaps)
+ // while the sequencer falls behind.
+ extern "C" int port_audio_dsp_frame_pending(void) { return g.outA && g.sub < g.subframes; }
++// True when the mixing thread kicks the interrupt check when a frame ends.
++extern "C" int port_audio_dsp_kicks_at_frame_end(void) { return g.worker == 1; }
+ 
+ #ifdef SMS_AUDIO_DSP_HLE
+ // SDK surface (replaces the handshake-only fake in platform/misc/sdk_data.cpp).
 diff --git a/platform/gx/CMakeLists.txt b/platform/gx/CMakeLists.txt
 index 1cc2e06..b0b39db 100644
 --- a/platform/gx/CMakeLists.txt
