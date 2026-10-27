@@ -500,10 +500,10 @@ index 92fc44f..24d98c5 100644
  
  #include <stdio.h>
 diff --git a/platform/audio/ai.cpp b/platform/audio/ai.cpp
-index c85815a..9be026f 100644
+index c85815a..98eb7d4 100644
 --- a/platform/audio/ai.cpp
 +++ b/platform/audio/ai.cpp
-@@ -35,8 +35,19 @@
+@@ -35,8 +35,22 @@
  #include <pthread.h>
  #include <time.h>
  #include <vector>
@@ -514,16 +514,19 @@ index c85815a..9be026f 100644
  
  extern "C" int port_audio_dsp_frame_pending(void) __attribute__((weak));
 +extern "C" int port_audio_dsp_kicks_at_frame_end(void) __attribute__((weak));
-+// sms-vita's testing menu, LEAN IRQ CHECKS: while the DSP mixes a frame on its
-+// thread, the AI layer did not re-kick the interrupt check at every check
-+// point (GX calls: ~1200 times a frame, each polling every interrupt source
-+// and the scheduler); the mixer kicks when the frame ends.
++// sms-vita's testing menu, LEAN IRQ CHECKS: while the DSP's mixing thread
++// works on a subframe, the AI layer does not re-kick the interrupt check at
++// every check point (GX calls: ~1200 times a frame, each polling every
++// interrupt source and the scheduler); the mixer kicks when it is done. (The
++// first version skipped the re-kick for the whole frame: subframes mixed
++// without the thread then waited for an unrelated kick, and the sound
++// stuttered.)
 +static int s_leanIrq = 1;
 +extern "C" void port_audio_set_lean_irq(int on) { s_leanIrq = on ? 1 : 0; }
  extern "C" int GXPC_GetSpeed(void) __attribute__((weak));
  extern "C" void port_dtk_mix(s16* lr, size_t frames, u32 outRate);
  
-@@ -64,7 +75,11 @@ typedef const char* (*PFN_SDL_GetError)(void);
+@@ -64,7 +78,11 @@ typedef const char* (*PFN_SDL_GetError)(void);
  
  const u32 kRate = 32000;
  const u32 kBlockFrames = 560; // JAudio's DAC block (0x460 samples), 17.5 ms
@@ -535,7 +538,7 @@ index c85815a..9be026f 100644
  const int kMaxExtra    = 5;   // more after it ran dry: up to 8 blocks, 140 ms
  
  struct Ai {
-@@ -219,8 +234,50 @@ void* null_clock(void*)
+@@ -219,8 +237,50 @@ void* null_clock(void*)
  	return NULL;
  }
  
@@ -586,7 +589,7 @@ index c85815a..9be026f 100644
  #ifdef _WIN32
  	void* h = dlopen("SDL2.dll", RTLD_NOW | RTLD_GLOBAL);
  #elif defined(__APPLE__)
-@@ -269,6 +326,7 @@ bool open_sdl()
+@@ -269,6 +329,7 @@ bool open_sdl()
  	pa(dev, 0);
  	port_log("[audio] SDL output: %d Hz, %u-frame device buffer\n", have.freq, have.samples);
  	return true;
@@ -594,7 +597,7 @@ index c85815a..9be026f 100644
  }
  
  void init_output()
-@@ -376,7 +434,8 @@ void ai_poll()
+@@ -376,7 +437,8 @@ void ai_poll()
  	if (!g.running)
  		return;
  	if (port_audio_dsp_frame_pending && port_audio_dsp_frame_pending()) {
@@ -605,7 +608,7 @@ index c85815a..9be026f 100644
  	}
  	if (dac_thread_busy())
 diff --git a/platform/audio/dsp_hle.cpp b/platform/audio/dsp_hle.cpp
-index 65b07f9..02a9a2d 100644
+index 65b07f9..84d1782 100644
 --- a/platform/audio/dsp_hle.cpp
 +++ b/platform/audio/dsp_hle.cpp
 @@ -19,7 +19,15 @@
@@ -624,7 +627,7 @@ index 65b07f9..02a9a2d 100644
  #include <string>
  #include <vector>
  
-@@ -45,8 +53,25 @@ struct Hle {
+@@ -45,8 +53,26 @@ struct Hle {
  	u16 master;
  	u64 subframesRendered;
  	bool traced;
@@ -645,12 +648,13 @@ index 65b07f9..02a9a2d 100644
 +	int n;
 +	u16 master;
 +	std::atomic<int> done{0};
++	std::atomic<int> inflight{0};  // queued or being mixed (the worker kicks when it is done)
 +} job;
 +
  const uint8_t* aram_lookup(uint32_t a) { return port_aram_ptr(a); }
  
  void post(u32 m) { g.fromDsp.push_back(m); }
-@@ -88,10 +113,105 @@ void maybe_dump_aram()
+@@ -88,10 +114,107 @@ void maybe_dump_aram()
  	}
  }
  
@@ -679,6 +683,7 @@ index 65b07f9..02a9a2d 100644
 +		job.queued = false;
 +		pthread_mutex_unlock(&job.m);
 +		port_dspmix_render(job.outA, job.outB, job.n, job.master);
++		job.inflight.store(0, std::memory_order_release);
 +		job.done.store(1, std::memory_order_release);
 +		port_irq_kick();
 +		pthread_mutex_lock(&job.m);
@@ -697,7 +702,7 @@ index 65b07f9..02a9a2d 100644
 +	g.renderDone = true;
 +	g.sub++;
 +	g.subframesRendered++;
-+	// the frame's last subframe: the AI layer, which waited for it without
++	// the frame's last subframe: the AI layer, which waited for the mix without
 +	// re-polling (ai.cpp ai_poll, lean checks), is polled again
 +	if (g.sub >= g.subframes)
 +		port_irq_kick();
@@ -746,6 +751,7 @@ index 65b07f9..02a9a2d 100644
 +		job.n      = (int)n;
 +		job.master = g.master;
 +		job.queued = true;
++		job.inflight.store(1, std::memory_order_release);
 +		pthread_cond_signal(&job.cv);
 +		pthread_mutex_unlock(&job.m);
 +		g.renderDone = false;
@@ -756,12 +762,13 @@ index 65b07f9..02a9a2d 100644
  	port_dspmix_render(g.outA + g.sub * n, g.outB + g.sub * n, (int)n, g.master);
  	g.sub++;
  	g.subframesRendered++;
-@@ -198,6 +318,8 @@ extern "C" u64 port_audio_dsp_subframes(void) { return g.subframesRendered; }
+@@ -198,6 +321,9 @@ extern "C" u64 port_audio_dsp_subframes(void) { return g.subframesRendered; }
  // faster than JAudio produces frames makes DSPBuf repeat stale samples (gaps)
  // while the sequencer falls behind.
  extern "C" int port_audio_dsp_frame_pending(void) { return g.outA && g.sub < g.subframes; }
-+// True when the mixing thread kicks the interrupt check when a frame ends.
-+extern "C" int port_audio_dsp_kicks_at_frame_end(void) { return g.worker == 1; }
++// True while a subframe is queued for or being mixed by the mixing thread,
++// which kicks the interrupt check when it is done.
++extern "C" int port_audio_dsp_kicks_at_frame_end(void) { return g.worker == 1 && job.inflight.load(std::memory_order_acquire); }
  
  #ifdef SMS_AUDIO_DSP_HLE
  // SDK surface (replaces the handshake-only fake in platform/misc/sdk_data.cpp).

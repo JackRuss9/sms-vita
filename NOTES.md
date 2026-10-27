@@ -362,6 +362,12 @@ SMS_VITA_DUALCORE, default on, Vita only):
   interrupt source and the scheduler. LEAN IRQ CHECKS (testing menu, on,
   switchable): no re-kick while the mixing thread is busy; dsp_hle's
   worker_poll kicks when a frame's last subframe is done.
+- Result: checks that found work 1200-1500 -> ~37 a frame, (irq turns) 18-20
+  -> 13-14 ms (the rest is the game's sound code itself); sea 19 -> 19.5 fps;
+  but the sound stuttered (Bianco Hills): subframes mixed without the mixing
+  thread (render_subframe when the caller cannot block) then waited for an
+  unrelated kick. Now the re-kick is skipped only while a subframe is queued
+  for or being mixed by the mixing thread (job.inflight).
 - The 70 ms audio queue did not stop the Shine stutter: the queue had grown to
   its 157 ms maximum already and still ran dry at the moment Mario touches
   the Shine (for later).
