@@ -858,3 +858,14 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
 - State replays: a BP op of a register with no side effects (bpPlain) whose
   value the register already holds is skipped in dlReplayState before
   calling writeBP. Zone count "BP writes skipped".
+
+## J3D-level renderer (the rewrite), step 0: the census
+- Plan: J3D's models drawn natively, in stages behind a testing-menu
+  switch, the GX path the fallback for anything not handled: 1. rigid
+  models (scenery: shapes whose matrix groups are all single-matrix,
+  J3DShapeMtx), materials as precompiled programs; 2. multi-matrix
+  (skinned) models; 3. material animations and effects.
+- decomp-patches zzzzzzzz-vita-99 (on 96's J3DPacket.cpp), with zones on:
+  per frame, materials (TEV stage and texture-coordinate counts), material
+  lists rebuilt and how many were the same as last frame's, shapes
+  (CPU-skinned ones), their rigid and multi-matrix groups and list bytes.

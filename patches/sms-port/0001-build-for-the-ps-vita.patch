@@ -706,6 +706,73 @@ index 0000000..12b9c13
 + 
 + inline static void GDWrite_s32(u8 data) { GDWrite_u32(data); }
 + 
+diff --git a/decomp-patches/zzzzzzzz-vita-99-j3d-census.patch b/decomp-patches/zzzzzzzz-vita-99-j3d-census.patch
+new file mode 100644
+index 0000000..142bd6d
+--- /dev/null
++++ b/decomp-patches/zzzzzzzz-vita-99-j3d-census.patch
+@@ -0,0 +1,61 @@
++Reason: PS Vita profiling: a census of the J3D models drawn (materials' TEV stages and texture coordinates, material lists rebuilt the same, shapes' rigid and multi-matrix groups and CPU skinning) for sms-vita's perf report when SMS_GX_ZONES=1; nothing changes otherwise.
++--- a/libs/JSystem/src/J3D/J3DGraphBase/J3DPacket.cpp	2026-10-28 17:41:12.560402802 +0100
+++++ b/libs/JSystem/src/J3D/J3DGraphBase/J3DPacket.cpp	2026-10-28 17:41:25.857523862 +0100
++@@ -23,10 +23,20 @@
++ extern "C" void GXPC_DlSame(const void* list, unsigned int size);
++ static u32 sSmsVitaPrevSize;  // the list's size before beginDL (begin/end never nest)
++ 
+++// sms-vita's J3D census (with SMS_GX_ZONES=1; vita/src/vita_perf.cpp): what
+++// the models drawn are made of, to plan drawing them natively.
+++extern "C" int sms_vita_census_on(void);
+++extern "C" void sms_vita_census_mat(int tevStages, int texGens);
+++extern "C" void sms_vita_census_matdl(int same);
+++extern "C" void sms_vita_census_shape(int rigidGroups, int multiGroups, int rigidBytes, int multiBytes, int cpuSkin);
+++
++ static void SmsVitaKeepSameDL(J3DDisplayListObj* obj)
++ {
++ 	void* built = obj->mpData[0];
++ 	void* last  = obj->mpData[1];
+++	if (sms_vita_census_on())
+++		sms_vita_census_matdl(built != last && obj->mSize == sSmsVitaPrevSize &&
+++		                      memcmp(built, last, obj->mSize) == 0);
++ 	GXPC_DlWritten(built);
++ 	if (built == last || !GXPC_MatDlKeepOn())
++ 		return;
++@@ -177,6 +187,10 @@
++ 
++ 	j3dSys.setTexture(mTexture);
++ 	j3dSys.setMatPacket(this);
+++#ifdef __vita__
+++	if (sms_vita_census_on())
+++		sms_vita_census_mat(mpMaterial->getTevStageNum(), (int)mpMaterial->getTexGenBlock()->getTexGenNum());
+++#endif
++ 	mpMaterial->load();
++ 
++ 	J3DShapePacket* packet = getShapePacket();
++@@ -214,6 +228,25 @@
++ 		mpShape->setNrmMtx(mNormMatrices);
++ 		mpShape->setCurrentViewNoPtr(mpCurrentViewNo);
++ 
+++#ifdef __vita__
+++		if (sms_vita_census_on()) {
+++			int rigid = 0, multi = 0, rigidBytes = 0, multiBytes = 0;
+++			for (u16 i = 0; i < mpShape->getMtxGroupNum(); i++) {
+++				J3DShapeMtx* m  = mpShape->getShapeMtx(i);
+++				J3DShapeDraw* d = mpShape->getShapeDraw(i);
+++				const int bytes = d ? (int)d->getDisplayListSize() : 0;
+++				if (m && m->getType() == 'SMML') {
+++					multi++;
+++					multiBytes += bytes;
+++				} else {
+++					rigid++;
+++					rigidBytes += bytes;
+++				}
+++			}
+++			sms_vita_census_shape(rigid, multi, rigidBytes, multiBytes,
+++			                      mpShape->checkFlag(J3DShpFlag_SkinPosCpu) ? 1 : 0);
+++		}
+++#endif
++ 		mpShape->draw();
++ 
++ 		if (mpCallBack != nullptr)
 diff --git a/ext/multiplayer/net/mp_socket.cpp b/ext/multiplayer/net/mp_socket.cpp
 index 92fc44f..24d98c5 100644
 --- a/ext/multiplayer/net/mp_socket.cpp

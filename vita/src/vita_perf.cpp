@@ -22,6 +22,43 @@ extern "C" int port_os_thread_times(void** funcs, unsigned long long* run_us, un
                                     unsigned long long* handoff_us, unsigned* handoffs);
 extern "C" unsigned long long port_os_irq_wait_max(void** func, void** from, void** to);           // sms-port os_thread.cpp
 extern "C" unsigned port_audio_dry_stats(unsigned* total_ms, unsigned* longest_ms);  // sms-port ai.cpp
+// The J3D census (decomp-patches zzzzzzzz-vita-99), with SMS_GX_ZONES=1:
+// the materials and shapes J3D draws, per frame in the report.
+namespace {
+std::atomic<uint32_t> g_cMat{0}, g_cStages[5], g_cTexGens[4], g_cMatDl{0}, g_cMatDlSame{0};
+std::atomic<uint32_t> g_cShapes{0}, g_cCpuSkin{0}, g_cRigid{0}, g_cMulti{0}, g_cRigidBytes{0}, g_cMultiBytes{0};
+}
+extern "C" int sms_vita_census_on(void)
+{
+	static int on = -1;
+	if (on < 0) {
+		const char* e = getenv("SMS_GX_ZONES");
+		on = e && e[0] == '1';
+	}
+	return on;
+}
+extern "C" void sms_vita_census_mat(int tevStages, int texGens)
+{
+	g_cMat.fetch_add(1, std::memory_order_relaxed);
+	g_cStages[tevStages < 1 ? 0 : tevStages > 4 ? 4 : tevStages].fetch_add(1, std::memory_order_relaxed);
+	g_cTexGens[texGens > 3 ? 3 : texGens < 0 ? 0 : texGens].fetch_add(1, std::memory_order_relaxed);
+}
+extern "C" void sms_vita_census_matdl(int same)
+{
+	g_cMatDl.fetch_add(1, std::memory_order_relaxed);
+	if (same)
+		g_cMatDlSame.fetch_add(1, std::memory_order_relaxed);
+}
+extern "C" void sms_vita_census_shape(int rigidGroups, int multiGroups, int rigidBytes, int multiBytes, int cpuSkin)
+{
+	g_cShapes.fetch_add(1, std::memory_order_relaxed);
+	g_cCpuSkin.fetch_add(uint32_t(cpuSkin), std::memory_order_relaxed);
+	g_cRigid.fetch_add(uint32_t(rigidGroups), std::memory_order_relaxed);
+	g_cMulti.fetch_add(uint32_t(multiGroups), std::memory_order_relaxed);
+	g_cRigidBytes.fetch_add(uint32_t(rigidBytes), std::memory_order_relaxed);
+	g_cMultiBytes.fetch_add(uint32_t(multiBytes), std::memory_order_relaxed);
+}
+
 extern "C" float GXPC_GetScale(void);
 extern "C" int GXPC_TextureCensus(char* out, int size);  // sms-port gx_texture.cpp
 // The graphics layer's own timers (sms-port platform/gx, gx_pc.h).
@@ -335,7 +372,21 @@ int report_thread(SceSize, void*)
 				fprintf(stderr, "%s\n", tl);
 			}
 		}
-		if (getenv("SMS_GX_ZONES") && getenv("SMS_GX_ZONES")[0] == '1') {  // the textures cached so far, by GX format
+		if (sms_vita_census_on()) {  // the J3D census, per frame
+			auto take = [](std::atomic<uint32_t>& a) { return double(a.exchange(0, std::memory_order_relaxed)); };
+			const double mat = take(g_cMat), s1 = take(g_cStages[1]), s2 = take(g_cStages[2]), s3 = take(g_cStages[3]),
+			             s4 = take(g_cStages[4]) + take(g_cStages[0]), t0 = take(g_cTexGens[0]), t1 = take(g_cTexGens[1]),
+			             t2 = take(g_cTexGens[2]), t3 = take(g_cTexGens[3]), dl = take(g_cMatDl), dls = take(g_cMatDlSame),
+			             sh = take(g_cShapes), cpu = take(g_cCpuSkin), rg = take(g_cRigid), mg = take(g_cMulti),
+			             rb = take(g_cRigidBytes), mb = take(g_cMultiBytes);
+			fprintf(stderr,
+			        "[vita] J3D census per frame: materials %.0f (TEV stages 1:%.0f 2:%.0f 3:%.0f 4+:%.0f; tex coords "
+			        "0:%.0f 1:%.0f 2:%.0f 3+:%.0f), material lists rebuilt %.0f (the same as last %.0f); shapes %.0f "
+			        "(CPU-skinned %.0f): rigid groups %.0f (%.0f KiB of lists), multi-matrix groups %.0f (%.0f KiB)\n",
+			        mat / nf, s1 / nf, s2 / nf, s3 / nf, s4 / nf, t0 / nf, t1 / nf, t2 / nf, t3 / nf, dl / nf, dls / nf,
+			        sh / nf, cpu / nf, rg / nf, rb / 1024.0 / nf, mg / nf, mb / 1024.0 / nf);
+		}
+		if (sms_vita_census_on()) {  // the textures cached so far, by GX format
 			char tl[600];
 			if (GXPC_TextureCensus(tl, sizeof tl) > 0)
 				fprintf(stderr, "[vita] textures by format (count, game bytes):%s\n", tl);
