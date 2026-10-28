@@ -30,6 +30,7 @@ extern "C" void GXPC_SetMatDlKeep(int on);      // sms-port gx_api.cpp
 extern "C" void port_audio_set_lean_irq(int on);  // sms-port audio/ai.cpp
 extern "C" void GXPC_SetGoopReadback(int on);     // sms-port gx_render.cpp
 extern "C" void GXPC_SetUniformCache(int on);   // sms-port gx_render.cpp
+extern "C" void GXPC_SetSameStateSkip(int on);  // sms-port gx_render.cpp
 // Settings the menu also changes (vita_main.cpp reads them at start-up)
 extern "C" int sms_vita_scale_pct = 100;  // internal resolution, percent
 extern "C" int sms_vita_dualcore = 1;     // takes effect at the next start
@@ -45,6 +46,7 @@ extern "C" int sms_vita_lean_irq = 0;  // the AI layer waits for the mixer's kic
 extern "C" int sms_vita_dl_reuse = 1;      // unchanged display lists sent by address
 extern "C" int sms_vita_mat_dl = 0;        // J3D material lists rebuilt the same: the last one kept (needs DL REUSE; no gain: off)
 extern "C" int sms_vita_uniform_cache = 1;  // uniform uploads with the same inputs skipped
+extern "C" int sms_vita_same_state = 1;     // draws with the state of the one before skip its set-up
 extern "C" int sms_vita_direct_draw = 1;  // vitaGL's bigger program caches, no index scans (vita_gl.cpp)
 extern "C" int sms_vita_gpu_buffers = 1;  // GXM ring/parameter buffers x1, x2, x4 (next start)
 extern "C" int sms_vita_gpu_scenes = 8;   // scenes per frame per texture render target (next start)
@@ -77,6 +79,7 @@ void matDlChanged(int on) { GXPC_SetMatDlKeep(on); }
 void leanIrqChanged(int on) { port_audio_set_lean_irq(on); }
 void goopChanged(int on) { GXPC_SetGoopReadback(on); }
 void uniformCacheChanged(int on) { GXPC_SetUniformCache(on); }
+void sameStateChanged(int on) { GXPC_SetSameStateSkip(on); }
 const int kOnOff[] = {0, 1};
 const int kHeights[] = {1, 2, 4, 6};
 const int kScales[] = {100, 87, 75, 62, 50};
@@ -111,6 +114,7 @@ const Item kTesting[] = {
 	{"dl_reuse", "DL REUSE", &sms_vita_dl_reuse, kOnFirst, 2, ON_OFF, dlReuseChanged},
 	{"mat_dl_reuse", "MAT DL REUSE", &sms_vita_mat_dl, kOnOff, 2, ON_OFF, matDlChanged},
 	{"uniform_cache", "UNIFORM CACHE", &sms_vita_uniform_cache, kOnFirst, 2, ON_OFF, uniformCacheChanged},
+	{"same_state", "SAME-STATE DRAWS", &sms_vita_same_state, kOnFirst, 2, ON_OFF, sameStateChanged},
 	{"gpu_buffers", "GPU BUFFERS (NEXT START)", &sms_vita_gpu_buffers, kGpuBuffers, 3, TIMES, nullptr},
 	{"gpu_scenes", "GPU SCENES (NEXT START)", &sms_vita_gpu_scenes, kGpuScenes, 3, NUMBER, nullptr},
 	{"heat_haze", "HEAT SHIMMER (NEXT START)", &sms_vita_heat_haze, kOnOff, 2, ON_OFF, nullptr},

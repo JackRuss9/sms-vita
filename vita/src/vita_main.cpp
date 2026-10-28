@@ -154,6 +154,8 @@ extern "C" void GXPC_SetMatDlKeep(int on);        // sms-port gx_api.cpp
 extern "C" int sms_vita_mat_dl;                   // vita_menu.cpp
 extern "C" int sms_vita_gpu_scenes;               // vita_menu.cpp
 extern "C" void GXPC_SetUniformCache(int on);     // sms-port gx_render.cpp
+extern "C" void GXPC_SetSameStateSkip(int on);    // sms-port gx_render.cpp
+extern "C" int sms_vita_same_state;               // vita_menu.cpp
 
 static int env_int(const char* name, int def)
 {
@@ -194,6 +196,7 @@ static void set_cheats()
 	sms_vita_dl_reuse = env_int("SMS_VITA_DL_REUSE", 1) != 0;
 	sms_vita_mat_dl = env_int("SMS_VITA_MAT_DL_REUSE", 0) != 0;
 	sms_vita_uniform_cache = env_int("SMS_VITA_UNIFORM_CACHE", 1) != 0;
+	sms_vita_same_state = env_int("SMS_VITA_SAME_STATE", 1) != 0;
 	sms_vita_overlap = env_int("SMS_VITA_FRAME_OVERLAP", 1) != 0;
 	sms_vita_lean_irq = env_int("SMS_VITA_LEAN_IRQ", 0) != 0;
 	sms_vita_goop = env_int("SMS_VITA_GOOP_READBACK", 1) != 0;
@@ -214,6 +217,7 @@ static void set_cheats()
 	GXPC_SetDlReuse(sms_vita_dl_reuse);
 	GXPC_SetMatDlKeep(sms_vita_mat_dl);
 	GXPC_SetUniformCache(sms_vita_uniform_cache);
+	GXPC_SetSameStateSkip(sms_vita_same_state);
 	GXPC_SetFrameOverlap(sms_vita_overlap);
 	port_audio_set_lean_irq(sms_vita_lean_irq);
 	GXPC_SetGoopReadback(sms_vita_goop);
@@ -244,12 +248,12 @@ static void set_cheats()
 	}
 	fprintf(stderr,
 	        "[vita] settings: resolution %d%%, dual core %s, GL thread %s, fast shading %s, late frame background "
-	        "%d%%, screen %s, heat shimmer %s, thread layout %d, GPU buffers x%d, GPU scenes %d, sound check gap %d us, direct draw %s, DL reuse %s, mat DL reuse %s, uniform cache %s, frame overlap %s, lean irq checks %s, goop readback %s, fps shown %d\n",
+	        "%d%%, screen %s, heat shimmer %s, thread layout %d, GPU buffers x%d, GPU scenes %d, sound check gap %d us, direct draw %s, DL reuse %s, mat DL reuse %s, uniform cache %s, same-state draws %s, frame overlap %s, lean irq checks %s, goop readback %s, fps shown %d\n",
 	        sms_vita_scale_pct, sms_vita_dualcore ? "on" : "off", sms_vita_glthread ? "on" : "off",
 	        sms_vita_fastshade == 2 ? "half" : sms_vita_fastshade ? "on" : "off", sms_vita_late_yield,
 	        sms_vita_widescreen ? "16:9" : "4:3", sms_vita_heat_haze ? "on" : "off", sms_vita_thread_layout,
 	        sms_vita_gpu_buffers, sms_vita_gpu_scenes, sms_vita_preempt_gap, sms_vita_direct_draw ? "on" : "off",
-	        sms_vita_dl_reuse ? "on" : "off", sms_vita_mat_dl ? "on" : "off", sms_vita_uniform_cache ? "on" : "off",
+	        sms_vita_dl_reuse ? "on" : "off", sms_vita_mat_dl ? "on" : "off", sms_vita_uniform_cache ? "on" : "off", sms_vita_same_state ? "on" : "off",
 	        sms_vita_overlap ? "on" : "off", sms_vita_lean_irq ? "on" : "off",
 	        sms_vita_goop ? "on" : "off", sms_vita_show_fps);
 	if (port_cheat_god_mode || port_cheat_infinite_fludd || port_cheat_infinite_lives || port_cheat_moon_jump ||

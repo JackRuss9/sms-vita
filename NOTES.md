@@ -645,3 +645,19 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   game's hosts at the default priority waited there. Now layout 3 also
   gives those hosts priority 66 (below the mixer and output, above the
   render thread, which can use core 1). Default layout stays 1.
+- Result (39aa967, THREAD LAYOUT 3 + priority 66): the sound thread back to
+  10-12 ms, hand-overs 4.2-5.2 ms (7-8.7 with layout 1), but the render
+  thread at 99-100% and the game waiting 18-30 ms for it: statue 9.1-9.6
+  fps. No spare core: layout 1 stays. The user heard a small stutter.
+
+## J3D renderer, render thread: SAME-STATE DRAWS
+- J3D draws each material's shapes one after another, apart only by their
+  matrices (XF memory), yet every flushBatch chose the program, applied the
+  GL state, bound the textures and compared the uniforms (~11 ms a frame of
+  J3D's at the statue). Now g_drawStateGen is bumped by every state change
+  but XF memory (onStateChange; XF memory writes call onXfMemChange, which
+  only ends the batch) and by glcInvalidate (copies, clears, overlays); a
+  batch with the same gen, texture epoch, vertex format, primitive class,
+  screen mapping (xmap, stretch/wide 2D) and scale as the last one drawn
+  keeps its program, GL state, textures and uniforms. Testing menu SAME-STATE
+  DRAWS (live, on; SMS_VITA_SAME_STATE); zone count "same-state draws".

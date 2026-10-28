@@ -2413,7 +2413,7 @@ index 0000000..9f99618
 +    gx::dcGetTimes(busy, wait, megabytes, syncs);
 +}
 diff --git a/platform/gx/src/gx_fifo.cpp b/platform/gx/src/gx_fifo.cpp
-index 2f9d083..dfc5f2e 100644
+index 2f9d083..df51d54 100644
 --- a/platform/gx/src/gx_fifo.cpp
 +++ b/platform/gx/src/gx_fifo.cpp
 @@ -15,6 +15,12 @@
@@ -2582,7 +2582,7 @@ index 2f9d083..dfc5f2e 100644
 +    // comparison, then one flush and one dirty mark per section touched
 +    if (addr + count <= XF_MEM_WORDS) {
 +        if (!memcmp(&g.xfMem[addr], words, count * 4)) return;
-+        onStateChange();
++        onXfMemChange();
 +        memcpy(&g.xfMem[addr], words, count * 4);
 +        markXfMemDirty(addr);
 +        for (uint32_t sec : {0x400u, 0x500u, 0x600u})  // the sections it reaches into
@@ -2593,7 +2593,8 @@ index 2f9d083..dfc5f2e 100644
          uint32_t v = words[i];
          if (addr < XF_MEM_WORDS) {
              if (g.xfMem[addr] != v) {
-                 onStateChange();
+-                onStateChange();
++                onXfMemChange();
                  g.xfMem[addr] = v;
 -                markXfMemDirty();
 +                markXfMemDirty(addr);
@@ -3064,7 +3065,7 @@ index 393b8f9..96571bd 100644
  }
  
 diff --git a/platform/gx/src/gx_internal.h b/platform/gx/src/gx_internal.h
-index 2c62b5e..a1ca92e 100644
+index 2c62b5e..e1a82a4 100644
 --- a/platform/gx/src/gx_internal.h
 +++ b/platform/gx/src/gx_internal.h
 @@ -126,12 +126,51 @@ void resetState();
@@ -3130,16 +3131,20 @@ index 2c62b5e..a1ca92e 100644
  uint32_t arenaGeneration();
  bool arenaUpload(const uint8_t* verts, uint32_t count, uint32_t stride, const uint32_t* idx, uint32_t nidx, ArenaRef& out);
  // Like appendDecoded, drawing a run stored by arenaUpload; `verts` is its CPU
-@@ -200,7 +242,7 @@ void appendArena(PrimClass cls, uint32_t fmt, uint32_t stride, const ArenaRef& r
+@@ -199,8 +241,11 @@ void appendArena(PrimClass cls, uint32_t fmt, uint32_t stride, const ArenaRef& r
+                  const uint8_t* verts);
  bool batchUsesArena();
  void onStateChange();  // called before any register write that changes state
++void onXfMemChange();  // the same for XF memory (matrices, lights): ends the batch, not a state change
++extern uint32_t g_drawStateGen;  // bumped by every state change but XF memory (flushBatch's same-state path)
++uint32_t textureEpoch();         // gx_texture.cpp: bumped when bound textures may change
  void executeCopy(uint32_t execReg);
 -void markXfMemDirty();
 +void markXfMemDirty(uint32_t addr);  // an XF memory word changed
  uint32_t peekColor(int x, int y);  // A<<24|R<<16|G<<8|B
  uint32_t peekZ(int x, int y);      // 24-bit
  void pixMetricClear();
-@@ -268,17 +310,27 @@ const uint8_t* promptImage(int glyph, int* style);
+@@ -268,17 +313,27 @@ const uint8_t* promptImage(int glyph, int* style);
  // ---------------------------------------------------------------- shaders (gx_shader.cpp)
  // The uniform values a program was last given (uploadUniforms skips the ones
  // that did not change; `init` is false until the first upload).
@@ -3169,7 +3174,7 @@ index 2c62b5e..a1ca92e 100644
      mutable UniformCache uc;
  };
  bool shaderHasEarlyFragmentTests();
-@@ -286,6 +338,12 @@ bool earlyZWritesRejected();
+@@ -286,6 +341,12 @@ bool earlyZWritesRejected();
  // `lines`: the program for a line batch, which draws each line as a quad
  // GXSetLineWidth wide (a geometry shader)
  const ShaderProgram* shaderForCurrentState(bool depthOnly = false, bool lines = false);
@@ -3182,7 +3187,7 @@ index 2c62b5e..a1ca92e 100644
  void shaderPrepareStage(int stage);  // while a stage loads: its programs (the warm-up)
  
  // ---------------------------------------------------------------- overlay panels
-@@ -321,6 +379,61 @@ uint64_t hashBytes(const void* data, size_t n, uint64_t seed = 0);
+@@ -321,6 +382,61 @@ uint64_t hashBytes(const void* data, size_t n, uint64_t seed = 0);
  [[noreturn]] void fatal(const char* fmt, ...);
  void logmsg(const char* fmt, ...);
  
@@ -3197,7 +3202,7 @@ index 2c62b5e..a1ca92e 100644
 +    // counts only
 +    ZONE_N_BP = ZONE_COUNT_TIMED, ZONE_N_CP, ZONE_N_XF, ZONE_N_XFDIRTY, ZONE_N_DLCALL, ZONE_N_ARENA_UPLOAD,
 +    ZONE_N_ARENA_KB, ZONE_N_ARENA_RESTART, ZONE_N_DECODED_APPEND, ZONE_N_DECODED_VERTS, ZONE_N_STREAM_KB,
-+    ZONE_N_DL_SKIP, ZONE_N_DL_REUSED_VERTS, ZONE_N_DL_STATE, ZONE_N_DL_TRUSTED,
++    ZONE_N_DL_SKIP, ZONE_N_DL_REUSED_VERTS, ZONE_N_DL_STATE, ZONE_N_DL_TRUSTED, ZONE_N_SAME_STATE,
 +    ZONE_COUNT
 +};
 +extern bool g_zonesOn;
@@ -3340,7 +3345,7 @@ index 86098b1..e47fd0d 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..8b36023 100644
+index 0ec1bf2..0a3d4bd 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -50,6 +50,16 @@ static bool statsEnv() {
@@ -3726,7 +3731,32 @@ index 0ec1bf2..8b36023 100644
      postInit();
      glcInvalidate();
      s_ready = true;
-@@ -1275,6 +1464,8 @@ void primitiveEnd(uint8_t op, uint32_t n) {
+@@ -1200,6 +1389,24 @@ void rendererInit(float efbScale) {
+ // ------------------------------------------------------------------ batching
+ void onStateChange() {
+     if (s_bidx.size || s_barenaIdx) flushBatch();
++    g_drawStateGen++;
++}
++// XF memory (matrices, lights) reaches the shaders through the streamed
++// buffers flushBatch always writes, not through its program, GL state,
++// textures or uniforms: a batch ends, the draw state stays the same.
++void onXfMemChange() {
++    if (s_bidx.size || s_barenaIdx) flushBatch();
++}
++uint32_t g_drawStateGen = 1;
++// SAME-STATE DRAWS (sms-vita's testing menu): a batch drawn with the same
++// state as the one before (no register but XF memory changed, the same
++// vertex format, primitive class, textures and screen mapping) keeps its
++// program, GL state, textures and uniforms (J3D draws each material's shapes
++// one after another, apart only by their matrices).
++static int s_sameStateSkip = 1;
++extern "C" void GXPC_SetSameStateSkip(int on) {
++    s_sameStateSkip = on ? 1 : 0;
++    g_drawStateGen++;
+ }
+ 
+ PrimClass primClass(uint8_t op) { return op >= 0xB8 ? PRIM_POINTS : op >= 0xA8 ? PRIM_LINES : PRIM_TRIS; }
+@@ -1275,6 +1482,8 @@ void primitiveEnd(uint8_t op, uint32_t n) {
  
  void appendDecoded(PrimClass cls, uint32_t fmt, uint32_t stride, const uint8_t* verts, uint32_t n, const uint32_t* idx,
                     uint32_t nidx) {
@@ -3735,7 +3765,7 @@ index 0ec1bf2..8b36023 100644
      if (batchHasVertices() && (cls != s_bclass || fmt != s_bfmt)) flushBatch();
      s_bclass = cls;
      s_bfmt = fmt;
-@@ -1301,6 +1492,10 @@ void appendDecoded(PrimClass cls, uint32_t fmt, uint32_t stride, const uint8_t*
+@@ -1301,6 +1510,10 @@ void appendDecoded(PrimClass cls, uint32_t fmt, uint32_t stride, const uint8_t*
  static size_t s_arenaPos = 0;  // from the arena's start
  static uint32_t s_arenaGen = 1;
  
@@ -3746,7 +3776,7 @@ index 0ec1bf2..8b36023 100644
  bool arenaEnabled() {
      static int on = -1;
      if (on < 0) {
-@@ -1309,12 +1504,39 @@ bool arenaEnabled() {
+@@ -1309,12 +1522,39 @@ bool arenaEnabled() {
      }
      return on != 0;
  }
@@ -3786,7 +3816,7 @@ index 0ec1bf2..8b36023 100644
          flushBatch();
          GLsync done = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
          glClientWaitSync(done, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ull);
-@@ -1326,10 +1548,20 @@ bool arenaUpload(const uint8_t* verts, uint32_t n, uint32_t stride, const uint32
+@@ -1326,10 +1566,20 @@ bool arenaUpload(const uint8_t* verts, uint32_t n, uint32_t stride, const uint32
      const size_t vOff = (base + s_arenaPos + stride - 1) / stride * stride;
      const size_t iOff = (vOff + vbytes + 3) & ~size_t(3);
      s_stream.writeAt(vOff, verts, vbytes);
@@ -3808,7 +3838,15 @@ index 0ec1bf2..8b36023 100644
      out.iOff = iOff;
      return true;
  }
-@@ -1481,7 +1713,13 @@ static void applyGlState() {
+@@ -1359,6 +1609,7 @@ static inline float xff(uint32_t r) {
+ GlCache g_glc;
+ 
+ void glcInvalidate() {
++    g_drawStateGen++;
+     // raw paths sample with the textures' own parameters: drop the samplers
+     for (int u = 0; u < 8; u++)
+         if (g_glc.sampler[u] != 0 && g_glc.sampler[u] != ~0u) glBindSampler(GLuint(u), 0);
+@@ -1481,7 +1732,13 @@ static void applyGlState() {
      };
      bool dstAlpha = ((cm1 >> 8) & 1) != 0;
      GLenum aSrc = GL_ONE, aDst = GL_ZERO;
@@ -3822,7 +3860,7 @@ index 0ec1bf2..8b36023 100644
          float bc = float(cm1 & 0xFF) / 255.0f;
          if (!(c.blendColor[3] == bc) || !(c.blendColor[0] == 0.0f)) {
              c.blendColor[0] = c.blendColor[1] = c.blendColor[2] = 0.0f;
-@@ -1544,8 +1782,57 @@ static void applyGlState() {
+@@ -1544,8 +1801,57 @@ static void applyGlState() {
      }
  }
  
@@ -3880,7 +3918,7 @@ index 0ec1bf2..8b36023 100644
      // uploads `value` (same size as the cached copy) only when it changed
  #define UNI(loc, field, value, call)                                               \
      if (!uc.init || memcmp(uc.field, value, sizeof uc.field) != 0) {                \
-@@ -1560,7 +1847,11 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+@@ -1560,7 +1866,11 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
          iv[4 * i + 2] = sext11(bg & 0x7FF);
          iv[4 * i + 3] = sext11((ra >> 12) & 0x7FF);
      }
@@ -3892,7 +3930,7 @@ index 0ec1bf2..8b36023 100644
      for (int i = 0; i < 4; i++) {
          uint32_t ra = g.kreg[2 * i], bg = g.kreg[2 * i + 1];
          iv[4 * i + 0] = int(ra & 0xFF);
-@@ -1568,7 +1859,11 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+@@ -1568,7 +1878,11 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
          iv[4 * i + 2] = int(bg & 0xFF);
          iv[4 * i + 3] = int((ra >> 12) & 0xFF);
      }
@@ -3904,7 +3942,7 @@ index 0ec1bf2..8b36023 100644
  
      // manual texcoord scaling: coordinates are in units of the given size
      float ts[16];
-@@ -1591,7 +1886,30 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+@@ -1591,7 +1905,30 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
      UNI(uTexSize, texsize, tsz, glUniform2fv(sp->uTexSize, 8, tsz));
      uint32_t ac = g.bp[BP_ALPHACOMPARE];
      GLint ar[2] = {GLint(ac & 0xFF), GLint((ac >> 8) & 0xFF)};
@@ -3935,7 +3973,7 @@ index 0ec1bf2..8b36023 100644
  
      // fog
      uint32_t f0 = g.bp[BP_FOG0], f1 = g.bp[BP_FOG1], f2 = g.bp[BP_FOG2], f3 = g.bp[BP_FOG3];
-@@ -1626,7 +1944,18 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+@@ -1626,7 +1963,18 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
          row0[3] = float(sc);  // the scale's exponent: the shader shifts by it
          row1[3] = 0.0f;
      }
@@ -3954,7 +3992,7 @@ index 0ec1bf2..8b36023 100644
  
      float efb[2] = {float(s_efbW), float(EFB_H)};
      UNI(uEfb, efb, efb, glUniform2fv(sp->uEfb, 1, efb));
-@@ -1795,16 +2124,6 @@ static bool s_pixCurPooled = false;
+@@ -1795,16 +2143,6 @@ static bool s_pixCurPooled = false;
  static std::vector<GLuint> s_queryPool;
  static std::vector<std::pair<GLuint, bool>> s_pixPending;  // ended queries of this count, pooled?
  
@@ -3971,7 +4009,7 @@ index 0ec1bf2..8b36023 100644
  static void pixReleasePending() {
      for (auto& q : s_pixPending)
          if (q.second) s_queryPool.push_back(q.first);
-@@ -1812,12 +2131,36 @@ static void pixReleasePending() {
+@@ -1812,12 +2150,36 @@ static void pixReleasePending() {
  }
  static uint64_t queryResult(GLuint q) {
      GxTimer tw(&s_waitSeconds);
@@ -4008,7 +4046,7 @@ index 0ec1bf2..8b36023 100644
      flushBatch();
      if (!s_ready) return;
      if (s_pixActive) {
-@@ -1843,8 +2186,8 @@ void pixMetricClear() {
+@@ -1843,8 +2205,8 @@ void pixMetricClear() {
      s_pixSamples = 0;
      s_pixTris = 0;
      s_pixTaint = !asyncReads() || s_mqSlot >= kMetricSlots;
@@ -4019,7 +4057,7 @@ index 0ec1bf2..8b36023 100644
  }
  
  uint32_t pixMetricRead() {
-@@ -1877,11 +2220,24 @@ uint32_t pixMetricRead() {
+@@ -1877,11 +2239,24 @@ uint32_t pixMetricRead() {
      s_pixTaint = true;
      s_pixCur = poolQuery();
      s_pixCurPooled = true;
@@ -4045,7 +4083,7 @@ index 0ec1bf2..8b36023 100644
  static void prefetchMetrics() {
      const uint32_t frame = s_frameNo - 1;
      const int par = int(frame & 1);
-@@ -1906,13 +2262,17 @@ static void pixMetricPause() {
+@@ -1906,13 +2281,17 @@ static void pixMetricPause() {
          glEndQuery(GL_SAMPLES_PASSED);
          s_pixPending.emplace_back(s_pixCur, s_pixCurPooled);
          s_pixTaint = true;  // this count now spans several queries
@@ -4064,7 +4102,7 @@ index 0ec1bf2..8b36023 100644
      }
  }
  
-@@ -2021,19 +2381,153 @@ static void resetBatch() {
+@@ -2021,21 +2400,172 @@ static void resetBatch() {
      s_barenaVerts = s_barenaIdx = 0;
  }
  
@@ -4200,7 +4238,20 @@ index 0ec1bf2..8b36023 100644
 +    ZoneTimer zFlush(ZONE_FLUSH);
 +    ZoneTimer zProg(ZONE_FLUSH_PROGRAM);
      s_xmap = drawXMap();
-     const ShaderProgram* sp = shaderForCurrentState(false, s_bclass == PRIM_LINES);
+-    const ShaderProgram* sp = shaderForCurrentState(false, s_bclass == PRIM_LINES);
++    // the same state as the last batch drawn: only its XF memory and vertices
++    static struct {
++        uint32_t gen = 0, tex = 0, fmt = ~0u, cls = ~0u;
++        XMap xmap;
++        bool stretch = false, wide = false;
++        float scale = 0;
++        const ShaderProgram* sp = nullptr;
++    } s_last;
++    const bool sameState = s_sameStateSkip && s_last.sp && s_last.gen == g_drawStateGen &&
++                           s_last.tex == textureEpoch() && s_last.fmt == s_bfmt && s_last.cls == uint32_t(s_bclass) &&
++                           s_last.xmap.a == s_xmap.a && s_last.xmap.b == s_xmap.b && s_last.xmap.clip == s_xmap.clip &&
++                           s_last.stretch == s_stretch2D && s_last.wide == s_wide2D && s_last.scale == s_scale;
++    const ShaderProgram* sp = sameState ? s_last.sp : shaderForCurrentState(false, s_bclass == PRIM_LINES);
 +    zProg.stop();
 +#ifdef __vita__
 +    if (!sp->prog) {  // its shaders did not compile (logged): nothing to draw with
@@ -4208,17 +4259,26 @@ index 0ec1bf2..8b36023 100644
 +        return;
 +    }
 +#endif
++    float texW[8] = {0}, texH[8] = {0};
++    static uint32_t s_lastUsed = 0;  // the maps the last full set-up bound
++    uint32_t used = 0;
++    if (sameState) {
++        zoneCount(ZONE_N_SAME_STATE);
++        used = s_lastUsed;
++    } else {
 +    ZoneTimer zState(ZONE_FLUSH_STATE);
      glcUseProgram(sp->prog);
      applyGlState();
 +    zState.stop();
  
      // textures: every map referenced by an enabled TEV stage or an indirect stage
+-    float texW[8] = {0}, texH[8] = {0};
+-    uint32_t used = 0;
 +    ZoneTimer zTex(ZONE_FLUSH_TEXTURES);
-     float texW[8] = {0}, texH[8] = {0};
-     uint32_t used = 0;
      uint32_t gen = g.bp[BP_GENMODE];
-@@ -2048,8 +2542,12 @@ void flushBatch() {
+     uint32_t nst = ((gen >> 10) & 15) + 1, nind = (gen >> 16) & 7;
+     for (uint32_t s = 0; s < nst; s++) {
+@@ -2048,8 +2578,25 @@ void flushBatch() {
          GxTimer tt(&s_texSeconds);
          bindTextureMap(m, &texW[m], &texH[m]);
      }
@@ -4227,11 +4287,24 @@ index 0ec1bf2..8b36023 100644
 +    ZoneTimer zUni(ZONE_FLUSH_UNIFORMS);
      uploadUniforms(sp, texW, texH);
 +    zUni.stop();
++    // binding the textures may have bumped the epoch (an upload): what this
++    // batch's state is now
++    s_last.gen = g_drawStateGen;
++    s_last.tex = textureEpoch();
++    s_last.fmt = s_bfmt;
++    s_last.cls = uint32_t(s_bclass);
++    s_last.xmap = s_xmap;
++    s_last.stretch = s_stretch2D;
++    s_last.wide = s_wide2D;
++    s_last.scale = s_scale;
++    s_last.sp = sp;
++    s_lastUsed = used;
++    }
 +    ZoneTimer zStream(ZONE_FLUSH_STREAM);
  
      uint32_t matA = g.xfReg[XFR_MATIDX_A], matB = g.xfReg[XFR_MATIDX_B];
      uint8_t defMtx[12] = {
-@@ -2057,6 +2555,9 @@ void flushBatch() {
+@@ -2057,6 +2604,9 @@ void flushBatch() {
          uint8_t((matA >> 24) & 63), uint8_t(matB & 63), uint8_t((matB >> 6) & 63), uint8_t((matB >> 12) & 63),
          uint8_t((matB >> 18) & 63), 0, 0, 0,
      };
@@ -4241,7 +4314,7 @@ index 0ec1bf2..8b36023 100644
      if (!(s_bfmt & VF_MTX)) {  // the batch's default matrix indices, as a constant attribute
          static uint32_t cur[3] = {~0u, ~0u, ~0u};
          uint32_t m[3];
-@@ -2066,39 +2567,121 @@ void flushBatch() {
+@@ -2066,39 +2616,121 @@ void flushBatch() {
              glVertexAttribI4ui(14, m[0], m[1], m[2], 0);
          }
      }
@@ -4336,7 +4409,8 @@ index 0ec1bf2..8b36023 100644
 +            zoneCount(ZONE_N_STREAM_KB, uint32_t(bytes >> 10));
 +        }
 +        s_stream.appendAll(pc, np);
-+    }
+     }
+-    if (np) s_stream.appendAll(pc, np);
 +#ifdef __vita__
 +    const bool rebindAll = g_glc.uniformBuffer == ~0u;
 +    for (int sec = 0; sec < kVitaXfSecs; sec++) {
@@ -4344,8 +4418,7 @@ index 0ec1bf2..8b36023 100644
 +        if (xfPiece[sec] >= 0 || rebindAll)
 +            glBindBufferRange(GL_UNIFORM_BUFFER, GLuint(sec), s_stream.buf, GLintptr(s_xfOffset[sec]),
 +                              GLsizeiptr(kXfBytes[sec]));
-     }
--    if (np) s_stream.appendAll(pc, np);
++    }
 +    if (rebindAll || (xfWritten & kXfAllMask)) g_glc.uniformBuffer = s_stream.buf;
 +#else
      if (xfWritten) s_xfOffset = pc[0].at;
@@ -4372,7 +4445,7 @@ index 0ec1bf2..8b36023 100644
      // The batch's index ranges in order: (VAO, byte offset of the indices, count, base vertex).
      struct Range {
          GLuint vao;
-@@ -2174,6 +2757,7 @@ void flushBatch() {
+@@ -2174,6 +2806,7 @@ void flushBatch() {
              i = j;
          }
      }
@@ -4380,7 +4453,7 @@ index 0ec1bf2..8b36023 100644
      s_stats.draws++;
      s_flushes++;
      s_drawGen++;
-@@ -2183,6 +2767,20 @@ void flushBatch() {
+@@ -2183,6 +2816,20 @@ void flushBatch() {
          hv.resize(s_bcount);
          for (uint32_t i = 0; i < s_bcount; i++) unpackVertex(s_bfmt, s_bdata.data + size_t(i) * s_bstride, defMtx, hv[i]);
          traceDraw(int(s_bclass), s_bcount, uint32_t(s_bidx.size), hv.data(), sp->id);
@@ -4401,7 +4474,7 @@ index 0ec1bf2..8b36023 100644
      }
      resetBatch();
      if (traceFile()) {
-@@ -2247,6 +2845,20 @@ static void clearRect(int x0, int x1, int y, int h) {
+@@ -2247,6 +2894,20 @@ static void clearRect(int x0, int x1, int y, int h) {
      glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
  }
  
@@ -4422,7 +4495,7 @@ index 0ec1bf2..8b36023 100644
  // GXCopyTex stores into main memory on the hardware, and the game reads some
  // copies back on the CPU: Delfino's goop is cleaned by drawing into the EFB
  // and copying into the pollution texture, whose bytes TPollutionLayer::
-@@ -2257,10 +2869,113 @@ static bool copyWriteBackEnabled() {
+@@ -2257,10 +2918,113 @@ static bool copyWriteBackEnabled() {
      static int on = -1;
      if (on < 0) {
          const char* e = getenv("SMS_GX_COPY_WRITEBACK");
@@ -4536,7 +4609,7 @@ index 0ec1bf2..8b36023 100644
  
  // Stores a write-back's encoded bytes (n of them) at its destination.
  static void storeEncoded(const uint8_t* enc, const void* dest, uint32_t n) {
-@@ -2410,11 +3125,37 @@ static void resolveWriteBacks(bool all) {
+@@ -2410,11 +3174,37 @@ static void resolveWriteBacks(bool all) {
  
  // tw x th: the copy's size in texels as the game sees it.
  static void writeBackCopy(const void* dest, GLuint tex, int ow, int oh, int tw, int th, uint32_t layout) {
@@ -4575,7 +4648,7 @@ index 0ec1bf2..8b36023 100644
      const int rows = encodeCopy(tex, ow, oh, tw, th, layout, bytes);
      const uint32_t readBytes = uint32_t(rows) * 1024;
      if (!asyncReads() || copyVerify()) {
-@@ -2490,6 +3231,8 @@ static void prefetchWriteBacks() {
+@@ -2490,6 +3280,8 @@ static void prefetchWriteBacks() {
  }
  
  static void prefetchPeeks();
@@ -4584,7 +4657,7 @@ index 0ec1bf2..8b36023 100644
  static void copyEfb(uint32_t ctrl) {
      GxTimer timer;
      GxTimer tc(&s_copySeconds);
-@@ -2536,6 +3279,10 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2536,6 +3328,10 @@ static void copyEfb(uint32_t ctrl) {
      glDisable(GL_CLIP_DISTANCE0 + 1);
      glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
  
@@ -4595,7 +4668,7 @@ index 0ec1bf2..8b36023 100644
      if (disp) {
          Xfb& xfb = s_xfbs[dest];
          const int y0 = scaled(y), sw = x1 - x0, sh = scaled(y + h) - y0;
-@@ -2548,10 +3295,30 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2548,10 +3344,30 @@ static void copyEfb(uint32_t ctrl) {
              xfb.w = sw;
              xfb.h = sh;
          }
@@ -4626,7 +4699,7 @@ index 0ec1bf2..8b36023 100644
          s_lastXfb = dest;
          s_stats.efbCopies++;
      } else {
-@@ -2575,13 +3342,22 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2575,13 +3391,22 @@ static void copyEfb(uint32_t ctrl) {
              glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, ow, oh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
              glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
              glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
@@ -4649,7 +4722,7 @@ index 0ec1bf2..8b36023 100644
          glViewport(0, 0, ow, oh);
          glUseProgram(s_copyProg);
          glActiveTexture(GL_TEXTURE1);
-@@ -2596,6 +3372,12 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2596,6 +3421,12 @@ static void copyEfb(uint32_t ctrl) {
          glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
          glBindVertexArray(s_vao);
          s_stats.efbCopies++;
@@ -4662,7 +4735,7 @@ index 0ec1bf2..8b36023 100644
          writeBackCopy(dest, tex, ow, oh, tw, th, copyLayout(fmt, zcopy));
      }
      if (clear) clearRect(x0, x1, y, h);
-@@ -2614,9 +3396,45 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2614,9 +3445,45 @@ static void copyEfb(uint32_t ctrl) {
      }
  }
  
@@ -4708,7 +4781,7 @@ index 0ec1bf2..8b36023 100644
      glcInvalidate();  // copies, clears and write-backs set GL state directly
      pixMetricPause();
      struct Resume { ~Resume() { pixMetricResume(); } } resume;
-@@ -2624,7 +3442,11 @@ void executeCopy(uint32_t ctrl) {
+@@ -2624,7 +3491,11 @@ void executeCopy(uint32_t ctrl) {
      bool disp = (ctrl >> 14) & 1;
      copyEfb(ctrl);
      // presenting (the hook) is timed apart from sms_gx: GXPC_GetTimes
@@ -4721,7 +4794,7 @@ index 0ec1bf2..8b36023 100644
      if (disp && glt::active()) {  // the frame is shown: the GL thread reads its results (see gx_glthread.h)
          prefetchWriteBacks();
          prefetchPeeks();
-@@ -2651,6 +3473,7 @@ void GXPC_PrefetchResource(const void* data, uint32_t size, const char* name) {
+@@ -2651,6 +3522,7 @@ void GXPC_PrefetchResource(const void* data, uint32_t size, const char* name) {
  }
  
  void GXPC_PreloadTextures(void) {
@@ -4729,7 +4802,7 @@ index 0ec1bf2..8b36023 100644
      if (!s_ready) return;
      flushBatch();
      glcInvalidate();
-@@ -2658,6 +3481,7 @@ void GXPC_PreloadTextures(void) {
+@@ -2658,6 +3530,7 @@ void GXPC_PreloadTextures(void) {
  }
  
  void GXPC_PrepareStage(int stage) {
@@ -4737,7 +4810,7 @@ index 0ec1bf2..8b36023 100644
      if (!s_ready) return;
      flushBatch();
      glcInvalidate();
-@@ -2666,6 +3490,7 @@ void GXPC_PrepareStage(int stage) {
+@@ -2666,6 +3539,7 @@ void GXPC_PrepareStage(int stage) {
  }
  
  void GXPC_Shutdown(void) {
@@ -4745,7 +4818,7 @@ index 0ec1bf2..8b36023 100644
      if (!s_ready) return;
      textureShutdown();
      shaderShutdown();
-@@ -2685,6 +3510,10 @@ void GXPC_Shutdown(void) {
+@@ -2685,6 +3559,10 @@ void GXPC_Shutdown(void) {
  
  void GXPC_InvalidateRange(const void* p, uint32_t size) {
      memoryWritten(p, size);
@@ -4756,7 +4829,7 @@ index 0ec1bf2..8b36023 100644
      if (copyWriteBackEnabled()) textureCpuWrote(p, size);
      else textureInvalidateRange(p, size);
  }
-@@ -2797,6 +3626,20 @@ static GLuint peekSource(bool depth) {
+@@ -2797,6 +3675,20 @@ static GLuint peekSource(bool depth) {
  
  // Returns the raw texel: RGBA bytes packed little-endian, or the 32-bit depth.
  static uint32_t peekRaw(int x, int y, bool depth) {
@@ -4777,7 +4850,7 @@ index 0ec1bf2..8b36023 100644
      if (s_efbW != EFB_W && x >= 0) x = int((float(x) + 0.5f) * s_wide);  // the game camera's coordinates: stretched
      flushBatch();
      glcInvalidate();
-@@ -2911,6 +3754,7 @@ void GXPC_EndPresent(void) {
+@@ -2911,6 +3803,7 @@ void GXPC_EndPresent(void) {
  }
  
  void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
@@ -4785,7 +4858,7 @@ index 0ec1bf2..8b36023 100644
      flushBatch();
      glcInvalidate();
      *w = scaled(s_efbW);
-@@ -2922,6 +3766,7 @@ void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
+@@ -2922,6 +3815,7 @@ void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
  }
  
  int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
@@ -4793,7 +4866,7 @@ index 0ec1bf2..8b36023 100644
      flushBatch();
      glcInvalidate();
      if (!xfb) xfb = s_lastXfb;
-@@ -2930,11 +3775,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
+@@ -2930,11 +3824,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
      *w = it->second.w;
      *h = it->second.h;
      if (!rgba) return 1;
@@ -4815,7 +4888,7 @@ index 0ec1bf2..8b36023 100644
      return 1;
  }
  
-@@ -2944,7 +3799,22 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
+@@ -2944,7 +3848,22 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
      out->textureUploads = g_statTexUploads;
  }
  
@@ -4838,7 +4911,7 @@ index 0ec1bf2..8b36023 100644
      if (!s_hudEdges || s_hud == (on != 0)) return;
      flushBatch();
      s_hud = on != 0;
-@@ -2968,24 +3838,29 @@ static void hudReanchor() {
+@@ -2968,24 +3887,29 @@ static void hudReanchor() {
  }
  
  void GXPC_HudPaneBegin(float x1, float x2) {
@@ -4868,7 +4941,7 @@ index 0ec1bf2..8b36023 100644
      if (s_efbW == EFB_W || s_wide2D == (on != 0)) return;
      flushBatch();
      s_wide2D = on != 0;
-@@ -2997,6 +3872,9 @@ void GXPC_SetWidescreen(float widthOver43) {
+@@ -2997,6 +3921,9 @@ void GXPC_SetWidescreen(float widthOver43) {
  }
  float GXPC_GetWidescreen(void) { return s_wide; }
  
@@ -4878,7 +4951,7 @@ index 0ec1bf2..8b36023 100644
  double GXPC_GxSeconds(void) { return s_gxSeconds + g_decodeSeconds; }
  
  void GXPC_GetTimes(GXPCTimes* out) {
-@@ -3020,11 +3898,44 @@ void GXPC_GetTimes(GXPCTimes* out) {
+@@ -3020,11 +3947,44 @@ void GXPC_GetTimes(GXPCTimes* out) {
  }
  
  void GXPC_SetDetailedTimers(int on) { g_gxStats = on || statsEnv(); }
@@ -4894,7 +4967,7 @@ index 0ec1bf2..8b36023 100644
 +        "flush", "program", "glstate", "textures", "uniforms", "stream", "draw", "dl check", "dl record",
 +        "dl replay", "decode", "copy", "query wait", "present", "BP writes", "CP writes", "XF words", "XF dirty", "DL calls",
 +        "arena uploads", "arena KiB", "arena restarts", "decoded appends", "decoded verts", "stream KiB",
-+        "DL calls uncached", "DL reused verts", "DL state replays", "DL calls known same"};
++        "DL calls uncached", "DL reused verts", "DL state replays", "DL calls by address", "same-state draws"};
 +    if (!gx::g_zonesOn) return 0;
 +    int n = std::min(max, int(gx::ZONE_COUNT));
 +    for (int i = 0; i < n; i++) {
@@ -4923,7 +4996,7 @@ index 0ec1bf2..8b36023 100644
  
  }  // extern "C"
  
-@@ -3059,8 +3970,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
+@@ -3059,8 +4019,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
      }
  }
  
@@ -5843,7 +5916,7 @@ index 0000000..d6adfd5
 +    return s;
 +}
 diff --git a/platform/gx/src/gx_texture.cpp b/platform/gx/src/gx_texture.cpp
-index 871d672..100d779 100644
+index 871d672..a9191de 100644
 --- a/platform/gx/src/gx_texture.cpp
 +++ b/platform/gx/src/gx_texture.cpp
 @@ -11,6 +11,9 @@
@@ -5856,7 +5929,7 @@ index 871d672..100d779 100644
  
  namespace gx {
  
-@@ -219,6 +222,10 @@ static std::vector<std::pair<uintptr_t, TexEntry*>> s_ranges;
+@@ -219,6 +222,11 @@ static std::vector<std::pair<uintptr_t, TexEntry*>> s_ranges;
  static bool s_rangesSorted = true;
  static uint32_t s_maxBytes = 0;
  static uint32_t s_gen = 1;
@@ -5864,10 +5937,11 @@ index 871d672..100d779 100644
 +// without changing the registers (cache invalidations, EFB copies): the
 +// per-unit memo of bindTextureMap is valid only within one epoch and gen.
 +static uint32_t s_texEpoch = 1;
++uint32_t textureEpoch() { return s_texEpoch; }
  static std::vector<uint8_t> s_decodeBuf, s_prevLevelBuf;
  
  // How far a decoded mip level (w x h RGBA8) is from a 2x2 box reduction of
-@@ -261,6 +268,7 @@ static void drainDeletedCopies();
+@@ -261,6 +269,7 @@ static void drainDeletedCopies();
  
  void textureInvalidateAll() {
      s_gen++;
@@ -5875,7 +5949,7 @@ index 871d672..100d779 100644
      g_statTexInvalidates++;
  }
  
-@@ -272,6 +280,7 @@ void textureInvalidateRange(const void* p, uint32_t size) {
+@@ -272,6 +281,7 @@ void textureInvalidateRange(const void* p, uint32_t size) {
                    });
          s_rangesSorted = true;
      }
@@ -5883,7 +5957,7 @@ index 871d672..100d779 100644
      uintptr_t lo = reinterpret_cast<uintptr_t>(p), hi = lo + size;
      uintptr_t from = lo > s_maxBytes ? lo - s_maxBytes : 0;
      auto it = std::lower_bound(s_ranges.begin(), s_ranges.end(), from,
-@@ -281,6 +290,7 @@ void textureInvalidateRange(const void* p, uint32_t size) {
+@@ -281,6 +291,7 @@ void textureInvalidateRange(const void* p, uint32_t size) {
  }
  
  void textureShutdown() {
@@ -5891,7 +5965,7 @@ index 871d672..100d779 100644
      glcInvalidate();
      hiresShutdown();
      for (auto& kv : s_cache) glDeleteTextures(1, &kv.second.tex);
-@@ -302,6 +312,7 @@ unsigned efbCopyLookup(const void* addr, int* w, int* h) {
+@@ -302,6 +313,7 @@ unsigned efbCopyLookup(const void* addr, int* w, int* h) {
  }
  
  void efbCopyRegister(const void* addr, unsigned tex, int w, int h, uint32_t fmt) {
@@ -5899,7 +5973,7 @@ index 871d672..100d779 100644
      drainDeletedCopies();
      auto it = s_copies.find(addr);
      if (it != s_copies.end() && it->second.tex != tex) {
-@@ -340,6 +351,7 @@ void textureCpuWrote(const void* p, uint32_t size) {
+@@ -340,6 +352,7 @@ void textureCpuWrote(const void* p, uint32_t size) {
          if (it->second.bytes && a < hi && a + it->second.bytes > lo) {
              s_deadCopyTex.push_back(it->second.tex);
              it = s_copies.erase(it);
@@ -5907,7 +5981,7 @@ index 871d672..100d779 100644
          } else {
              ++it;
          }
-@@ -631,7 +643,53 @@ static GLuint overrideTexture(const uint8_t* ptr, int map, uint32_t w, uint64_t
+@@ -631,7 +644,53 @@ static GLuint overrideTexture(const uint8_t* ptr, int map, uint32_t w, uint64_t
      return o.tex;
  }
  
@@ -5961,7 +6035,7 @@ index 871d672..100d779 100644
      drainDeletedCopies();
      uint32_t mode0 = g.bp[bpTexReg(BP_TX_MODE0, map)];
      uint32_t mode1 = g.bp[bpTexReg(BP_TX_MODE1, map)];
-@@ -743,11 +801,41 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -743,11 +802,41 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
          uint32_t pw = w, ph = h;
          float mipDiff = 0.0f;
          std::vector<float> coverage;  // for the replacement's levels (hiresNoteOriginal)
@@ -6004,7 +6078,7 @@ index 871d672..100d779 100644
              if (!e.hires.empty()) coverage.push_back(alphaCoverage(s_decodeBuf.data(), size_t(lw) * lh));
              if (l > 0) mipDiff += mipLevelDiff(s_prevLevelBuf.data(), pw, ph, s_decodeBuf.data(), lw, lh);
              s_prevLevelBuf.swap(s_decodeBuf);
-@@ -757,6 +845,29 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -757,6 +846,29 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
              lw = lw > 1 ? lw / 2 : 1;
              lh = lh > 1 ? lh / 2 : 1;
          }
@@ -6034,7 +6108,7 @@ index 871d672..100d779 100644
          e.arbitraryMips = levels > 1 && mipDiff / float(levels - 1) > kArbitraryMipThreshold;
          hiresNoteOriginal(e.hires, std::move(coverage));
          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-@@ -793,6 +904,7 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -793,6 +905,7 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
  }  // namespace gx
  
  extern "C" void GXPC_SetTextureOverride(const void* data, size_t bytes, const uint8_t* rgba, int w, int h) {
@@ -6042,7 +6116,7 @@ index 871d672..100d779 100644
      if (!data) return;
      std::lock_guard<std::mutex> hold(gx::s_overrideMu);
      auto it = gx::s_overrides.find(data);
-@@ -815,6 +927,7 @@ extern "C" void GXPC_SetTextureOverride(const void* data, size_t bytes, const ui
+@@ -815,6 +928,7 @@ extern "C" void GXPC_SetTextureOverride(const void* data, size_t bytes, const ui
  }
  
  extern "C" void GXPC_ClearTextureOverrides(void) {
