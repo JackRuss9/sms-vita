@@ -602,3 +602,17 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   perform (nested objects apart) by class (vtable address), with its share
   of the sound turns; "[vita] objects per frame (sms_vita_prof_now at X)":
   the vtables resolve with nm of the normal build (offset from X).
+- Result (9c762c2, object timers, statue ~10 fps, own time per frame with
+  the sound's share): JDrama::TDrawBufObj (J3D packet drawing) 15.4 (6.8
+  sound), TLightWithDBSetManager (model entry, material lists) 10 (2.9),
+  TGCConsole2 (HUD) 7.2 (2.2), TMario 6, TMBindShadowManager 5.2 (2.5),
+  TMarioParticleManager 4.6, TBaseNPC 3.5 (x241), TMapObjWave 3.2, TMirror
+  Actor 2.8, TLightCommon 2.7, TItemManager 2.5, coins 1.7 (x877).
+- This round: (1) decomp patch zzzzzzzz-vita-98: GDWrite_u16/u32 read and
+  store the cursor once per value (J3D's material lists, ~6.5 ms a frame of
+  makeDisplayList at the statue). (2) Every list sent by address is a
+  trusted call on the render thread (the game's thread checked it unwritten
+  since it was sent whole; the bytes kept there are the recorded ones): no
+  write-stamp check nor periodic hash of its bytes, only its vertex arrays
+  are checked. An entry that ran uncached (skip) compares its bytes at its
+  next reuse (needsHash). Zone count "DL calls known same" = by-address calls.
