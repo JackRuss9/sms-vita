@@ -661,3 +661,32 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   screen mapping (xmap, stretch/wide 2D) and scale as the last one drawn
   keeps its program, GL state, textures and uniforms. Testing menu SAME-STATE
   DRAWS (live, on; SMS_VITA_SAME_STATE); zone count "same-state draws".
+- Result: the render thread's J3D time fell ~5 ms at the statue; the game
+  thread is now the limit there and at the sea.
+
+## Game thread: FAST THREAD SWITCH (fibers)
+- With the render thread off the critical path, the statue's game-thread
+  frame (~75-100 ms with zones) held 15-31 ms of sound turns: the audio
+  threads' own work (11-14 ms), interrupt delivery (4-5 ms) and 80-120
+  handovers of ~77 us each (7-9 ms; up to 125 us): one host pthread waking
+  another through g_cpu and its condition variable. Core placement did not
+  help (layouts 2 and 3 were worse), so the cost is the method.
+- Now (testing menu FAST THREAD SWITCH, next start, off by default;
+  SMS_VITA_FIBERS=1) every emulated thread is a fiber on the boot host
+  thread with a 1 MiB stack from the heap (the heap had ~130 MB spare). A
+  switch is sms_fiber_swap: push r4-r11/lr and d8-d15 on the running
+  fiber's stack, store sp, load the next one's sp, pop. switch_to keeps all
+  its bookkeeping; an exiting fiber's stack is freed by the next fiber, a
+  cancelled or recreated thread's stack at once (it never runs again, which
+  is what the host version's cancelled check enforces).
+- The perf line's per-host thread percentages put all game threads under
+  Main in this mode; "game threads per frame" (per emulated thread) and the
+  handover count/time still apply. Object timers key by host thread, so an
+  audio turn inside an object's draw counts as that object's "irq" time, as
+  before.
+- Tested on the PC: an x86-64 Linux version of the switch runs
+  platform/os/tests (thread_cancel_test and the new thread_switch_test:
+  6 threads of mixed priorities in a message ring with a mutex, FP and
+  stack values checked across every call, 20 exit/join/recreate rounds) in
+  both modes, -O0 and -O2: no errors; the stress test takes 11 s with host
+  threads and 0.07 s with fibers.

@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 862550c..67a21d0 100644
+index 862550c..876a330 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -30,6 +30,9 @@ set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O2 -g" CACHE STRING "" FORCE)
@@ -72,6 +72,30 @@ index 862550c..67a21d0 100644
    target_sources(sms PRIVATE ${SMS_PORT_SRC}/lbl_80004600_darwin.c)
  else()
    target_link_options(sms PRIVATE -Wl,--defsym=lbl_80004600=0x80004600)
+@@ -432,8 +449,23 @@ if(SMS_GX_BUILD_TESTS AND NOT WIN32)
+   # gnu++11, as the game's platform code builds (the decomp headers use `register`).
+   set_target_properties(sms_thread_cancel_test PROPERTIES CXX_STANDARD 11 CXX_EXTENSIONS ON)
+   target_link_libraries(sms_thread_cancel_test PRIVATE Threads::Threads)
++  # Registers, stacks and wake-ups across switches, exits and joins.
++  add_executable(sms_thread_switch_test platform/os/tests/thread_switch_test.cpp platform/os/os_thread.cpp)
++  target_include_directories(sms_thread_switch_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/platform
++    ${SMS_PORT_SRC} ${SMS_PORT_SRC}/port_include ${SMS_DECOMP_INCLUDE_DIRS})
++  target_compile_definitions(sms_thread_switch_test PRIVATE ${SMS_COMMON_DEFS})
++  set_target_properties(sms_thread_switch_test PROPERTIES CXX_STANDARD 11 CXX_EXTENSIONS ON)
++  target_link_libraries(sms_thread_switch_test PRIVATE Threads::Threads)
+   enable_testing()
+   add_test(NAME sms_thread_cancel_test COMMAND sms_thread_cancel_test)
++  add_test(NAME sms_thread_switch_test COMMAND sms_thread_switch_test)
++  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
++    # the same with sms-vita's fiber switch (os_thread.cpp)
++    add_test(NAME sms_thread_cancel_test_fibers COMMAND sms_thread_cancel_test)
++    add_test(NAME sms_thread_switch_test_fibers COMMAND sms_thread_switch_test)
++    set_tests_properties(sms_thread_cancel_test_fibers sms_thread_switch_test_fibers
++      PROPERTIES ENVIRONMENT SMS_VITA_FIBERS=1)
++  endif()
+ endif()
+ if(APPLE)
+   # Apple ld: -force_load pulls every member (like --whole-archive).
 diff --git a/decomp-patches/modhook-zzz-vita-data-exports.patch b/decomp-patches/modhook-zzz-vita-data-exports.patch
 new file mode 100644
 index 0000000..a89f052
@@ -6463,10 +6487,10 @@ index b3a27d9..2ffd5fe 100644
  	localtime_r(&now, &lt);
  	s64 local = (s64)now + lt.tm_gmtoff - 946684800LL;
 diff --git a/platform/os/os_thread.cpp b/platform/os/os_thread.cpp
-index 61b058a..80c2dc6 100644
+index 61b058a..b641a86 100644
 --- a/platform/os/os_thread.cpp
 +++ b/platform/os/os_thread.cpp
-@@ -16,6 +16,9 @@
+@@ -16,10 +16,18 @@
  #include "port_os.h"
  #include "port_platform.h"
  #include <dolphin/os.h>
@@ -6476,17 +6500,118 @@ index 61b058a..80c2dc6 100644
  #include <dolphin/os/OSThread.h>
  #include <dolphin/os/OSMessage.h>
  #include <dolphin/os/OSMutex.h>
-@@ -29,6 +32,9 @@
+ #include <pthread.h>
++#include <stdlib.h>
++#include <string.h>
++#if defined(__arm__) || defined(__linux__)
++#include <malloc.h>
++#endif
+ #include <atomic>
+ #include <deque>
+ #include <map>
+@@ -29,6 +37,90 @@
  #include <mach/mach_time.h>
  #endif
  
 +// sms-vita's perf report clock (vita_perf.cpp; absent elsewhere)
 +extern "C" unsigned long long sms_vita_prof_now(void) __attribute__((weak));
 +
++// FAST THREAD SWITCH (sms-vita's testing menu, next start; SMS_VITA_FIBERS=1):
++// every game thread runs on the boot thread's host as a fiber with a stack of
++// its own, and a switch saves the callee-saved registers on the running
++// fiber's stack and loads the next one's: about a microsecond, where waking
++// another host thread through the scheduler took 77-125 us on the Vita (80-120
++// switches a frame at Delfino's statue: 6-15 ms). The game still runs one
++// thread at a time, in the same order. ARM (the Vita), and x86-64 Linux for
++// the scheduler tests (platform/os/tests; the game itself would need stacks
++// in the low 4 GiB there).
++#if defined(__arm__)
++#define PORT_HAVE_FIBERS 1
++extern "C" void sms_fiber_swap(void** save_sp, void* load_sp);
++extern "C" void sms_fiber_start(void);
++#if defined(__thumb__)
++#define PORT_FIBER_ASM_MODE ".thumb\n"
++#else
++#define PORT_FIBER_ASM_MODE ".arm\n"
++#endif
++__asm__(
++    ".pushsection .text\n"
++    ".syntax unified\n"
++    ".arm\n"
++    ".fpu neon\n"
++    ".align 2\n"
++    ".global sms_fiber_swap\n"
++    ".type sms_fiber_swap, %function\n"
++    "sms_fiber_swap:\n"
++    "    push {r4-r11, lr}\n"
++    "    vpush {d8-d15}\n"
++    "    str sp, [r0]\n"
++    "    mov sp, r1\n"
++    "    vpop {d8-d15}\n"
++    "    pop {r4-r11, pc}\n"
++    ".size sms_fiber_swap, .-sms_fiber_swap\n"
++    // a new fiber's first switch lands here: r4 holds its OSThread
++    ".global sms_fiber_start\n"
++    ".type sms_fiber_start, %function\n"
++    "sms_fiber_start:\n"
++    "    mov r0, r4\n"
++    "    blx port_fiber_entry\n"
++    "    udf #0\n"
++    ".size sms_fiber_start, .-sms_fiber_start\n"
++    ".popsection\n"
++    PORT_FIBER_ASM_MODE);
++#elif defined(__x86_64__) && defined(__linux__)
++// the same on a Linux PC, where the scheduler tests run (platform/os/tests)
++#define PORT_HAVE_FIBERS 1
++extern "C" void sms_fiber_swap(void** save_sp, void* load_sp);
++extern "C" void sms_fiber_start(void);
++__asm__(
++    ".pushsection .text\n"
++    ".global sms_fiber_swap\n"
++    ".type sms_fiber_swap, @function\n"
++    "sms_fiber_swap:\n"
++    "    pushq %rbp\n"
++    "    pushq %rbx\n"
++    "    pushq %r12\n"
++    "    pushq %r13\n"
++    "    pushq %r14\n"
++    "    pushq %r15\n"
++    "    movq %rsp, (%rdi)\n"
++    "    movq %rsi, %rsp\n"
++    "    popq %r15\n"
++    "    popq %r14\n"
++    "    popq %r13\n"
++    "    popq %r12\n"
++    "    popq %rbx\n"
++    "    popq %rbp\n"
++    "    ret\n"
++    ".size sms_fiber_swap, .-sms_fiber_swap\n"
++    ".global sms_fiber_start\n"
++    ".type sms_fiber_start, @function\n"
++    "sms_fiber_start:\n"
++    "    movq %rbx, %rdi\n"
++    "    call port_fiber_entry\n"
++    "    ud2\n"
++    ".size sms_fiber_start, .-sms_fiber_start\n"
++    ".popsection\n");
++#endif
++extern "C" void port_fiber_entry(void* thread);
++
  namespace {
  
  struct Host {
-@@ -52,6 +58,63 @@ OSThread g_default_thread;
+@@ -42,6 +134,10 @@ struct Host {
+ 	u64 last_ran;
+ 	unsigned spin_misses; // switches in a row whose spin ran out before the turn came
+ 	unsigned spin_skips;  // switches that did not spin since the last that did
++	// fiber mode (port_os_fibers): the stack pointer saved while switched
++	// out, and the stack (null for the boot thread, which has its own)
++	void* fiber_sp;
++	unsigned char* fiber_stack;
+ };
+ 
+ pthread_mutex_t g_cpu = PTHREAD_MUTEX_INITIALIZER;
+@@ -52,6 +148,63 @@ OSThread g_default_thread;
  std::map<OSThread*, Host*> g_hosts;
  std::vector<OSThread*> g_threads;
  u64 g_switch_seq;
@@ -6550,7 +6675,7 @@ index 61b058a..80c2dc6 100644
  bool g_irq_enabled = true;
  bool g_in_irq;
  bool g_need_resched;
-@@ -227,11 +290,27 @@ static inline void cpu_relax()
+@@ -227,11 +380,27 @@ static inline void cpu_relax()
  // answer) goes straight to sleep, trying a spin again every 16th switch:
  // spinning there only burns power, which a handheld's GPU shares.
  const u64 kSpinNs = 100000;
@@ -6579,15 +6704,108 @@ index 61b058a..80c2dc6 100644
  	for (int i = 1;; i++) {
  		if (g_cur_spin.load(std::memory_order_acquire) == self)
  			return true;
-@@ -245,6 +324,7 @@ bool spin_for_turn(OSThread* self)
+@@ -241,10 +410,100 @@ bool spin_for_turn(OSThread* self)
+ 	}
+ }
+ 
++// Fiber mode (see sms_fiber_swap): on from port_os_threads_init.
++bool g_fibers = false;
++constexpr size_t kFiberStack = 1024 * 1024;  // as the host threads had
++std::vector<unsigned char*> g_fiber_retired;  // stacks of fibers that exited: freed off them
++
++#ifdef PORT_HAVE_FIBERS
++void fiber_free_retired()
++{
++	for (unsigned char* st : g_fiber_retired)
++		free(st);
++	g_fiber_retired.clear();
++}
++
++// A new fiber's stack, laid out as sms_fiber_swap leaves a switched-out one:
++// d8-d15, r4-r11 (r4 = its OSThread), then the address it "returns" to.
++void fiber_prepare(Host* h, OSThread* t)
++{
++	h->fiber_stack = (unsigned char*)memalign(16, kFiberStack);
++	if (!h->fiber_stack) {
++		port_log("[os] no memory for a fiber stack\n");
++		abort();
++	}
++	uintptr_t top = ((uintptr_t)h->fiber_stack + kFiberStack) & ~(uintptr_t)15;
++#if defined(__arm__)
++	u32* sp = (u32*)(top - 8 - 100);  // 100 bytes popped, leaving sp 8-aligned
++	memset(sp, 0, 100);
++	sp[16] = (u32)(uintptr_t)t;                        // r4
++	sp[24] = (u32)(uintptr_t)&sms_fiber_start;         // pc
++#else
++	// r15 r14 r13 r12 rbx rbp, then the return address: 56 bytes, leaving
++	// rsp 16-aligned for sms_fiber_start's call
++	uint64_t* sp = (uint64_t*)(top - 72);
++	memset(sp, 0, 56);
++	sp[4] = (uint64_t)(uintptr_t)t;                    // rbx
++	sp[6] = (uint64_t)(uintptr_t)&sms_fiber_start;     // return address
++#endif
++	h->fiber_sp = sp;
++}
++
++void fiber_switch(OSThread* self, OSThread* next, bool exiting)
++{
++	tt_out();
++	Host* hs = self ? host_of(self) : NULL;
++	if (hs)
++		hs->irq_enabled = g_irq_enabled;
++	g_cur = next;
++	g_cur_spin.store(next, std::memory_order_release);
++	__gCurrentThread = next;
++	Host* hn = host_of(next);
++	next->state = OS_THREAD_STATE_RUNNING;
++	hn->last_ran = ++g_switch_seq;
++	g_irq_enabled = hn->irq_enabled;
++	if (!hn->started) {
++		hn->started = true;
++		fiber_prepare(hn, next);
++	}
++	if (exiting && hs && hs->fiber_stack) {
++		g_fiber_retired.push_back(hs->fiber_stack);  // freed once off it
++		hs->fiber_stack = NULL;
++	}
++	void* discard;
++	sms_fiber_swap(hs ? &hs->fiber_sp : &discard, hn->fiber_sp);
++	// this fiber again
++	fiber_free_retired();
++	g_irq_enabled = hs->irq_enabled;
++	tt_in((void*)hs->func);
++}
++#endif
++
++// A fiber that never runs again (cancelled, or its OSThread made anew): its
++// stack goes now (it is not the running one).
++void fiber_forget(Host* h)
++{
++#ifdef PORT_HAVE_FIBERS
++	if (g_fibers && h && h->fiber_stack && (!g_cur || host_of(g_cur) != h)) {
++		free(h->fiber_stack);
++		h->fiber_stack = NULL;
++	}
++#else
++	(void)h;
++#endif
++}
++
+ // Hand the CPU to `next` (already chosen). Returns once `self` owns the CPU
  // again, or never if `self` is exiting.
  void switch_to(OSThread* self, OSThread* next, bool exiting)
  {
++#ifdef PORT_HAVE_FIBERS
++	if (g_fibers) {
++		fiber_switch(self, next, exiting);
++		return;
++	}
++#endif
 +	tt_out();
  	Host* hs = self ? host_of(self) : NULL;
  	if (hs)
  		hs->irq_enabled = g_irq_enabled;
-@@ -297,7 +377,9 @@ void switch_to(OSThread* self, OSThread* next, bool exiting)
+@@ -297,7 +556,9 @@ void switch_to(OSThread* self, OSThread* next, bool exiting)
  	}
  	if (g_cur != self) {
  		pthread_mutex_unlock(&g_cpu);
@@ -6598,7 +6816,7 @@ index 61b058a..80c2dc6 100644
  			hs->spin_skips = 0;
  			hs->spin_misses = spin_for_turn(self) ? 0 : hs->spin_misses + 1;
  		}
-@@ -323,6 +405,7 @@ void switch_to(OSThread* self, OSThread* next, bool exiting)
+@@ -323,6 +584,7 @@ void switch_to(OSThread* self, OSThread* next, bool exiting)
  		pthread_cond_wait(&hs->cv, &g_cpu);
  	}
  	g_irq_enabled = hs->irq_enabled;
@@ -6606,7 +6824,7 @@ index 61b058a..80c2dc6 100644
  }
  
  // Wall time with no runnable game thread (the overlay's frame breakdown).
-@@ -413,9 +496,41 @@ void deliver_irqs()
+@@ -413,9 +675,41 @@ void deliver_irqs()
  	g_in_irq = false;
  }
  
@@ -6648,7 +6866,7 @@ index 61b058a..80c2dc6 100644
  	OSThread* self = (OSThread*)p;
  	pthread_mutex_lock(&g_cpu);
  	Host* h = host_of(self);
-@@ -427,6 +542,7 @@ void* host_entry(void* p)
+@@ -427,6 +721,7 @@ void* host_entry(void* p)
  		}
  	}
  	g_irq_enabled = true;
@@ -6656,7 +6874,7 @@ index 61b058a..80c2dc6 100644
  	void* ret = h->func(h->arg);
  	OSExitThread((OSThread*)ret);
  	return NULL;
-@@ -467,15 +583,27 @@ void port_irq_run_now(std::function<void()> fn)
+@@ -467,15 +762,27 @@ void port_irq_run_now(std::function<void()> fn)
  		preempt_check();
  }
  
@@ -6684,10 +6902,18 @@ index 61b058a..80c2dc6 100644
  }
  
  // For crash reports: every emulated thread, read without the CPU lock (the
-@@ -548,6 +676,13 @@ extern "C" void port_os_threads_init(void)
+@@ -548,6 +855,21 @@ extern "C" void port_os_threads_init(void)
  	g_cur            = t;
  	g_cur_spin.store(t);
  	__gCurrentThread = t;
++#ifdef PORT_HAVE_FIBERS
++	{
++		const char* e = getenv("SMS_VITA_FIBERS");
++		g_fibers      = e && e[0] == '1';
++		if (g_fibers)
++			port_log("[os] fast thread switch: the game's threads are fibers on one host thread\n");
++	}
++#endif
 +#ifdef __vita__
 +	if (thread_layout() == 3) {  // the game's own thread alone on the first core
 +		const int r = sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), 0x10000);
@@ -6698,7 +6924,7 @@ index 61b058a..80c2dc6 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -620,6 +755,13 @@ extern "C" void port_os_run_lower(double seconds)
+@@ -620,6 +942,13 @@ extern "C" void port_os_run_lower(double seconds)
  		lower_restore();
  }
  
@@ -6712,7 +6938,23 @@ index 61b058a..80c2dc6 100644
  extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, void* stack, u32 stackSize,
                                OSPriority prio, u16 attr)
  {
-@@ -910,3 +1052,27 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
+@@ -646,6 +975,7 @@ extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, vo
+ 		// Retire it and give the new incarnation a Host of its own.
+ 		h->cancelled = true;
+ 		pthread_cond_signal(&h->cv);
++		fiber_forget(h);
+ 		h          = new_host();
+ 		g_hosts[t] = h;
+ 	}
+@@ -699,6 +1029,7 @@ extern "C" void OSCancelThread(OSThread* t)
+ 		h->cancelled = true;
+ 		if (h->started)
+ 			pthread_cond_signal(&h->cv);
++		fiber_forget(h);
+ 	}
+ 	OSWakeupThread(&t->queueJoin);
+ }
+@@ -910,3 +1241,41 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
  extern "C" void OSSignalCond(OSCond* c) { OSWakeupThread(&c->queue); }
  
  extern "C" double port_idle_seconds(void) { return g_idle_seconds; }
@@ -6739,6 +6981,155 @@ index 61b058a..80c2dc6 100644
 +	*handoff_us = g_handoff_us.exchange(0, std::memory_order_relaxed);
 +	*handoffs = g_handoffs.exchange(0, std::memory_order_relaxed);
 +	return n;
++}
++
++// A fiber's first turn (sms_fiber_start): as host_entry, on the boot host.
++extern "C" void port_fiber_entry(void* thread)
++{
++#ifdef PORT_HAVE_FIBERS
++	fiber_free_retired();
++#endif
++	OSThread* self = (OSThread*)thread;
++	Host* h        = host_of(self);
++	g_irq_enabled  = true;
++	tt_in((void*)h->func);
++	void* ret = h->func(h->arg);
++	OSExitThread((OSThread*)ret);
++}
+diff --git a/platform/os/tests/thread_switch_test.cpp b/platform/os/tests/thread_switch_test.cpp
+new file mode 100644
+index 0000000..6562e76
+--- /dev/null
++++ b/platform/os/tests/thread_switch_test.cpp
+@@ -0,0 +1,129 @@
++// OSThread scheduler stress check, for both switch methods (host threads, and
++// SMS_VITA_FIBERS=1's fibers): threads of several priorities pass messages in
++// a ring, keep values in locals and floating-point registers across every OS
++// call, exit, are joined and are made again on the same OSThread objects. Any
++// lost register, stack or wake-up shows as a wrong sum or a hang.
++#include <dolphin/os.h>
++#include <dolphin/os/OSMessage.h>
++#include <dolphin/os/OSThread.h>
++#include <cstdarg>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <unistd.h>
++#include "os/crash.h"
++
++extern "C" void port_os_threads_init(void);
++
++extern "C" void port_log(const char* fmt, ...)
++{
++	va_list a;
++	va_start(a, fmt);
++	vfprintf(stderr, fmt, a);
++	va_end(a);
++}
++extern "C" void* port_low_alloc(unsigned long n) { return calloc(1, n); }
++extern "C" int port_vi_idle_advance(void) { return 0; }
++void port_crash_thread_init() {}
++void port_crash_emit(PortCrashLine&) {}
++bool port_crash_module(uintptr_t, uintptr_t*, const char**) { return false; }
++void port_crash_set_thread_describer(PortCrashDescriber) {}
++
++enum { kWorkers = 6, kPasses = 4000, kGenerations = 20 };
++static OSThread workers[kWorkers];
++static char stacks[kWorkers][1 << 14];
++static OSMessageQueue queues[kWorkers + 1];  // the last one is main's
++static OSMessage slots[kWorkers + 1][4];
++static OSMutex mutex;
++static long shared;  // only changed under `mutex`
++static int bad;
++
++// Deep enough to use the stack between switches.
++static long recurse(int depth, long v)
++{
++	volatile char pad[64];
++	pad[depth & 63] = (char)v;
++	if (depth == 0) {
++		OSYieldThread();
++		return v + pad[0];
++	}
++	return recurse(depth - 1, v * 3 + 1) - pad[depth & 63] + 1;
++}
++
++static void* body(void* arg)
++{
++	const int me      = (int)(intptr_t)arg;
++	OSMessageQueue* in  = &queues[me];
++	OSMessageQueue* out = &queues[me + 1];
++	double f    = 1.0 + me;  // kept in callee-saved FP registers across calls
++	double g    = 0.5;
++	long local  = me * 1000;
++	long sum    = 0;
++	for (int i = 0; i < kPasses; i++) {
++		OSMessage m;
++		OSReceiveMessage(in, &m, OS_MESSAGE_BLOCK);
++		long v = (long)(intptr_t)m;
++		sum += v;
++		f = f * 1.0000001 + g;
++		g = g * 0.999 + 0.001;
++		local += 7;
++		if ((i & 63) == 0) {
++			const long r = recurse(20, i);
++			if (r != recurse(20, i))
++				bad++;
++		}
++		OSLockMutex(&mutex);
++		const long before = shared;
++		if ((i & 15) == 0)
++			OSYieldThread();
++		shared = before + 1;
++		OSUnlockMutex(&mutex);
++		OSSendMessage(out, (OSMessage)(intptr_t)(v + 1), OS_MESSAGE_BLOCK);
++	}
++	// what the loop must have left, computed again without any OS call
++	double ef = 1.0 + me, eg = 0.5;
++	for (int i = 0; i < kPasses; i++) {
++		ef = ef * 1.0000001 + eg;
++		eg = eg * 0.999 + 0.001;
++	}
++	if (f != ef || g != eg || local != me * 1000 + 7L * kPasses)
++		bad++;
++	return (void*)(intptr_t)sum;
++}
++
++int main()
++{
++	alarm(120);
++	port_os_threads_init();
++	OSInitMutex(&mutex);
++	for (int q = 0; q <= kWorkers; q++)
++		OSInitMessageQueue(&queues[q], slots[q], 4);
++	for (int gen = 0; gen < kGenerations; gen++) {
++		for (int w = 0; w < kWorkers; w++) {
++			// priorities on both sides of main's 16
++			OSCreateThread(&workers[w], body, (void*)(intptr_t)w, stacks[w] + sizeof stacks[w],
++			               sizeof stacks[w], 10 + (w * 3 + gen) % 12, 0);
++			OSResumeThread(&workers[w]);
++		}
++		long got = 0;
++		for (int i = 0; i < kPasses; i++) {
++			OSSendMessage(&queues[0], (OSMessage)(intptr_t)i, OS_MESSAGE_BLOCK);
++			OSMessage m;
++			OSReceiveMessage(&queues[kWorkers], &m, OS_MESSAGE_BLOCK);
++			got += (long)(intptr_t)m;
++		}
++		const long want = (long)kPasses * (kPasses - 1) / 2 + (long)kWorkers * kPasses;
++		if (got != want)
++			bad++;
++		for (int w = 0; w < kWorkers; w++) {
++			void* val;
++			OSJoinThread(&workers[w], &val);
++			if ((long)(intptr_t)val != (long)kPasses * (kPasses - 1) / 2 + (long)w * kPasses)
++				bad++;
++		}
++	}
++	if (shared != (long)kWorkers * kPasses * kGenerations)
++		bad++;
++	printf("%d generations of %d threads, %d passes: %d errors\n", kGenerations, kWorkers, kPasses, bad);
++	return bad == 0 ? 0 : 1;
 +}
 diff --git a/platform/pad/pad.cpp b/platform/pad/pad.cpp
 index 833c67d..f67797d 100644
