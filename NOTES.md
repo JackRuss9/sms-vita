@@ -736,3 +736,7 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   sample. Checked bit-exact against the old mixer on 20000 randomized
   subframes (all source types, sends, auto mixer, stops, FX lines) and with
   tests/mixer_regression.
+- Result (359055d): the Shine played without a gap (ran dry 0; the mixer
+  thread 57% of a core where it had been 76%), the intro too. The sound
+  stutter work is done for now; next is the render thread (J3D ~35 ms of
+  ~60 at the statue).
