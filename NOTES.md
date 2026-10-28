@@ -793,3 +793,10 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   bump (GXInvalidateTexAll): it re-checks the entry's write stamps and
   re-hash window directly instead of the full path's three hash-map
   look-ups and sampler bind.
+- 100% resolution, 16:9 (the user's target from now on; c2d148e): statue
+  ~15 fps with neither CPU thread full (game ~79%, render ~89%): GPU-bound.
+  The title screen: the render thread's swap waited ~40 ms a frame and the
+  sound ran dry (8-9 times in 5 s): dcFrameDone's "one frame ahead" wait
+  (inside GXCopyDisp) neither yielded nor delivered interrupts. Now it
+  delivers them every millisecond (waitFor's irqs mode, with SOUND IN DRAW
+  WAITS on), without running lower-priority threads.

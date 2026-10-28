@@ -2197,10 +2197,10 @@ index 0568a7f..479453e 100644
      GXSetVtxDesc(GX_VA_NRM, GX_DIRECT);
 diff --git a/platform/gx/src/gx_dualcore.cpp b/platform/gx/src/gx_dualcore.cpp
 new file mode 100644
-index 0000000..9f99618
+index 0000000..c1156e9
 --- /dev/null
 +++ b/platform/gx/src/gx_dualcore.cpp
-@@ -0,0 +1,355 @@
+@@ -0,0 +1,377 @@
 +// Dual core: the game's thread records GX, a render thread runs it.
 +//
 +// Without it the game's thread does everything: the game, then decoding its
@@ -2242,6 +2242,7 @@ index 0000000..9f99618
 +
 +// sms-port platform/os (port_os_run_lower): the game's other threads run
 +extern "C" void port_os_yield_wait(double seconds) __attribute__((weak));
++extern "C" void port_irq_check(void) __attribute__((weak));
 +
 +namespace gx {
 +
@@ -2404,7 +2405,26 @@ index 0000000..9f99618
 +// work, which otherwise interrupts the game thread later, is done while it
 +// waits anyway, as on the console, where GXDrawDone sleeps the caller.
 +static std::atomic<int> s_yieldInWaits{0};
-+template <typename Done> static void waitFor(Done done, bool yield) {
++// `irqs`: without yielding, still deliver interrupts every millisecond (the
++// sound's turns: an interrupt may preempt here as on the console)
++template <typename Done> static void waitFor(Done done, bool yield, bool irqs = false) {
++    if (irqs && !yield && port_irq_check && s_yieldInWaits.load(std::memory_order_relaxed)) {
++        while (!done()) {
++            struct timespec ts;
++            clock_gettime(CLOCK_REALTIME, &ts);
++            ts.tv_nsec += 1000000;
++            if (ts.tv_nsec >= 1000000000) {
++                ts.tv_sec++;
++                ts.tv_nsec -= 1000000000;
++            }
++            pthread_cond_timedwait(&s_doneCv, &s_mtx, &ts);
++            if (done()) break;
++            pthread_mutex_unlock(&s_mtx);
++            port_irq_check();
++            pthread_mutex_lock(&s_mtx);
++        }
++        return;
++    }
 +    if (!yield || !s_yieldInWaits.load(std::memory_order_relaxed) || !port_os_yield_wait) {
 +        while (!done()) pthread_cond_wait(&s_doneCv, &s_mtx);
 +        return;
@@ -2432,8 +2452,10 @@ index 0000000..9f99618
 +    pthread_mutex_lock(&s_mtx);
 +    if (s_framesIn - s_framesDone > 1) {
 +        const uint64_t t0 = nowUs();
-+        // (no yield: this is inside GXCopyDisp, where the console never sleeps)
-+        waitFor([] { return s_framesIn - s_framesDone <= 1; }, false);
++        // (no yield: this is inside GXCopyDisp, where the console never sleeps;
++        // but interrupts are delivered: when the GPU is the limit (100%
++        // resolution) this waits ~40 ms a frame and the sound ran dry)
++        waitFor([] { return s_framesIn - s_framesDone <= 1; }, false, true);
 +        s_waitUs += nowUs() - t0;
 +    }
 +    pthread_mutex_unlock(&s_mtx);
