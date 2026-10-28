@@ -2921,7 +2921,7 @@ index 393b8f9..96571bd 100644
  }
  
 diff --git a/platform/gx/src/gx_internal.h b/platform/gx/src/gx_internal.h
-index 2c62b5e..80b507f 100644
+index 2c62b5e..a1ca92e 100644
 --- a/platform/gx/src/gx_internal.h
 +++ b/platform/gx/src/gx_internal.h
 @@ -126,12 +126,51 @@ void resetState();
@@ -3050,7 +3050,7 @@ index 2c62b5e..80b507f 100644
 +enum Zone {
 +    ZONE_FLUSH, ZONE_FLUSH_PROGRAM, ZONE_FLUSH_STATE, ZONE_FLUSH_TEXTURES, ZONE_FLUSH_UNIFORMS,
 +    ZONE_FLUSH_STREAM, ZONE_FLUSH_DRAW, ZONE_DL_CHECK, ZONE_DL_RECORD, ZONE_DL_REPLAY, ZONE_DECODE,
-+    ZONE_COPY, ZONE_QUERY_WAIT, ZONE_COUNT_TIMED,
++    ZONE_COPY, ZONE_QUERY_WAIT, ZONE_PRESENT, ZONE_COUNT_TIMED,
 +    // counts only
 +    ZONE_N_BP = ZONE_COUNT_TIMED, ZONE_N_CP, ZONE_N_XF, ZONE_N_XFDIRTY, ZONE_N_DLCALL, ZONE_N_ARENA_UPLOAD,
 +    ZONE_N_ARENA_KB, ZONE_N_ARENA_RESTART, ZONE_N_DECODED_APPEND, ZONE_N_DECODED_VERTS, ZONE_N_STREAM_KB,
@@ -3197,7 +3197,7 @@ index 86098b1..e47fd0d 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..f0af059 100644
+index 0ec1bf2..8b36023 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -50,6 +50,16 @@ static bool statsEnv() {
@@ -4193,8 +4193,7 @@ index 0ec1bf2..f0af059 100644
 +            zoneCount(ZONE_N_STREAM_KB, uint32_t(bytes >> 10));
 +        }
 +        s_stream.appendAll(pc, np);
-     }
--    if (np) s_stream.appendAll(pc, np);
++    }
 +#ifdef __vita__
 +    const bool rebindAll = g_glc.uniformBuffer == ~0u;
 +    for (int sec = 0; sec < kVitaXfSecs; sec++) {
@@ -4202,7 +4201,8 @@ index 0ec1bf2..f0af059 100644
 +        if (xfPiece[sec] >= 0 || rebindAll)
 +            glBindBufferRange(GL_UNIFORM_BUFFER, GLuint(sec), s_stream.buf, GLintptr(s_xfOffset[sec]),
 +                              GLsizeiptr(kXfBytes[sec]));
-+    }
+     }
+-    if (np) s_stream.appendAll(pc, np);
 +    if (rebindAll || (xfWritten & kXfAllMask)) g_glc.uniformBuffer = s_stream.buf;
 +#else
      if (xfWritten) s_xfOffset = pc[0].at;
@@ -4565,15 +4565,20 @@ index 0ec1bf2..f0af059 100644
      glcInvalidate();  // copies, clears and write-backs set GL state directly
      pixMetricPause();
      struct Resume { ~Resume() { pixMetricResume(); } } resume;
-@@ -2625,6 +3443,7 @@ void executeCopy(uint32_t ctrl) {
+@@ -2624,7 +3442,11 @@ void executeCopy(uint32_t ctrl) {
+     bool disp = (ctrl >> 14) & 1;
      copyEfb(ctrl);
      // presenting (the hook) is timed apart from sms_gx: GXPC_GetTimes
-     if (disp && g_displayCopyHook) g_displayCopyHook(dest);
+-    if (disp && g_displayCopyHook) g_displayCopyHook(dest);
++    if (disp && g_displayCopyHook) {
++        ZoneTimer zp(ZONE_PRESENT);  // the screen: the XFB drawn there and swapped (sms-vita: vglSwapBuffers)
++        g_displayCopyHook(dest);
++    }
 +    if (disp) applyScaleRequest();  // between frames
      if (disp && glt::active()) {  // the frame is shown: the GL thread reads its results (see gx_glthread.h)
          prefetchWriteBacks();
          prefetchPeeks();
-@@ -2651,6 +3470,7 @@ void GXPC_PrefetchResource(const void* data, uint32_t size, const char* name) {
+@@ -2651,6 +3473,7 @@ void GXPC_PrefetchResource(const void* data, uint32_t size, const char* name) {
  }
  
  void GXPC_PreloadTextures(void) {
@@ -4581,7 +4586,7 @@ index 0ec1bf2..f0af059 100644
      if (!s_ready) return;
      flushBatch();
      glcInvalidate();
-@@ -2658,6 +3478,7 @@ void GXPC_PreloadTextures(void) {
+@@ -2658,6 +3481,7 @@ void GXPC_PreloadTextures(void) {
  }
  
  void GXPC_PrepareStage(int stage) {
@@ -4589,7 +4594,7 @@ index 0ec1bf2..f0af059 100644
      if (!s_ready) return;
      flushBatch();
      glcInvalidate();
-@@ -2666,6 +3487,7 @@ void GXPC_PrepareStage(int stage) {
+@@ -2666,6 +3490,7 @@ void GXPC_PrepareStage(int stage) {
  }
  
  void GXPC_Shutdown(void) {
@@ -4597,7 +4602,7 @@ index 0ec1bf2..f0af059 100644
      if (!s_ready) return;
      textureShutdown();
      shaderShutdown();
-@@ -2685,6 +3507,10 @@ void GXPC_Shutdown(void) {
+@@ -2685,6 +3510,10 @@ void GXPC_Shutdown(void) {
  
  void GXPC_InvalidateRange(const void* p, uint32_t size) {
      memoryWritten(p, size);
@@ -4608,7 +4613,7 @@ index 0ec1bf2..f0af059 100644
      if (copyWriteBackEnabled()) textureCpuWrote(p, size);
      else textureInvalidateRange(p, size);
  }
-@@ -2797,6 +3623,20 @@ static GLuint peekSource(bool depth) {
+@@ -2797,6 +3626,20 @@ static GLuint peekSource(bool depth) {
  
  // Returns the raw texel: RGBA bytes packed little-endian, or the 32-bit depth.
  static uint32_t peekRaw(int x, int y, bool depth) {
@@ -4629,7 +4634,7 @@ index 0ec1bf2..f0af059 100644
      if (s_efbW != EFB_W && x >= 0) x = int((float(x) + 0.5f) * s_wide);  // the game camera's coordinates: stretched
      flushBatch();
      glcInvalidate();
-@@ -2911,6 +3751,7 @@ void GXPC_EndPresent(void) {
+@@ -2911,6 +3754,7 @@ void GXPC_EndPresent(void) {
  }
  
  void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
@@ -4637,7 +4642,7 @@ index 0ec1bf2..f0af059 100644
      flushBatch();
      glcInvalidate();
      *w = scaled(s_efbW);
-@@ -2922,6 +3763,7 @@ void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
+@@ -2922,6 +3766,7 @@ void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
  }
  
  int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
@@ -4645,7 +4650,7 @@ index 0ec1bf2..f0af059 100644
      flushBatch();
      glcInvalidate();
      if (!xfb) xfb = s_lastXfb;
-@@ -2930,11 +3772,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
+@@ -2930,11 +3775,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
      *w = it->second.w;
      *h = it->second.h;
      if (!rgba) return 1;
@@ -4667,7 +4672,7 @@ index 0ec1bf2..f0af059 100644
      return 1;
  }
  
-@@ -2944,7 +3796,22 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
+@@ -2944,7 +3799,22 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
      out->textureUploads = g_statTexUploads;
  }
  
@@ -4690,7 +4695,7 @@ index 0ec1bf2..f0af059 100644
      if (!s_hudEdges || s_hud == (on != 0)) return;
      flushBatch();
      s_hud = on != 0;
-@@ -2968,24 +3835,29 @@ static void hudReanchor() {
+@@ -2968,24 +3838,29 @@ static void hudReanchor() {
  }
  
  void GXPC_HudPaneBegin(float x1, float x2) {
@@ -4720,7 +4725,7 @@ index 0ec1bf2..f0af059 100644
      if (s_efbW == EFB_W || s_wide2D == (on != 0)) return;
      flushBatch();
      s_wide2D = on != 0;
-@@ -2997,6 +3869,9 @@ void GXPC_SetWidescreen(float widthOver43) {
+@@ -2997,6 +3872,9 @@ void GXPC_SetWidescreen(float widthOver43) {
  }
  float GXPC_GetWidescreen(void) { return s_wide; }
  
@@ -4730,7 +4735,7 @@ index 0ec1bf2..f0af059 100644
  double GXPC_GxSeconds(void) { return s_gxSeconds + g_decodeSeconds; }
  
  void GXPC_GetTimes(GXPCTimes* out) {
-@@ -3020,11 +3895,44 @@ void GXPC_GetTimes(GXPCTimes* out) {
+@@ -3020,11 +3898,44 @@ void GXPC_GetTimes(GXPCTimes* out) {
  }
  
  void GXPC_SetDetailedTimers(int on) { g_gxStats = on || statsEnv(); }
@@ -4744,7 +4749,7 @@ index 0ec1bf2..f0af059 100644
 +extern "C" int GXPC_GetZones(const char** names, double* seconds, unsigned* calls, int max) {
 +    static const char* const kNames[gx::ZONE_COUNT] = {
 +        "flush", "program", "glstate", "textures", "uniforms", "stream", "draw", "dl check", "dl record",
-+        "dl replay", "decode", "copy", "query wait", "BP writes", "CP writes", "XF words", "XF dirty", "DL calls",
++        "dl replay", "decode", "copy", "query wait", "present", "BP writes", "CP writes", "XF words", "XF dirty", "DL calls",
 +        "arena uploads", "arena KiB", "arena restarts", "decoded appends", "decoded verts", "stream KiB",
 +        "DL calls uncached", "DL reused verts", "DL state replays", "DL calls known same"};
 +    if (!gx::g_zonesOn) return 0;
@@ -4775,7 +4780,7 @@ index 0ec1bf2..f0af059 100644
  
  }  // extern "C"
  
-@@ -3059,8 +3967,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
+@@ -3059,8 +3970,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
      }
  }
  

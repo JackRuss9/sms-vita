@@ -562,3 +562,13 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   frame: busy (after the scenes were sent), scenes, longest scene".
   GPU BUFFERS x4 now gives a 64 MiB parameter buffer (x2 32 MiB): a full one
   makes the GPU render a scene in parts whatever the resolution.
+- Result (16ed842, statue): the GPU timer says the GPU is busy only ~40 ms
+  of each ~100 ms frame at 75% (~27 at 50%), 8 scenes, the longest ~30 ms
+  (19.5 at 50%). GPU BUFFERS x4 (64 MiB parameter buffer) changed nothing.
+  So the GPU is not the limit; the earlier reading of the resolution test
+  was wrong. But the copy wait follows the longest scene (30 ms -> 13 ms,
+  19.5 -> 3): something in the copies waits for the main scene to finish.
+- Next measurement: vitaGL 0009 also times the GXM calls that can block
+  (sceGxmBeginScene for the screen and for textures, sceGxmEndScene,
+  sceGxmDisplayQueueAddEntry, the swap's garbage-collector hand-off), and
+  the zone "present" splits the screen's drawing and swap out of "copy".

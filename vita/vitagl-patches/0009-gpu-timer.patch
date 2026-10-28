@@ -1,8 +1,8 @@
 diff --git a/source/gxm.c b/source/gxm.c
-index 3894e19..7d816df 100644
+index 3894e19..19063bd 100644
 --- a/source/gxm.c
 +++ b/source/gxm.c
-@@ -571,9 +571,61 @@ void start_shader_patcher(void) {
+@@ -571,10 +571,83 @@ void start_shader_patcher(void) {
  #endif
  }
  
@@ -50,6 +50,25 @@ index 3894e19..7d816df 100644
 +		sceKernelStartThread(th, 0, NULL);
 +	}
 +}
++// sms-vita: time the render thread spends in each GXM call that may wait:
++// 0 sceGxmBeginScene (screen), 1 sceGxmBeginScene (texture), 2 sceGxmEndScene,
++// 3 sceGxmDisplayQueueAddEntry, 4 the garbage collector hand-off at a swap
++static uint64_t sms_wait_us[5];
++static uint32_t sms_wait_n[5];
++#define SMS_WAIT_BEGIN() const uint64_t sms_w0 = sms_gpu_on ? sceKernelGetProcessTimeWide() : 0
++#define SMS_WAIT_END(i) \
++	do { \
++		if (sms_gpu_on) { \
++			__atomic_fetch_add(&sms_wait_us[i], sceKernelGetProcessTimeWide() - sms_w0, __ATOMIC_RELAXED); \
++			__atomic_fetch_add(&sms_wait_n[i], 1, __ATOMIC_RELAXED); \
++		} \
++	} while (0)
++void vglSmsGxmWaits(uint64_t *us, uint32_t *n) {
++	for (int i = 0; i < 5; i++) {
++		us[i] = __atomic_exchange_n(&sms_wait_us[i], 0, __ATOMIC_RELAXED);
++		n[i] = __atomic_exchange_n(&sms_wait_n[i], 0, __ATOMIC_RELAXED);
++	}
++}
 +void vglSmsGpuTimes(uint64_t *busy_us, uint64_t *longest_us, uint32_t *scenes) {
 +	*busy_us = __atomic_exchange_n(&sms_gpu_busy, 0, __ATOMIC_RELAXED);
 +	*longest_us = __atomic_exchange_n(&sms_gpu_longest, 0, __ATOMIC_RELAXED);
@@ -61,14 +80,73 @@ index 3894e19..7d816df 100644
  	query_fence.value++;
 +	if (sms_gpu_on)
 +		__atomic_store_n(&sms_gpu_submit[query_fence.value & 255], sceKernelGetProcessTimeWide(), __ATOMIC_RELEASE);
++	SMS_WAIT_BEGIN();
  	sceGxmEndScene(gxm_context, NULL, &query_fence);
++	SMS_WAIT_END(2);
  	if (system_app_mode && vsync_interval)
  		sceDisplayWaitVblankStartMulti(vsync_interval);
+ }
+@@ -622,11 +695,13 @@ void scene_reset(void) {
+ 				shared_fb_info.vsync = vsync_interval;
+ 				gxm_back_buffer_index = (shared_fb_info.index + 1) % 2;
+ 			}
++			SMS_WAIT_BEGIN();
+ 			int r = sceGxmBeginScene(gxm_context, 0, gxm_render_target,
+ 				NULL, NULL,
+ 				gxm_sync_objects[gxm_back_buffer_index],
+ 				&gxm_color_surfaces[gxm_back_buffer_index],
+ 				&gxm_depth_stencil_surface);
++			SMS_WAIT_END(0);
+ #ifdef LOG_ERRORS
+ 			if (r) {
+ 				vgl_log("%s:%d Scene reset failed due to sceGxmBeginScene erroring (%s) on display.\n", __FILE__, __LINE__, get_gxm_error_literal(r));
+@@ -667,6 +742,7 @@ void scene_reset(void) {
+ 				}
+ 			}
+ #endif
++			SMS_WAIT_BEGIN();
+ #ifdef HAVE_SHARED_RENDERTARGETS
+ 			render_target *fbo_rt = (render_target *)active_write_fb->target;
+ #ifdef RECYCLE_RENDERTARGETS
+@@ -679,6 +755,7 @@ void scene_reset(void) {
+ 					NULL, NULL, NULL,
+ 					&active_write_fb->colorbuffer,
+ 					active_write_fb->depthbuffer_ptr);
++			SMS_WAIT_END(1);
+ #ifdef LOG_ERRORS
+ 			if (r)
+ 				vgl_log("%s:%d Scene reset failed due to sceGxmBeginScene erroring (%s) on framebuffer 0x%08X.\n", __FILE__, __LINE__, get_gxm_error_literal(r), active_write_fb);
+@@ -944,7 +1021,11 @@ void vglSwapBuffers(GLboolean has_commondialog) {
+ #ifdef HAVE_PROFILING
+ 		tick = sceKernelGetProcessTimeLow();
+ #endif
+-		sceGxmDisplayQueueAddEntry(gxm_sync_objects[gxm_front_buffer_index], gxm_sync_objects[gxm_back_buffer_index], &queue_cb_data);
++		{
++			SMS_WAIT_BEGIN();
++			sceGxmDisplayQueueAddEntry(gxm_sync_objects[gxm_front_buffer_index], gxm_sync_objects[gxm_back_buffer_index], &queue_cb_data);
++			SMS_WAIT_END(3);
++		}
+ #ifdef HAVE_PROFILING
+ 		gpu_stall_cnt += sceKernelGetProcessTimeLow() - tick;
+ #endif
+@@ -981,7 +1062,11 @@ void vglSwapBuffers(GLboolean has_commondialog) {
+ #ifdef HAVE_SINGLE_THREADED_GC
+ 	garbage_collector(0, NULL);
+ #else
+-	sceKernelWaitSema(gc_mutex[1], 1, NULL);
++	{
++		SMS_WAIT_BEGIN();
++		sceKernelWaitSema(gc_mutex[1], 1, NULL);
++		SMS_WAIT_END(4);
++	}
+ 	sceKernelSignalSema(gc_mutex[0], 1);
+ #endif
+ }
 diff --git a/source/vitaGL.h b/source/vitaGL.h
-index e1dcb42..ea8d21d 100644
+index e1dcb42..316301d 100644
 --- a/source/vitaGL.h
 +++ b/source/vitaGL.h
-@@ -1278,6 +1278,10 @@ void vglSmsDrawTimes(uint64_t *setup_us, uint64_t *gxm_us, uint32_t *draws);
+@@ -1278,6 +1278,13 @@ void vglSmsDrawTimes(uint64_t *setup_us, uint64_t *gxm_us, uint32_t *draws);
  // fragment program patches, index scans (4 values).
  void vglSmsSetFast(int on);
  void vglSmsDrawCounts(uint32_t *out);
@@ -76,6 +154,9 @@ index e1dcb42..ea8d21d 100644
 +// the longest scene and the scenes done since the last call
 +void vglSmsGpuTimer(int on);
 +void vglSmsGpuTimes(uint64_t *busy_us, uint64_t *longest_us, uint32_t *scenes);
++// sms-vita: microseconds and calls since the last call in sceGxmBeginScene (screen,
++// texture), sceGxmEndScene, sceGxmDisplayQueueAddEntry, the swap's GC hand-off (5 each)
++void vglSmsGxmWaits(uint64_t *us, uint32_t *n);
  
  // Setup the circular pools size used for generic attribute values. There is a unique pool per vertex array object. Default values: Main: 256 * 1024, Auxiliary: 64 * 1024.
  void vglSetVertexAttribPoolSize(uint32_t main_size, uint32_t aux_size);

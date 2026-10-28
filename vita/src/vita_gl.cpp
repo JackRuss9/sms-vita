@@ -462,7 +462,7 @@ extern "C" int sms_vita_gl_init(void)
 		// x2: 32 MiB, x4: 64 MiB (a full parameter buffer makes the GPU render
 		// the scene in parts, whatever the resolution)
 		vglSetParamBufferSize(n * 16 * 1024 * 1024);
-		fprintf(stderr, "[vita] GL: GPU buffers x%u (parameter buffer 32 MiB)\n", n);
+		fprintf(stderr, "[vita] GL: GPU buffers x%u (parameter buffer %u MiB)\n", n, n * 16);
 	}
 	// SMS_GX_ZONES=1 (measurement runs): the GPU's busy time per frame too
 	// (vita/vitagl-patches/0009, a thread polling the scenes' fences)
