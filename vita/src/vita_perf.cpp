@@ -16,6 +16,7 @@
 #include <malloc.h>
 
 extern "C" uint32_t GXPC_FrameCount(void);
+extern "C" unsigned long long sms_vita_prof_now(void);  // below
 extern "C" float GXPC_GetScale(void);
 // The graphics layer's own timers (sms-port platform/gx, gx_pc.h).
 struct GXPCTimes {
@@ -68,6 +69,19 @@ const char* const kStages[] = {"hits",   "move",   "unk30", "movement", "anim", 
 constexpr int kSwapStage = 12;
 constexpr int kStageCount = sizeof kStages / sizeof kStages[0];
 std::atomic<uint64_t> g_stage[kStageCount];
+std::atomic<uint64_t> g_irqTotal{0};  // all of "(irq turns)" so far, for the object timers
+struct ObjStat {
+	const void* vt;
+	uint64_t self, irq;
+	uint32_t calls;
+};
+struct ObjFrame {
+	const void* vt;
+	uint64_t seg, irqSeg;
+};
+constexpr int kObjSlots = 1024;
+ObjStat g_obj[kObjSlots];
+std::atomic<int> g_objReset{0};
 std::atomic<uint32_t> g_stageCalls[kStageCount];
 
 struct Thread {
@@ -297,6 +311,37 @@ int report_thread(SceSize, void*)
 				fprintf(stderr, "%s\n", zl);
 			}
 		}
+		{  // the object timers' busiest classes (SMS_GX_ZONES=1)
+			static ObjStat snap[kObjSlots];
+			memcpy(snap, g_obj, sizeof snap);
+			g_objReset.store(1);
+			int idx[24], n = 0;
+			for (int k = 0; k < 24; k++) {
+				int best = -1;
+				for (int i = 0; i < kObjSlots; i++) {
+					if (!snap[i].vt || !snap[i].calls)
+						continue;
+					bool used = false;
+					for (int j = 0; j < n; j++)
+						used |= idx[j] == i;
+					if (!used && (best < 0 || snap[i].self > snap[best].self))
+						best = i;
+				}
+				if (best < 0 || snap[best].self < 100 * nf)  // under 0.1 ms a frame
+					break;
+				idx[n++] = best;
+			}
+			if (n) {
+				char ol[1600];
+				int ou = snprintf(ol, sizeof ol, "[vita] objects per frame (sms_vita_prof_now at %p):",
+				                  (void*)&sms_vita_prof_now);
+				for (int j = 0; j < n && ou < (int)sizeof ol; j++)
+					ou += snprintf(ol + ou, sizeof ol - ou, " %p %.1f ms (sound %.1f) x%.0f;", snap[idx[j]].vt,
+					               snap[idx[j]].self / 1000.0 / nf, snap[idx[j]].irq / 1000.0 / nf,
+					               (double)snap[idx[j]].calls / nf);
+				fprintf(stderr, "%s\n", ol);
+			}
+		}
 		last = now;
 		lastFrames = frames;
 	}
@@ -309,8 +354,92 @@ extern "C" unsigned long long sms_vita_prof_now(void) { return sceKernelGetProce
 extern "C" void sms_vita_prof_add(int stage, unsigned long long since)
 {
 	if (stage >= 0 && stage < kStageCount) {
-		g_stage[stage].fetch_add(sceKernelGetProcessTimeWide() - since, std::memory_order_relaxed);
+		const uint64_t d = sceKernelGetProcessTimeWide() - since;
+		g_stage[stage].fetch_add(d, std::memory_order_relaxed);
 		g_stageCalls[stage].fetch_add(1, std::memory_order_relaxed);
+		if (stage == 19)
+			g_irqTotal.fetch_add(d, std::memory_order_relaxed);
+	}
+}
+
+// Object timers (with SMS_GX_ZONES=1; decomp-patches zzzzzzzz-vita-97):
+// JDrama::TViewObj::testPerform reports each object's perform. Each object's
+// own time (the objects it performs in turn are their own) is added up by
+// its class (its vtable's address), with the part of it spent in the sound's
+// interrupt turns apart. Only the game's thread (the first one to call).
+namespace {
+uint32_t objThreadKey()
+{
+	uint32_t v;
+	__asm__ volatile("mrc p15, 0, %0, c13, c0, 3" : "=r"(v));
+	return v;
+}
+int objOn()
+{
+	static int on = -1;
+	if (on < 0) {
+		const char* e = getenv("SMS_GX_ZONES");
+		on = e && e[0] == '1';
+	}
+	return on;
+}
+uint32_t g_objKey = 0;
+ObjFrame g_objStack[64];
+int g_objDepth = 0;
+ObjStat* objSlot(const void* vt)
+{
+	uint32_t h = ((uint32_t)(uintptr_t)vt * 2654435761u) >> 22;  // 1024 slots
+	for (int i = 0; i < kObjSlots; i++, h = (h + 1) & (kObjSlots - 1)) {
+		if (g_obj[h].vt == vt)
+			return &g_obj[h];
+		if (!g_obj[h].vt) {
+			g_obj[h].vt = vt;
+			return &g_obj[h];
+		}
+	}
+	return nullptr;
+}
+void objAccrue(const ObjFrame& f, uint64_t now, uint64_t irq)
+{
+	if (ObjStat* st = objSlot(f.vt)) {
+		st->self += now - f.seg;
+		st->irq += irq - f.irqSeg;
+	}
+}
+} // namespace
+
+extern "C" int sms_vita_obj_begin(const void* obj)
+{
+	if (!objOn() || !obj)
+		return 0;
+	const uint32_t key = objThreadKey();
+	if (!g_objKey)
+		g_objKey = key;
+	if (key != g_objKey || g_objDepth >= 64)
+		return 0;
+	if (g_objDepth == 0 && g_objReset.exchange(0)) {
+		memset(g_obj, 0, sizeof g_obj);
+	}
+	const uint64_t now = sceKernelGetProcessTimeWide(), irq = g_irqTotal.load(std::memory_order_relaxed);
+	if (g_objDepth > 0)
+		objAccrue(g_objStack[g_objDepth - 1], now, irq);
+	ObjFrame& f = g_objStack[g_objDepth++];
+	f.vt = *(const void* const*)obj;
+	f.seg = now;
+	f.irqSeg = irq;
+	if (ObjStat* st = objSlot(f.vt))
+		st->calls++;
+	return 1;
+}
+extern "C" void sms_vita_obj_end(int token)
+{
+	if (!token || g_objDepth <= 0)
+		return;
+	const uint64_t now = sceKernelGetProcessTimeWide(), irq = g_irqTotal.load(std::memory_order_relaxed);
+	objAccrue(g_objStack[--g_objDepth], now, irq);
+	if (g_objDepth > 0) {
+		g_objStack[g_objDepth - 1].seg = now;
+		g_objStack[g_objDepth - 1].irqSeg = irq;
 	}
 }
 

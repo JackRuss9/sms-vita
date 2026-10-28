@@ -591,3 +591,14 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   audio layer re-kicks at every check point (ai.cpp "retry at the next
   check point"), so every GX call ran all interrupt sources and the
   scheduler. Unlike LEAN IRQ CHECKS nothing is dropped, only delayed.
+- Result (a67e28f, statue): SOUND CHECK GAP 0/250/500/1000/2000: checks
+  that found work ~1100 -> ~280 -> ~230 a frame, but (irq turns) only
+  21 -> 18 -> 17 -> 15 ms and fps the same (11.1-11.3; render thread back
+  at ~88 ms, both threads ~88 ms). The sound turns are mostly the game's
+  sound code itself, not the checks. The user heard stutter at 2000, and
+  also at 0 in play and at a Shine. Gap stays 0 (default).
+- Object timers (decomp patch zzzzzzzz-vita-97, vita_perf.cpp, with
+  SMS_GX_ZONES=1): JDrama::TViewObj::testPerform times each object's own
+  perform (nested objects apart) by class (vtable address), with its share
+  of the sound turns; "[vita] objects per frame (sms_vita_prof_now at X)":
+  the vtables resolve with nm of the normal build (offset from X).

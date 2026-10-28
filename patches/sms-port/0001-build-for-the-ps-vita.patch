@@ -586,6 +586,43 @@ index 0000000..0b9db32
 + 	return mpDisplayListObj->mSize;
 + }
 + 
+diff --git a/decomp-patches/zzzzzzzz-vita-97-object-timers.patch b/decomp-patches/zzzzzzzz-vita-97-object-timers.patch
+new file mode 100644
+index 0000000..bce4bfe
+--- /dev/null
++++ b/decomp-patches/zzzzzzzz-vita-97-object-timers.patch
+@@ -0,0 +1,31 @@
++Reason: PS Vita profiling: time each object's perform (by class, its own time without the objects it performs) for sms-vita's perf report when SMS_GX_ZONES=1; nothing changes otherwise.
++--- a/libs/JSystem/src/JDrama/JDRViewObj.cpp	2026-10-28 10:54:56.930946514 +0100
+++++ b/libs/JSystem/src/JDrama/JDRViewObj.cpp	2026-10-28 10:54:56.950959671 +0100
++@@ -1,6 +1,13 @@
++ #include <JSystem/JDrama/JDRViewObj.hpp>
++ #include "port_ext.h"
++ 
+++#ifdef __vita__
+++// sms-vita's perf report (with SMS_GX_ZONES=1): each object's own time in
+++// perform, by class (vita/src/vita_perf.cpp)
+++extern "C" int sms_vita_obj_begin(const void* obj);
+++extern "C" void sms_vita_obj_end(int token);
+++#endif
+++
++ void JDrama::TViewObj::testPerform(u32 cue, JDrama::TGraphics* graphics)
++ {
++ 	if (((cue & CUE_MOVEMENT_GATE_A) != 0) && unkC.check(CUE_MOVEMENT_GATE_A)) {
++@@ -15,7 +22,13 @@
++ 		// (ext/multiplayer: the player nearest it is "Mario" while it moves)
++ 		if (cue & CUE_MOVE)
++ 			port_ext_object_move(this, 0);
+++#ifdef __vita__
+++		const int smsVitaObj = sms_vita_obj_begin(this);
+++#endif
++ 		perform(cue, graphics);
+++#ifdef __vita__
+++		sms_vita_obj_end(smsVitaObj);
+++#endif
++ 		if (cue & CUE_MOVE)
++ 			port_ext_object_move(this, 1);
++ 	}
 diff --git a/ext/multiplayer/net/mp_socket.cpp b/ext/multiplayer/net/mp_socket.cpp
 index 92fc44f..24d98c5 100644
 --- a/ext/multiplayer/net/mp_socket.cpp
