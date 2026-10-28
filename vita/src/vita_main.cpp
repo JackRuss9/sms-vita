@@ -142,6 +142,8 @@ extern "C" int sms_vita_sound_waits;              // vita_menu.cpp
 extern "C" void GXPC_SetYieldInWaits(int on);     // sms-port gx_dualcore.cpp
 extern "C" int sms_vita_sound_preempt;            // vita_menu.cpp
 extern "C" void GXPC_SetPreemptPoints(int on);    // sms-port gx_api.cpp
+extern "C" void GXPC_SetPreemptGap(int us);       // sms-port gx_api.cpp
+extern "C" int sms_vita_preempt_gap;              // vita_menu.cpp
 extern "C" int sms_vita_dl_reuse, sms_vita_uniform_cache, sms_vita_overlap, sms_vita_lean_irq;  // vita_menu.cpp
 extern "C" void port_audio_set_lean_irq(int on);  // sms-port audio/ai.cpp
 extern "C" int sms_vita_goop;                     // vita_menu.cpp
@@ -195,6 +197,10 @@ static void set_cheats()
 	sms_vita_overlap = env_int("SMS_VITA_FRAME_OVERLAP", 1) != 0;
 	sms_vita_lean_irq = env_int("SMS_VITA_LEAN_IRQ", 0) != 0;
 	sms_vita_goop = env_int("SMS_VITA_GOOP_READBACK", 1) != 0;
+	sms_vita_preempt_gap = env_int("SMS_VITA_PREEMPT_GAP", 0);
+	if (sms_vita_preempt_gap != 250 && sms_vita_preempt_gap != 500 && sms_vita_preempt_gap != 1000 &&
+	    sms_vita_preempt_gap != 2000)
+		sms_vita_preempt_gap = 0;
 	sms_vita_gpu_scenes = env_int("SMS_VITA_GPU_SCENES", 8);
 	if (sms_vita_gpu_scenes != 1 && sms_vita_gpu_scenes != 4)
 		sms_vita_gpu_scenes = 8;
@@ -204,6 +210,7 @@ static void set_cheats()
 	sms_vita_menu_load();  // the menus' saved choices win
 	GXPC_SetYieldInWaits(sms_vita_sound_waits);
 	GXPC_SetPreemptPoints(sms_vita_sound_preempt);
+	GXPC_SetPreemptGap(sms_vita_preempt_gap);
 	GXPC_SetDlReuse(sms_vita_dl_reuse);
 	GXPC_SetMatDlKeep(sms_vita_mat_dl);
 	GXPC_SetUniformCache(sms_vita_uniform_cache);
@@ -237,11 +244,11 @@ static void set_cheats()
 	}
 	fprintf(stderr,
 	        "[vita] settings: resolution %d%%, dual core %s, GL thread %s, fast shading %s, late frame background "
-	        "%d%%, screen %s, heat shimmer %s, thread layout %d, GPU buffers x%d, GPU scenes %d, direct draw %s, DL reuse %s, mat DL reuse %s, uniform cache %s, frame overlap %s, lean irq checks %s, goop readback %s, fps shown %d\n",
+	        "%d%%, screen %s, heat shimmer %s, thread layout %d, GPU buffers x%d, GPU scenes %d, sound check gap %d us, direct draw %s, DL reuse %s, mat DL reuse %s, uniform cache %s, frame overlap %s, lean irq checks %s, goop readback %s, fps shown %d\n",
 	        sms_vita_scale_pct, sms_vita_dualcore ? "on" : "off", sms_vita_glthread ? "on" : "off",
 	        sms_vita_fastshade == 2 ? "half" : sms_vita_fastshade ? "on" : "off", sms_vita_late_yield,
 	        sms_vita_widescreen ? "16:9" : "4:3", sms_vita_heat_haze ? "on" : "off", sms_vita_thread_layout,
-	        sms_vita_gpu_buffers, sms_vita_gpu_scenes, sms_vita_direct_draw ? "on" : "off",
+	        sms_vita_gpu_buffers, sms_vita_gpu_scenes, sms_vita_preempt_gap, sms_vita_direct_draw ? "on" : "off",
 	        sms_vita_dl_reuse ? "on" : "off", sms_vita_mat_dl ? "on" : "off", sms_vita_uniform_cache ? "on" : "off",
 	        sms_vita_overlap ? "on" : "off", sms_vita_lean_irq ? "on" : "off",
 	        sms_vita_goop ? "on" : "off", sms_vita_show_fps);

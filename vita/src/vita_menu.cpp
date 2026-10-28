@@ -24,6 +24,7 @@ extern "C" void GXPC_SetFrameOverlap(int on);  // sms-port gx_dualcore.cpp
 extern "C" void port_vi_set_late_yield(double share);  // sms-port vi.cpp
 extern "C" void GXPC_SetYieldInWaits(int on);  // sms-port gx_dualcore.cpp
 extern "C" void GXPC_SetPreemptPoints(int on);  // sms-port gx_api.cpp
+extern "C" void GXPC_SetPreemptGap(int us);     // sms-port gx_api.cpp
 extern "C" void GXPC_SetDlReuse(int on);        // sms-port gx_api.cpp
 extern "C" void GXPC_SetMatDlKeep(int on);      // sms-port gx_api.cpp
 extern "C" void port_audio_set_lean_irq(int on);  // sms-port audio/ai.cpp
@@ -48,6 +49,7 @@ extern "C" int sms_vita_direct_draw = 1;  // vitaGL's bigger program caches, no 
 extern "C" int sms_vita_gpu_buffers = 1;  // GXM ring/parameter buffers x1, x2, x4 (next start)
 extern "C" int sms_vita_gpu_scenes = 8;   // scenes per frame per texture render target (next start)
 extern "C" int sms_vita_sound_waits = 1;
+extern "C" int sms_vita_preempt_gap = 0;  // GX calls check for interrupts at most once per this many microseconds
 extern "C" int sms_vita_sound_preempt = 1;  // GX calls as interrupt check points (the sound's turns)  // dual core: game threads (sound) run while GXDrawDone waits  // a late frame's share for background threads, percent
 
 namespace {
@@ -69,6 +71,7 @@ void overlapChanged(int on) { GXPC_SetFrameOverlap(on); }
 void lateYieldChanged(int pct) { port_vi_set_late_yield(pct / 100.0); }
 void soundWaitsChanged(int on) { GXPC_SetYieldInWaits(on); }
 void soundPreemptChanged(int on) { GXPC_SetPreemptPoints(on); }
+void preemptGapChanged(int us) { GXPC_SetPreemptGap(us); }
 void dlReuseChanged(int on) { GXPC_SetDlReuse(on); }
 void matDlChanged(int on) { GXPC_SetMatDlKeep(on); }
 void leanIrqChanged(int on) { port_audio_set_lean_irq(on); }
@@ -83,6 +86,7 @@ const int kLateYield[] = {0, 10, 25};
 const int kLayouts[] = {1, 0, 2};
 const int kGpuBuffers[] = {1, 2, 4};
 const int kGpuScenes[] = {8, 4, 1};
+const int kPreemptGaps[] = {0, 250, 500, 1000, 2000};
 const Item kCheats[] = {
 	{"health", "INFINITE HEALTH", &port_cheat_god_mode, kOnOff, 2, ON_OFF, nullptr},
 	{"water", "INFINITE WATER", &port_cheat_infinite_fludd, kOnOff, 2, ON_OFF, nullptr},
@@ -99,6 +103,7 @@ const Item kTesting[] = {
 	{"late_yield", "LATE FRAME: BACKGROUND", &sms_vita_late_yield, kLateYield, 3, PERCENT, lateYieldChanged},
 	{"sound_waits", "SOUND IN DRAW WAITS", &sms_vita_sound_waits, kOnFirst, 2, ON_OFF, soundWaitsChanged},
 	{"sound_preempt", "SOUND PREEMPTION", &sms_vita_sound_preempt, kOnFirst, 2, ON_OFF, soundPreemptChanged},
+	{"preempt_gap", "SOUND CHECK GAP (US)", &sms_vita_preempt_gap, kPreemptGaps, 5, NUMBER, preemptGapChanged},
 	{"lean_irq", "LEAN IRQ CHECKS", &sms_vita_lean_irq, kOnOff, 2, ON_OFF, leanIrqChanged},
 	{"thread_layout", "THREAD LAYOUT (NEXT START)", &sms_vita_thread_layout, kLayouts, 3, NUMBER, nullptr},
 	{"goop_readback", "GOOP READBACK", &sms_vita_goop, kOnFirst, 2, ON_OFF, goopChanged},

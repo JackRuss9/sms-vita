@@ -581,3 +581,13 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   until the previous one (the ~25-30 ms main scene) is done on the GPU.
   GPU SCENES (testing menu, next start; SMS_VITA_GPU_SCENES 8/4/1, default
   8 = GXM's most): vglSetupRenderTargetScenesNum(1, n) before vglInit.
+- Result (06b91d9): GPU SCENES 8: end scene 1.1 ms a frame flat (1: 2-7.6),
+  heavy views (~175k vertices) 12.3-13.3 fps vs 11.9-12.0, render thread
+  80-90% busy, the game never waits for it: the game thread is now the
+  limit (~75-90 ms: gx list + gx post 40-50, irq turns 15-30, logic ~20).
+- SOUND CHECK GAP (testing menu, live; SMS_VITA_PREEMPT_GAP 0/250/500/1000/
+  2000 us, default 0): preemptPoint (GXCallDisplayList, GXBegin) checks for
+  interrupts at most once per gap. While the DSP mixer works on a frame the
+  audio layer re-kicks at every check point (ai.cpp "retry at the next
+  check point"), so every GX call ran all interrupt sources and the
+  scheduler. Unlike LEAN IRQ CHECKS nothing is dropped, only delayed.
