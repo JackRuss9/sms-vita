@@ -17,6 +17,9 @@
 
 extern "C" uint32_t GXPC_FrameCount(void);
 extern "C" unsigned long long sms_vita_prof_now(void);  // below
+// sms-port os_thread.cpp: per game thread (entry function; 1 = the main thread) its running time and turns
+extern "C" int port_os_thread_times(void** funcs, unsigned long long* run_us, unsigned* turns, int max,
+                                    unsigned long long* handoff_us, unsigned* handoffs);
 extern "C" float GXPC_GetScale(void);
 // The graphics layer's own timers (sms-port platform/gx, gx_pc.h).
 struct GXPCTimes {
@@ -309,6 +312,24 @@ int report_thread(SceSize, void*)
 					else if (zjc[i])
 						ju += snprintf(zl + ju, sizeof zl - ju, " %s x%.0f", zn[i], (double)zjc[i] / nf);
 				fprintf(stderr, "%s\n", zl);
+			}
+		}
+		{  // the game's threads (the emulated OS): who ran how long, and the hand-overs
+			void* tf[32];
+			unsigned long long tus[32], hus = 0;
+			unsigned tn[32], hn = 0;
+			const int nt = port_os_thread_times(tf, tus, tn, 32, &hus, &hn);
+			if (nt > 0 && hn) {
+				char tl[1400];
+				int tu = snprintf(tl, sizeof tl,
+				                  "[vita] game threads per frame (entry functions; sms_vita_prof_now at %p): hand-overs "
+				                  "x%.0f, %.1f ms until the next thread ran;",
+				                  (void*)&sms_vita_prof_now, (double)hn / nf, hus / 1000.0 / nf);
+				for (int i = 0; i < nt && tu < (int)sizeof tl; i++)
+					if (tus[i] >= 50 * nf || tn[i] >= nf)
+						tu += snprintf(tl + tu, sizeof tl - tu, " %p %.1f ms x%.0f;", tf[i], tus[i] / 1000.0 / nf,
+						               (double)tn[i] / nf);
+				fprintf(stderr, "%s\n", tl);
 			}
 		}
 		{  // the object timers' busiest classes (SMS_GX_ZONES=1)

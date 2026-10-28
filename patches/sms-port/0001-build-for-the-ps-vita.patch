@@ -6389,7 +6389,7 @@ index b3a27d9..2ffd5fe 100644
  	localtime_r(&now, &lt);
  	s64 local = (s64)now + lt.tm_gmtoff - 946684800LL;
 diff --git a/platform/os/os_thread.cpp b/platform/os/os_thread.cpp
-index 61b058a..a2c968d 100644
+index 61b058a..6b5a9c0 100644
 --- a/platform/os/os_thread.cpp
 +++ b/platform/os/os_thread.cpp
 @@ -16,6 +16,9 @@
@@ -6402,7 +6402,71 @@ index 61b058a..a2c968d 100644
  #include <dolphin/os/OSThread.h>
  #include <dolphin/os/OSMessage.h>
  #include <dolphin/os/OSMutex.h>
-@@ -227,11 +230,24 @@ static inline void cpu_relax()
+@@ -52,6 +55,63 @@ OSThread g_default_thread;
+ std::map<OSThread*, Host*> g_hosts;
+ std::vector<OSThread*> g_threads;
+ u64 g_switch_seq;
++
++// sms-vita's perf report: how long each game thread runs (by its entry
++// function), its turns, and how long a hand-over takes until the next thread
++// runs. Kept by the thread holding the CPU; read without the lock (counts).
++extern "C" unsigned long long sms_vita_prof_now(void) __attribute__((weak));
++struct ThreadTime {
++	std::atomic<void*> func{nullptr};
++	std::atomic<unsigned long long> run_us{0};
++	std::atomic<unsigned> turns{0};
++};
++ThreadTime g_thread_times[32];
++std::atomic<unsigned long long> g_handoff_us{0};
++std::atomic<unsigned> g_handoffs{0};
++unsigned long long g_turn_start, g_handoff_from;
++void* g_turn_func;
++inline unsigned long long tt_now() { return sms_vita_prof_now ? sms_vita_prof_now() : 0; }
++ThreadTime* tt_slot(void* func)
++{
++	if (!func)
++		func = (void*)1;  // the boot thread (the game's main thread): no entry function
++	for (ThreadTime& t : g_thread_times) {
++		void* f = t.func.load(std::memory_order_relaxed);
++		if (f == func)
++			return &t;
++		if (!f) {
++			t.func.store(func, std::memory_order_relaxed);
++			return &t;
++		}
++	}
++	return nullptr;
++}
++// the thread holding the CPU gives it up
++void tt_out()
++{
++	if (!sms_vita_prof_now)
++		return;
++	const unsigned long long now = tt_now();
++	if (g_turn_func && g_turn_start)
++		if (ThreadTime* t = tt_slot(g_turn_func))
++			t->run_us.fetch_add(now - g_turn_start, std::memory_order_relaxed);
++	g_handoff_from = now;
++}
++// a thread takes the CPU
++void tt_in(void* func)
++{
++	if (!sms_vita_prof_now)
++		return;
++	const unsigned long long now = tt_now();
++	if (g_handoff_from) {
++		g_handoff_us.fetch_add(now - g_handoff_from, std::memory_order_relaxed);
++		g_handoffs.fetch_add(1, std::memory_order_relaxed);
++	}
++	g_turn_start = now;
++	g_turn_func = func;
++	if (ThreadTime* t = tt_slot(func))
++		t->turns.fetch_add(1, std::memory_order_relaxed);
++}
+ bool g_irq_enabled = true;
+ bool g_in_irq;
+ bool g_need_resched;
+@@ -227,11 +287,24 @@ static inline void cpu_relax()
  // answer) goes straight to sleep, trying a spin again every 16th switch:
  // spinning there only burns power, which a handheld's GPU shares.
  const u64 kSpinNs = 100000;
@@ -6428,7 +6492,23 @@ index 61b058a..a2c968d 100644
  	for (int i = 1;; i++) {
  		if (g_cur_spin.load(std::memory_order_acquire) == self)
  			return true;
-@@ -413,9 +429,29 @@ void deliver_irqs()
+@@ -245,6 +318,7 @@ bool spin_for_turn(OSThread* self)
+ // again, or never if `self` is exiting.
+ void switch_to(OSThread* self, OSThread* next, bool exiting)
+ {
++	tt_out();
+ 	Host* hs = self ? host_of(self) : NULL;
+ 	if (hs)
+ 		hs->irq_enabled = g_irq_enabled;
+@@ -323,6 +397,7 @@ void switch_to(OSThread* self, OSThread* next, bool exiting)
+ 		pthread_cond_wait(&hs->cv, &g_cpu);
+ 	}
+ 	g_irq_enabled = hs->irq_enabled;
++	tt_in((void*)hs->func);
+ }
+ 
+ // Wall time with no runnable game thread (the overlay's frame breakdown).
+@@ -413,9 +488,29 @@ void deliver_irqs()
  	g_in_irq = false;
  }
  
@@ -6458,7 +6538,15 @@ index 61b058a..a2c968d 100644
  	OSThread* self = (OSThread*)p;
  	pthread_mutex_lock(&g_cpu);
  	Host* h = host_of(self);
-@@ -467,15 +503,27 @@ void port_irq_run_now(std::function<void()> fn)
+@@ -427,6 +522,7 @@ void* host_entry(void* p)
+ 		}
+ 	}
+ 	g_irq_enabled = true;
++	tt_in((void*)h->func);
+ 	void* ret = h->func(h->arg);
+ 	OSExitThread((OSThread*)ret);
+ 	return NULL;
+@@ -467,15 +563,27 @@ void port_irq_run_now(std::function<void()> fn)
  		preempt_check();
  }
  
@@ -6486,7 +6574,7 @@ index 61b058a..a2c968d 100644
  }
  
  // For crash reports: every emulated thread, read without the CPU lock (the
-@@ -620,6 +668,13 @@ extern "C" void port_os_run_lower(double seconds)
+@@ -620,6 +728,13 @@ extern "C" void port_os_run_lower(double seconds)
  		lower_restore();
  }
  
@@ -6500,7 +6588,7 @@ index 61b058a..a2c968d 100644
  extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, void* stack, u32 stackSize,
                                OSPriority prio, u16 attr)
  {
-@@ -910,3 +965,7 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
+@@ -910,3 +1025,27 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
  extern "C" void OSSignalCond(OSCond* c) { OSWakeupThread(&c->queue); }
  
  extern "C" double port_idle_seconds(void) { return g_idle_seconds; }
@@ -6508,6 +6596,26 @@ index 61b058a..a2c968d 100644
 +// True when the running game thread may block here (not in interrupt context,
 +// scheduler enabled): the DSP worker (audio/dsp_hle.cpp) waits this way.
 +extern "C" int port_os_can_block(void) { return !g_in_irq && !g_sched_disabled && g_cur != NULL; }
++
++// sms-vita's perf report: per game thread (entry function) its running time
++// and turns since the last call, and the hand-overs; returns the threads.
++extern "C" int port_os_thread_times(void** funcs, unsigned long long* run_us, unsigned* turns, int max,
++                                    unsigned long long* handoff_us, unsigned* handoffs)
++{
++	int n = 0;
++	for (ThreadTime& t : g_thread_times) {
++		void* f = t.func.load(std::memory_order_relaxed);
++		if (!f || n >= max)
++			continue;
++		funcs[n] = f;
++		run_us[n] = t.run_us.exchange(0, std::memory_order_relaxed);
++		turns[n] = t.turns.exchange(0, std::memory_order_relaxed);
++		n++;
++	}
++	*handoff_us = g_handoff_us.exchange(0, std::memory_order_relaxed);
++	*handoffs = g_handoffs.exchange(0, std::memory_order_relaxed);
++	return n;
++}
 diff --git a/platform/pad/pad.cpp b/platform/pad/pad.cpp
 index 833c67d..f67797d 100644
 --- a/platform/pad/pad.cpp

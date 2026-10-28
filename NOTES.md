@@ -616,3 +616,14 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   write-stamp check nor periodic hash of its bytes, only its vertex arrays
   are checked. An entry that ran uncached (skip) compares its bytes at its
   next reuse (needsHash). Zone count "DL calls known same" = by-address calls.
+- Result (748ad0c, statue ~10 fps): game thread the limit (render 77-88%
+  busy, game waits 0), (irq turns) 24-31 ms of ~100 (more than in earlier
+  runs, 15-22: the sound's load varies). dl check 6 ms as before (the
+  trusted calls did not show). The user heard the Delfino intro movie
+  stutter a bit (a different movie than before, by story progress); nothing
+  in the log beyond the usual "ran dry" at boot.
+- Game threads per frame (os_thread.cpp tt_in/tt_out, perf line "game
+  threads per frame"): each emulated thread's running time and turns by
+  entry function (1 = the main thread), and the hand-overs with the time
+  until the next thread ran: is the sound turn the game's sound code or the
+  switching?
