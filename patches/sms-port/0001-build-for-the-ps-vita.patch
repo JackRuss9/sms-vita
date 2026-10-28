@@ -6389,7 +6389,7 @@ index b3a27d9..2ffd5fe 100644
  	localtime_r(&now, &lt);
  	s64 local = (s64)now + lt.tm_gmtoff - 946684800LL;
 diff --git a/platform/os/os_thread.cpp b/platform/os/os_thread.cpp
-index 61b058a..8688b77 100644
+index 61b058a..ce08967 100644
 --- a/platform/os/os_thread.cpp
 +++ b/platform/os/os_thread.cpp
 @@ -16,6 +16,9 @@
@@ -6453,7 +6453,7 @@ index 61b058a..8688b77 100644
 +	if (!sms_vita_prof_now)
 +		return;
 +	const unsigned long long now = tt_now();
-+	if (g_turn_func && g_turn_start)
++	if (g_turn_start)
 +		if (ThreadTime* t = tt_slot(g_turn_func))
 +			t->run_us.fetch_add(now - g_turn_start, std::memory_order_relaxed);
 +	g_handoff_from = now;
@@ -6476,7 +6476,7 @@ index 61b058a..8688b77 100644
  bool g_irq_enabled = true;
  bool g_in_irq;
  bool g_need_resched;
-@@ -227,11 +290,24 @@ static inline void cpu_relax()
+@@ -227,11 +290,27 @@ static inline void cpu_relax()
  // answer) goes straight to sleep, trying a spin again every 16th switch:
  // spinning there only burns power, which a handheld's GPU shares.
  const u64 kSpinNs = 100000;
@@ -6487,7 +6487,10 @@ index 61b058a..8688b77 100644
 +	static long long v = -1;
 +	if (v < 0) {
 +		const char* e = getenv("SMS_OS_SPIN_US");
-+		v = e && *e ? atoll(e) * 1000 : thread_layout() == 2 ? 0 : (long long)kSpinNs;
++		// layout 3: the game's thread has the first core to itself, so it
++		// watches longer (a sound turn takes a few hundred microseconds)
++		v = e && *e ? atoll(e) * 1000
++		            : thread_layout() == 2 ? 0 : thread_layout() == 3 ? 2000000LL : (long long)kSpinNs;
 +	}
 +	return (u64)v;
 +}
@@ -6502,7 +6505,7 @@ index 61b058a..8688b77 100644
  	for (int i = 1;; i++) {
  		if (g_cur_spin.load(std::memory_order_acquire) == self)
  			return true;
-@@ -245,6 +321,7 @@ bool spin_for_turn(OSThread* self)
+@@ -245,6 +324,7 @@ bool spin_for_turn(OSThread* self)
  // again, or never if `self` is exiting.
  void switch_to(OSThread* self, OSThread* next, bool exiting)
  {
@@ -6510,7 +6513,18 @@ index 61b058a..8688b77 100644
  	Host* hs = self ? host_of(self) : NULL;
  	if (hs)
  		hs->irq_enabled = g_irq_enabled;
-@@ -323,6 +400,7 @@ void switch_to(OSThread* self, OSThread* next, bool exiting)
+@@ -297,7 +377,9 @@ void switch_to(OSThread* self, OSThread* next, bool exiting)
+ 	}
+ 	if (g_cur != self) {
+ 		pthread_mutex_unlock(&g_cpu);
+-		if (hs->spin_misses < 2 || (++hs->spin_skips & 15) == 0) {
++		if (thread_layout() == 3 && self != &g_default_thread) {
++			// layout 3: the other game threads sleep (their core is shared)
++		} else if (hs->spin_misses < 2 || (++hs->spin_skips & 15) == 0) {
+ 			hs->spin_skips = 0;
+ 			hs->spin_misses = spin_for_turn(self) ? 0 : hs->spin_misses + 1;
+ 		}
+@@ -323,6 +405,7 @@ void switch_to(OSThread* self, OSThread* next, bool exiting)
  		pthread_cond_wait(&hs->cv, &g_cpu);
  	}
  	g_irq_enabled = hs->irq_enabled;
@@ -6518,16 +6532,20 @@ index 61b058a..8688b77 100644
  }
  
  // Wall time with no runnable game thread (the overlay's frame breakdown).
-@@ -413,9 +491,29 @@ void deliver_irqs()
+@@ -413,9 +496,35 @@ void deliver_irqs()
  	g_in_irq = false;
  }
  
 +// SMS_VITA_THREAD_LAYOUT (sms-vita's testing menu, next start): 2 keeps every
 +// game thread's host on the first core with the game's thread (they take
 +// turns, as on the one-core console) and switches without spinning, which on
-+// one core would only delay the thread taking over; other values leave them
-+// where the system puts them. (1 and 2 also move the DSP mixer off the first
-+// core: platform/audio/dsp_hle.cpp.)
++// one core would only delay the thread taking over; 3 keeps the game's own
++// thread alone on the first core and the others (the sound's, the disc's,
++// the movies') on the third: they still take turns, but a hand-over wakes a
++// thread on another core instead of one that must wait for the core (with
++// layout 1 a hand-over took ~77 us, 7-9 ms a frame at the statue); other
++// values leave them where the system puts them. (1-3 also move the DSP
++// mixer off the first core: platform/audio/dsp_hle.cpp.)
 +static int thread_layout()
 +{
 +	static int v = -1;
@@ -6544,11 +6562,13 @@ index 61b058a..8688b77 100644
 +#ifdef __vita__
 +	if (thread_layout() == 2)
 +		sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), 0x10000);
++	if (thread_layout() == 3)
++		sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), 0x40000);
 +#endif
  	OSThread* self = (OSThread*)p;
  	pthread_mutex_lock(&g_cpu);
  	Host* h = host_of(self);
-@@ -427,6 +525,7 @@ void* host_entry(void* p)
+@@ -427,6 +536,7 @@ void* host_entry(void* p)
  		}
  	}
  	g_irq_enabled = true;
@@ -6556,7 +6576,7 @@ index 61b058a..8688b77 100644
  	void* ret = h->func(h->arg);
  	OSExitThread((OSThread*)ret);
  	return NULL;
-@@ -467,15 +566,27 @@ void port_irq_run_now(std::function<void()> fn)
+@@ -467,15 +577,27 @@ void port_irq_run_now(std::function<void()> fn)
  		preempt_check();
  }
  
@@ -6584,7 +6604,21 @@ index 61b058a..8688b77 100644
  }
  
  // For crash reports: every emulated thread, read without the CPU lock (the
-@@ -620,6 +731,13 @@ extern "C" void port_os_run_lower(double seconds)
+@@ -548,6 +670,13 @@ extern "C" void port_os_threads_init(void)
+ 	g_cur            = t;
+ 	g_cur_spin.store(t);
+ 	__gCurrentThread = t;
++#ifdef __vita__
++	if (thread_layout() == 3) {  // the game's own thread alone on the first core
++		const int r = sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), 0x10000);
++		port_log("[os] thread layout 3: the game's thread on core 0%s, its other threads on core 2\n",
++		         r < 0 ? " (failed)" : "");
++	}
++#endif
+ }
+ 
+ // ---------------------------------------------------------------------------
+@@ -620,6 +749,13 @@ extern "C" void port_os_run_lower(double seconds)
  		lower_restore();
  }
  
@@ -6598,7 +6632,7 @@ index 61b058a..8688b77 100644
  extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, void* stack, u32 stackSize,
                                OSPriority prio, u16 attr)
  {
-@@ -910,3 +1028,27 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
+@@ -910,3 +1046,27 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
  extern "C" void OSSignalCond(OSCond* c) { OSWakeupThread(&c->queue); }
  
  extern "C" double port_idle_seconds(void) { return g_idle_seconds; }

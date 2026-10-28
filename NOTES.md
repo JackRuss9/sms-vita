@@ -627,3 +627,15 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   entry function (1 = the main thread), and the hand-overs with the time
   until the next thread ran: is the sound turn the game's sound code or the
   switching?
+- Result (f4241ea, statue ~10 fps, (irq turns) 23-31 ms): the game threads'
+  times: JASystem::AudioThread::audioproc runs 11-14.5 ms a frame in ~43
+  turns; ~97 hand-overs a frame took 7-8.7 ms until the next thread ran
+  (~77 us each); the rest (~4-5 ms) is interrupt delivery on the game's
+  thread. A hand-over that slow: the woken host on the same core as the one
+  that hands over, which spins up to 100 us for its next turn first.
+- THREAD LAYOUT 3 (testing menu, next start): the game's thread pinned to
+  core 0 alone (port_os_threads_init) and every other game thread's host to
+  core 2 (host_entry); those sleep instead of spinning for their turn, the
+  game's thread spins up to 2 ms (a sound turn is a few hundred us). They
+  still take turns (one CPU emulated). The main thread's time is now counted
+  in "game threads per frame" (it showed 0).

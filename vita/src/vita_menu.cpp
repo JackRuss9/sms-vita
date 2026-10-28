@@ -39,7 +39,7 @@ extern "C" int sms_vita_fastshade = 1;    // simpler pixel shaders (2: in half p
 extern "C" int sms_vita_late_yield = 0; 
 extern "C" int sms_vita_widescreen = 1;   // 16:9 (0: 4:3), at the next start
 extern "C" int sms_vita_heat_haze = 0;    // the heat-wave shimmer, at the next start
-extern "C" int sms_vita_thread_layout = 1;  // 1: DSP mixer off core 0; 2: also game threads on core 0 (next start)
+extern "C" int sms_vita_thread_layout = 1;  // 1: DSP mixer off core 0; 2: also game threads on core 0; 3: the game's other threads on core 2 (next start)
 extern "C" int sms_vita_goop = 1;  // 8-bit EFB copies written back to RAM (the goop's pollution maps)
 extern "C" int sms_vita_lean_irq = 0;  // the AI layer waits for the mixer's kick instead of re-polling (off: the sound stuttered more)
 extern "C" int sms_vita_dl_reuse = 1;      // unchanged display lists sent by address
@@ -83,7 +83,7 @@ const int kScales[] = {100, 87, 75, 62, 50};
 const int kFastShading[] = {1, 0, 2};  // the first of each list is the default
 const int kOnFirst[] = {1, 0};
 const int kLateYield[] = {0, 10, 25};
-const int kLayouts[] = {1, 0, 2};
+const int kLayouts[] = {1, 0, 2, 3};
 const int kGpuBuffers[] = {1, 2, 4};
 const int kGpuScenes[] = {8, 4, 1};
 const int kPreemptGaps[] = {0, 250, 500, 1000, 2000};
@@ -105,7 +105,7 @@ const Item kTesting[] = {
 	{"sound_preempt", "SOUND PREEMPTION", &sms_vita_sound_preempt, kOnFirst, 2, ON_OFF, soundPreemptChanged},
 	{"preempt_gap", "SOUND CHECK GAP (US)", &sms_vita_preempt_gap, kPreemptGaps, 5, NUMBER, preemptGapChanged},
 	{"lean_irq", "LEAN IRQ CHECKS", &sms_vita_lean_irq, kOnOff, 2, ON_OFF, leanIrqChanged},
-	{"thread_layout", "THREAD LAYOUT (NEXT START)", &sms_vita_thread_layout, kLayouts, 3, NUMBER, nullptr},
+	{"thread_layout", "THREAD LAYOUT (NEXT START)", &sms_vita_thread_layout, kLayouts, 4, NUMBER, nullptr},
 	{"goop_readback", "GOOP READBACK", &sms_vita_goop, kOnFirst, 2, ON_OFF, goopChanged},
 	{"direct_draw", "DIRECT DRAW", &sms_vita_direct_draw, kOnFirst, 2, ON_OFF, nullptr},
 	{"dl_reuse", "DL REUSE", &sms_vita_dl_reuse, kOnFirst, 2, ON_OFF, dlReuseChanged},
