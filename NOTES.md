@@ -572,3 +572,12 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   (sceGxmBeginScene for the screen and for textures, sceGxmEndScene,
   sceGxmDisplayQueueAddEntry, the swap's garbage-collector hand-off), and
   the zone "present" splits the screen's drawing and swap out of "copy".
+- Result (983f4c9, statue): the wait is in sceGxmEndScene (2-6.5 ms a frame,
+  = the "copy" zone); begin scene, display queue, GC hand-off ~0, present
+  0.5 ms. GPU busy ~35-41 ms of ~75-85.
+- Cause: vitaGL creates texture render targets with scenesPerFrame = 1
+  (gxm_fbo_rt_size). An EFB copy ends the EFB's scene and the EFB is drawn
+  again in a new scene on the same render target, which GXM makes wait
+  until the previous one (the ~25-30 ms main scene) is done on the GPU.
+  GPU SCENES (testing menu, next start; SMS_VITA_GPU_SCENES 8/4/1, default
+  8 = GXM's most): vglSetupRenderTargetScenesNum(1, n) before vglInit.

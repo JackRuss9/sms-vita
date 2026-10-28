@@ -150,6 +150,7 @@ extern "C" void GXPC_SetFrameOverlap(int on);     // sms-port gx_dualcore.cpp
 extern "C" void GXPC_SetDlReuse(int on);          // sms-port gx_api.cpp
 extern "C" void GXPC_SetMatDlKeep(int on);        // sms-port gx_api.cpp
 extern "C" int sms_vita_mat_dl;                   // vita_menu.cpp
+extern "C" int sms_vita_gpu_scenes;               // vita_menu.cpp
 extern "C" void GXPC_SetUniformCache(int on);     // sms-port gx_render.cpp
 
 static int env_int(const char* name, int def)
@@ -194,6 +195,9 @@ static void set_cheats()
 	sms_vita_overlap = env_int("SMS_VITA_FRAME_OVERLAP", 1) != 0;
 	sms_vita_lean_irq = env_int("SMS_VITA_LEAN_IRQ", 0) != 0;
 	sms_vita_goop = env_int("SMS_VITA_GOOP_READBACK", 1) != 0;
+	sms_vita_gpu_scenes = env_int("SMS_VITA_GPU_SCENES", 8);
+	if (sms_vita_gpu_scenes != 1 && sms_vita_gpu_scenes != 4)
+		sms_vita_gpu_scenes = 8;
 	sms_vita_gpu_buffers = env_int("SMS_VITA_GPU_BUFFERS", 1);
 	if (sms_vita_gpu_buffers != 2 && sms_vita_gpu_buffers != 4)
 		sms_vita_gpu_buffers = 1;
@@ -233,11 +237,11 @@ static void set_cheats()
 	}
 	fprintf(stderr,
 	        "[vita] settings: resolution %d%%, dual core %s, GL thread %s, fast shading %s, late frame background "
-	        "%d%%, screen %s, heat shimmer %s, thread layout %d, GPU buffers x%d, direct draw %s, DL reuse %s, mat DL reuse %s, uniform cache %s, frame overlap %s, lean irq checks %s, goop readback %s, fps shown %d\n",
+	        "%d%%, screen %s, heat shimmer %s, thread layout %d, GPU buffers x%d, GPU scenes %d, direct draw %s, DL reuse %s, mat DL reuse %s, uniform cache %s, frame overlap %s, lean irq checks %s, goop readback %s, fps shown %d\n",
 	        sms_vita_scale_pct, sms_vita_dualcore ? "on" : "off", sms_vita_glthread ? "on" : "off",
 	        sms_vita_fastshade == 2 ? "half" : sms_vita_fastshade ? "on" : "off", sms_vita_late_yield,
 	        sms_vita_widescreen ? "16:9" : "4:3", sms_vita_heat_haze ? "on" : "off", sms_vita_thread_layout,
-	        sms_vita_gpu_buffers, sms_vita_direct_draw ? "on" : "off",
+	        sms_vita_gpu_buffers, sms_vita_gpu_scenes, sms_vita_direct_draw ? "on" : "off",
 	        sms_vita_dl_reuse ? "on" : "off", sms_vita_mat_dl ? "on" : "off", sms_vita_uniform_cache ? "on" : "off",
 	        sms_vita_overlap ? "on" : "off", sms_vita_lean_irq ? "on" : "off",
 	        sms_vita_goop ? "on" : "off", sms_vita_show_fps);

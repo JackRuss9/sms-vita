@@ -46,6 +46,7 @@ extern "C" int sms_vita_mat_dl = 0;        // J3D material lists rebuilt the sam
 extern "C" int sms_vita_uniform_cache = 1;  // uniform uploads with the same inputs skipped
 extern "C" int sms_vita_direct_draw = 1;  // vitaGL's bigger program caches, no index scans (vita_gl.cpp)
 extern "C" int sms_vita_gpu_buffers = 1;  // GXM ring/parameter buffers x1, x2, x4 (next start)
+extern "C" int sms_vita_gpu_scenes = 8;   // scenes per frame per texture render target (next start)
 extern "C" int sms_vita_sound_waits = 1;
 extern "C" int sms_vita_sound_preempt = 1;  // GX calls as interrupt check points (the sound's turns)  // dual core: game threads (sound) run while GXDrawDone waits  // a late frame's share for background threads, percent
 
@@ -81,6 +82,7 @@ const int kOnFirst[] = {1, 0};
 const int kLateYield[] = {0, 10, 25};
 const int kLayouts[] = {1, 0, 2};
 const int kGpuBuffers[] = {1, 2, 4};
+const int kGpuScenes[] = {8, 4, 1};
 const Item kCheats[] = {
 	{"health", "INFINITE HEALTH", &port_cheat_god_mode, kOnOff, 2, ON_OFF, nullptr},
 	{"water", "INFINITE WATER", &port_cheat_infinite_fludd, kOnOff, 2, ON_OFF, nullptr},
@@ -105,6 +107,7 @@ const Item kTesting[] = {
 	{"mat_dl_reuse", "MAT DL REUSE", &sms_vita_mat_dl, kOnOff, 2, ON_OFF, matDlChanged},
 	{"uniform_cache", "UNIFORM CACHE", &sms_vita_uniform_cache, kOnFirst, 2, ON_OFF, uniformCacheChanged},
 	{"gpu_buffers", "GPU BUFFERS (NEXT START)", &sms_vita_gpu_buffers, kGpuBuffers, 3, TIMES, nullptr},
+	{"gpu_scenes", "GPU SCENES (NEXT START)", &sms_vita_gpu_scenes, kGpuScenes, 3, NUMBER, nullptr},
 	{"heat_haze", "HEAT SHIMMER (NEXT START)", &sms_vita_heat_haze, kOnOff, 2, ON_OFF, nullptr},
 	{"dual_core", "DUAL CORE (NEXT START)", &sms_vita_dualcore, kOnFirst, 2, ON_OFF, nullptr},
 	{"overlap", "FRAME OVERLAP", &sms_vita_overlap, kOnFirst, 2, ON_OFF, overlapChanged},

@@ -30,6 +30,7 @@
 extern "C" SceGxmContext* gxm_context; // vitaGL's (gxm.c)
 extern "C" void* sms_vita_null_gl_get_proc(const char* name);
 extern "C" int sms_vita_gpu_buffers;  // vita_menu.cpp
+extern "C" int sms_vita_gpu_scenes;   // vita_menu.cpp
 extern "C" int sms_vita_direct_draw;  // vita_menu.cpp: DIRECT DRAW
 
 namespace {
@@ -464,6 +465,14 @@ extern "C" int sms_vita_gl_init(void)
 		vglSetParamBufferSize(n * 16 * 1024 * 1024);
 		fprintf(stderr, "[vita] GL: GPU buffers x%u (parameter buffer %u MiB)\n", n, n * 16);
 	}
+	// GPU SCENES (testing menu, next start): scenes per frame each texture
+	// render target may have in flight. vitaGL's default, 1, made every scene
+	// after an EFB copy (the EFB is drawn again in a new scene on the same
+	// render target) wait in sceGxmEndScene until the GPU had finished the one
+	// before: the render thread waited for the main scene (~13 ms a frame at
+	// the statue). 8 is GXM's most.
+	vglSetupRenderTargetScenesNum(1, (uint8_t)sms_vita_gpu_scenes);
+	fprintf(stderr, "[vita] GL: %d scenes per frame per texture render target\n", sms_vita_gpu_scenes);
 	// SMS_GX_ZONES=1 (measurement runs): the GPU's busy time per frame too
 	// (vita/vitagl-patches/0009, a thread polling the scenes' fences)
 	const bool gpuTimer = getenv("SMS_GX_ZONES") && getenv("SMS_GX_ZONES")[0] == '1';
