@@ -822,3 +822,16 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
 - Texture census (zones on): "textures by format" lists the cached
   textures' GX formats (count, bytes in the game's memory), to size a
   compressed upload (CMPR as DXT1: 4 bits a texel against 32 now).
+- Clamp-aware TEV wraps (3a0120f, zones on): the statue's GPU ~70 -> ~62.5
+  ms a frame at 100%. Shader changes cost one slow first load per level
+  (vitaGL's shader cache misses: ~250 ms a program instead of ~5: 6-39 s
+  per stage once). Census at the statue/Bianco/Gelato: CMPR 127 textures
+  (1.9 MiB in the game's memory, ~15 MiB as RGBA8), I4 145, I8 70, IA4 60,
+  IA8 46, RGB5A3 55, RGB565 6, RGBA8 2.
+- CMPR AS DXT1 (testing menu, next start, on; SMS_VITA_CMPR_DXT): power-of-
+  two CMPR textures are uploaded as DXT1 levels (down to 4x4) with
+  glCompressedTexImage2D: a reordering of CMPR's blocks (tiles of four
+  4x4 blocks, big-endian colours, indices first-pixel-highest), checked
+  bit-exact against decodeTexture on random blocks. A texture whose three-
+  colour blocks use the transparent index keeps RGBA8 (the GameCube keeps
+  a colour there, DXT1 black). Zone count "DXT1 uploads".

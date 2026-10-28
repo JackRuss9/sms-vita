@@ -3270,7 +3270,7 @@ index 393b8f9..96571bd 100644
  }
  
 diff --git a/platform/gx/src/gx_internal.h b/platform/gx/src/gx_internal.h
-index 2c62b5e..fa5046c 100644
+index 2c62b5e..7a81956 100644
 --- a/platform/gx/src/gx_internal.h
 +++ b/platform/gx/src/gx_internal.h
 @@ -108,8 +108,12 @@ uint32_t writeClock();
@@ -3422,7 +3422,7 @@ index 2c62b5e..fa5046c 100644
 +    ZONE_N_BP = ZONE_COUNT_TIMED, ZONE_N_CP, ZONE_N_XF, ZONE_N_XFDIRTY, ZONE_N_DLCALL, ZONE_N_ARENA_UPLOAD,
 +    ZONE_N_ARENA_KB, ZONE_N_ARENA_RESTART, ZONE_N_DECODED_APPEND, ZONE_N_DECODED_VERTS, ZONE_N_STREAM_KB,
 +    ZONE_N_DL_SKIP, ZONE_N_DL_REUSED_VERTS, ZONE_N_DL_STATE, ZONE_N_DL_TRUSTED, ZONE_N_SAME_STATE,
-+    ZONE_N_DL_HASH_BYTES, ZONE_N_TEX_HASH_BYTES, ZONE_N_TEX_FULL_BINDS, ZONE_N_TEX_EPOCH,
++    ZONE_N_DL_HASH_BYTES, ZONE_N_TEX_HASH_BYTES, ZONE_N_TEX_FULL_BINDS, ZONE_N_TEX_EPOCH, ZONE_N_TEX_DXT,
 +    ZONE_COUNT
 +};
 +extern bool g_zonesOn;
@@ -3565,7 +3565,7 @@ index 86098b1..e47fd0d 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..4870d60 100644
+index 0ec1bf2..73702c6 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -50,10 +50,22 @@ static bool statsEnv() {
@@ -5181,7 +5181,7 @@ index 0ec1bf2..4870d60 100644
  double GXPC_GxSeconds(void) { return s_gxSeconds + g_decodeSeconds; }
  
  void GXPC_GetTimes(GXPCTimes* out) {
-@@ -3020,11 +3952,45 @@ void GXPC_GetTimes(GXPCTimes* out) {
+@@ -3020,11 +3952,46 @@ void GXPC_GetTimes(GXPCTimes* out) {
  }
  
  void GXPC_SetDetailedTimers(int on) { g_gxStats = on || statsEnv(); }
@@ -5198,7 +5198,8 @@ index 0ec1bf2..4870d60 100644
 +        "dl replay", "decode", "copy", "query wait", "present", "BP writes", "CP writes", "XF words", "XF dirty", "DL calls",
 +        "arena uploads", "arena KiB", "arena restarts", "decoded appends", "decoded verts", "stream KiB",
 +        "DL calls uncached", "DL reused verts", "DL state replays", "DL calls by address", "same-state draws",
-+        "DL hash bytes", "texture hash bytes", "full texture binds", "texture epoch bumps"};
++        "DL hash bytes", "texture hash bytes", "full texture binds", "texture epoch bumps",
++        "DXT1 uploads"};
 +    if (!gx::g_zonesOn) return 0;
 +    int n = std::min(max, int(gx::ZONE_COUNT));
 +    for (int i = 0; i < n; i++) {
@@ -5227,7 +5228,7 @@ index 0ec1bf2..4870d60 100644
  
  }  // extern "C"
  
-@@ -3059,8 +4025,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
+@@ -3059,8 +4026,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
      }
  }
  
@@ -6183,7 +6184,7 @@ index 0000000..4ea0fe9
 +    return s;
 +}
 diff --git a/platform/gx/src/gx_texture.cpp b/platform/gx/src/gx_texture.cpp
-index 871d672..10caeab 100644
+index 871d672..b9813c6 100644
 --- a/platform/gx/src/gx_texture.cpp
 +++ b/platform/gx/src/gx_texture.cpp
 @@ -11,6 +11,9 @@
@@ -6275,7 +6276,7 @@ index 871d672..10caeab 100644
          } else {
              ++it;
          }
-@@ -631,7 +658,70 @@ static GLuint overrideTexture(const uint8_t* ptr, int map, uint32_t w, uint64_t
+@@ -631,7 +658,164 @@ static GLuint overrideTexture(const uint8_t* ptr, int map, uint32_t w, uint64_t
      return o.tex;
  }
  
@@ -6341,12 +6342,106 @@ index 871d672..10caeab 100644
 +    return tex;
 +}
 +
++#ifdef __vita__
++// CMPR TEXTURES (sms-vita's testing menu, next start; SMS_VITA_CMPR_DXT):
++// CMPR textures go to the GPU as DXT1 (4 bits a texel, read natively)
++// instead of decoded to RGBA8 (32): an eighth of the memory and of the
++// texture reads. CMPR is DXT1 in 8x8 tiles of four 4x4 blocks, big-endian
++// colours and the 2-bit indices first-pixel-highest: a reordering, exact.
++// Except for one case: in a three-colour block the GameCube's transparent
++// index keeps a colour (gx decodes it as index 2's) where DXT1's is black,
++// which shows where a material ignores the texture's alpha. A texture with
++// any such texel keeps the RGBA8 path.
++static bool cmprAsDxt() {
++    static int on = -1;
++    if (on < 0) {
++        const char* e = getenv("SMS_VITA_CMPR_DXT");
++        on = !(e && e[0] == '0');
++    }
++    return on != 0;
++}
++
++// One level as DXT1 blocks in rows (w, h at least 4); false if a block uses
++// the three-colour mode's transparent index.
++static bool cmprLevelToDxt1(const uint8_t* src, uint32_t w, uint32_t h, uint8_t* out) {
++    const uint32_t bw = w / 4, bh = h / 4, tilesX = (w + 7) / 8;
++    for (uint32_t by = 0; by < bh; by++)
++        for (uint32_t bx = 0; bx < bw; bx++) {
++            const uint8_t* b = src + (size_t((by >> 1) * tilesX + (bx >> 1)) * 32) + ((by & 1) * 2 + (bx & 1)) * 8;
++            uint8_t* o = out + (size_t(by) * bw + bx) * 8;
++            const uint16_t c0 = uint16_t(b[0] << 8 | b[1]), c1 = uint16_t(b[2] << 8 | b[3]);
++            o[0] = uint8_t(c0);
++            o[1] = uint8_t(c0 >> 8);
++            o[2] = uint8_t(c1);
++            o[3] = uint8_t(c1 >> 8);
++            for (int r = 0; r < 4; r++) {
++                const uint8_t v = b[4 + r];
++                if (c0 <= c1)  // three colours: index 3 is the transparent one
++                    for (int k = 0; k < 4; k++)
++                        if (((v >> (6 - 2 * k)) & 3) == 3) return false;
++                // the first texel in the low bits, as DXT1 has it
++                o[4 + r] = uint8_t((v >> 6) | ((v >> 2) & 0x0C) | ((v << 2) & 0x30) | (v << 6));
++            }
++        }
++    return true;
++}
++
++// Uploads a CMPR texture's levels (down to 4x4) as DXT1 to the bound
++// texture; false (nothing uploaded) when it does not qualify.
++static bool uploadCmprDxt(TexEntry& e, const uint8_t* ptr, uint32_t fmt, uint32_t w, uint32_t h, uint32_t levels,
++                          int map) {
++    if (fmt != 14 || !cmprAsDxt() || !e.hires.empty() || hiresDumpDir() || (w & (w - 1)) || (h & (h - 1)) || w < 4 ||
++        h < 4)
++        return false;
++    uint32_t n = 0;
++    for (uint32_t lw = w, lh = h; n < levels && lw >= 4 && lh >= 4; lw >>= 1, lh >>= 1) n++;
++    static std::vector<uint8_t> dxt;
++    std::vector<size_t> at(n);
++    size_t total = 0;
++    for (uint32_t l = 0, lw = w, lh = h; l < n; l++, lw >>= 1, lh >>= 1) {
++        at[l] = total;
++        total += size_t(lw / 4) * (lh / 4) * 8;
++    }
++    dxt.resize(total);
++    const uint8_t* src = ptr;
++    for (uint32_t l = 0, lw = w, lh = h; l < n; l++, lw >>= 1, lh >>= 1) {
++        if (!cmprLevelToDxt1(src, lw, lh, dxt.data() + at[l])) return false;
++        src += texLevelBytes(fmt, lw, lh);
++    }
++    glcActiveUnit(map);
++    g_statTexUploads++;
++    for (uint32_t l = 0, lw = w, lh = h; l < n; l++, lw >>= 1, lh >>= 1)
++        glCompressedTexImage2D(GL_TEXTURE_2D, GLint(l), GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, GLsizei(lw), GLsizei(lh), 0,
++                               GLsizei((lw / 4) * (lh / 4) * 8), dxt.data() + at[l]);
++    // the game's own levels, compared as the RGBA8 path does (effect textures)
++    float mipDiff = 0.0f;
++    if (n > 1) {
++        src = ptr;
++        uint32_t pw = w, ph = h;
++        for (uint32_t l = 0, lw = w, lh = h; l < n; l++, lw >>= 1, lh >>= 1) {
++            s_decodeBuf.resize(size_t(lw) * lh * 4);
++            decodeTexture(src, fmt, lw, lh, nullptr, 0, s_decodeBuf.data());
++            if (l > 0) mipDiff += mipLevelDiff(s_prevLevelBuf.data(), pw, ph, s_decodeBuf.data(), lw, lh);
++            s_prevLevelBuf.swap(s_decodeBuf);
++            pw = lw;
++            ph = lh;
++            src += texLevelBytes(fmt, lw, lh);
++        }
++    }
++    e.arbitraryMips = n > 1 && mipDiff / float(n - 1) > kArbitraryMipThreshold;
++    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
++    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, GLint(n - 1));
++    zoneCount(ZONE_N_TEX_DXT);
++    return true;
++}
++#endif
++
 +static unsigned bindTextureMapFull(int map, float* outW, float* outH) {
 +    zoneCount(ZONE_N_TEX_FULL_BINDS);
      drainDeletedCopies();
      uint32_t mode0 = g.bp[bpTexReg(BP_TX_MODE0, map)];
      uint32_t mode1 = g.bp[bpTexReg(BP_TX_MODE1, map)];
-@@ -691,6 +781,9 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -691,6 +875,9 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
          glGenTextures(1, &e.tex);
          upload = true;
          s_ranges.emplace_back(reinterpret_cast<uintptr_t>(ptr), &e);
@@ -6356,7 +6451,7 @@ index 871d672..10caeab 100644
          s_rangesSorted = false;
          if (total > s_maxBytes) s_maxBytes = total;
      }
-@@ -701,11 +794,13 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -701,11 +888,13 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
      if (e.checkedGen != s_gen && e.checkedGen != 0 && !upload && trustWriteStamps() && !e.hashAlways &&
          e.bytes == total && unwrittenSince(ptr, total, e.checkedClock)) {
          unwritten = true;
@@ -6370,7 +6465,19 @@ index 871d672..10caeab 100644
          e.checkedClock = writeClock();
          e.checkedFrame = g_displayFrames;
          uint64_t dh = hashBytes(ptr, total);
-@@ -743,11 +838,41 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -734,6 +923,11 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+             logmsg("texture %p %s%s", static_cast<const void*>(ptr), n.c_str(), e.hires.empty() ? "" : " (replaced)");
+         }
+     }
++#ifdef __vita__
++    if (upload && uploadCmprDxt(e, ptr, fmt, w, h, levels, map)) {
++        // as DXT1
++    } else
++#endif
+     if (upload) {
+         glcActiveUnit(map);  // the upload targets the active unit's texture
+         g_statTexUploads++;
+@@ -743,11 +937,41 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
          uint32_t pw = w, ph = h;
          float mipDiff = 0.0f;
          std::vector<float> coverage;  // for the replacement's levels (hiresNoteOriginal)
@@ -6413,7 +6520,7 @@ index 871d672..10caeab 100644
              if (!e.hires.empty()) coverage.push_back(alphaCoverage(s_decodeBuf.data(), size_t(lw) * lh));
              if (l > 0) mipDiff += mipLevelDiff(s_prevLevelBuf.data(), pw, ph, s_decodeBuf.data(), lw, lh);
              s_prevLevelBuf.swap(s_decodeBuf);
-@@ -757,6 +882,29 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -757,6 +981,29 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
              lw = lw > 1 ? lw / 2 : 1;
              lh = lh > 1 ? lh / 2 : 1;
          }
@@ -6443,7 +6550,7 @@ index 871d672..10caeab 100644
          e.arbitraryMips = levels > 1 && mipDiff / float(levels - 1) > kArbitraryMipThreshold;
          hiresNoteOriginal(e.hires, std::move(coverage));
          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-@@ -787,12 +935,14 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -787,12 +1034,14 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
          }
      }
      glcBindSampler(map, samplerFor(mode0, mode1, levels, -1, e.arbitraryMips));
@@ -6458,7 +6565,7 @@ index 871d672..10caeab 100644
      if (!data) return;
      std::lock_guard<std::mutex> hold(gx::s_overrideMu);
      auto it = gx::s_overrides.find(data);
-@@ -815,9 +965,22 @@ extern "C" void GXPC_SetTextureOverride(const void* data, size_t bytes, const ui
+@@ -815,9 +1064,22 @@ extern "C" void GXPC_SetTextureOverride(const void* data, size_t bytes, const ui
  }
  
  extern "C" void GXPC_ClearTextureOverrides(void) {
