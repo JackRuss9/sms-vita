@@ -1,0 +1,93 @@
+From 8e3054c67241e449a99c0bcbd3467c51690c9f7d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 28 Oct 2026 18:09:50 +0100
+Subject: [PATCH] 0010
+
+---
+ source/framebuffers.c | 20 ++++++++++++++++++++
+ source/gxm.c          |  4 ++++
+ source/shared.h       |  1 +
+ source/vitaGL.h       |  2 ++
+ 4 files changed, 27 insertions(+)
+
+diff --git a/source/framebuffers.c b/source/framebuffers.c
+index e7a4f2f..3d41c00 100644
+--- a/source/framebuffers.c
++++ b/source/framebuffers.c
+@@ -214,6 +214,7 @@ inline __attribute__((always_inline)) void glGenFramebuffers(GLsizei n, GLuint *
+ 			ids[j++] = (GLuint)&framebuffers[i];
+ 			framebuffers[i].active = GL_TRUE;
+ 			framebuffers[i].depthbuffer_state = DEPTHBUFFER_MISSING;
++			framebuffers[i].depth_scratch = GL_FALSE;
+ 			framebuffers[i].depthbuffer_ptr = NULL;
+ 			framebuffers[i].target = NULL;
+ 			framebuffers[i].tex = NULL;
+@@ -931,6 +932,25 @@ void glBlitFramebuffer(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint
+ 
+ /* vgl* */
+ 
++// sms-vita: a framebuffer (0: the screen) whose depth needs no load at a
++// scene's start nor store at its end (a copy target, the screen's pass): with
++// STORE_DEPTH_STENCIL every depth buffer is otherwise read and written whole
++// at every scene. The GPU still keeps it across a partial render.
++void vglFramebufferDepthScratch(GLuint fb, GLboolean scratch) {
++	SceGxmDepthStencilSurface *surface;
++	if (fb == 0) {
++		surface = &gxm_depth_stencil_surface;
++	} else {
++		framebuffer *f = (framebuffer *)fb;
++		f->depth_scratch = scratch;
++		surface = (f->depthbuffer_state & DEPTHBUFFER_READY) ? f->depthbuffer_ptr : NULL;
++	}
++	if (surface) {
++		sceGxmDepthStencilSurfaceSetForceLoadMode(surface, scratch ? SCE_GXM_DEPTH_STENCIL_FORCE_LOAD_DISABLED : SCE_GXM_DEPTH_STENCIL_FORCE_LOAD_ENABLED);
++		sceGxmDepthStencilSurfaceSetForceStoreMode(surface, scratch ? SCE_GXM_DEPTH_STENCIL_FORCE_STORE_DISABLED : SCE_GXM_DEPTH_STENCIL_FORCE_STORE_ENABLED);
++	}
++}
++
+ void vglTexImageDepthBuffer(GLenum target) {
+ 	THREAD_SAFE()
+ 
+diff --git a/source/gxm.c b/source/gxm.c
+index 19063bd..142ccd6 100644
+--- a/source/gxm.c
++++ b/source/gxm.c
+@@ -718,6 +718,10 @@ void scene_reset(void) {
+ 				init_depth_stencil_buffer(active_write_fb->width, active_write_fb->height, &active_write_fb->depthbuffer, active_write_fb->depthbuffer_state == DEPTHBUFFER_WANTS_STENCIL);
+ 				active_write_fb->depthbuffer_ptr = &active_write_fb->depthbuffer;
+ 				active_write_fb->depthbuffer_state |= DEPTHBUFFER_READY;
++				if (active_write_fb->depth_scratch) { // sms-vita: vglFramebufferDepthScratch
++					sceGxmDepthStencilSurfaceSetForceLoadMode(active_write_fb->depthbuffer_ptr, SCE_GXM_DEPTH_STENCIL_FORCE_LOAD_DISABLED);
++					sceGxmDepthStencilSurfaceSetForceStoreMode(active_write_fb->depthbuffer_ptr, SCE_GXM_DEPTH_STENCIL_FORCE_STORE_DISABLED);
++				}
+ 			}
+ 
+ 			// If a rendertarget is not bound to the in use framebuffer, we get one for it
+diff --git a/source/shared.h b/source/shared.h
+index 2d4b0f3..56238dc 100644
+--- a/source/shared.h
++++ b/source/shared.h
+@@ -595,6 +595,7 @@ enum {
+ typedef struct {
+ 	GLboolean active;
+ 	GLboolean is_float;
++	GLboolean depth_scratch; // sms-vita: its depth is never kept between scenes
+ 	uint8_t depthbuffer_state;
+ 	SceGxmRenderTarget *target;
+ 	SceGxmColorSurface colorbuffer;
+diff --git a/source/vitaGL.h b/source/vitaGL.h
+index 316301d..cce7b7a 100644
+--- a/source/vitaGL.h
++++ b/source/vitaGL.h
+@@ -1318,6 +1318,8 @@ GLboolean vglSwapResolution(int width, int height);
+ 
+ // Loads the depth buffer of the currently bound renderbuffer into the currently bound GL texture.
+ void vglTexImageDepthBuffer(GLenum target);
++// sms-vita: a framebuffer's (0: the screen's) depth is neither loaded nor stored at scene boundaries.
++void vglFramebufferDepthScratch(GLuint fb, GLboolean scratch);
+ 
+ // Makes vitaGL use cached memory instead of uncached memory for its internal memory pools. Must be called before vglInit*.
+ void vglUseCachedMem(GLboolean use);
+-- 
+2.43.0
+

@@ -869,3 +869,28 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   per frame, materials (TEV stage and texture-coordinate counts), material
   lists rebuilt and how many were the same as last frame's, shapes
   (CPU-skinned ones), their rigid and multi-matrix groups and list bytes.
+- Census results (e262b324, zones on, 100% 16:9), per frame:
+  statue ~230 materials, ~560 shapes, rigid groups ~490 (~1 MiB of lists)
+  against ~140 multi-matrix (~0.2 MiB); Bianco Hills ~215 materials (130
+  of one TEV stage), ~510 rigid groups, ~100 multi; Ricco 130-200
+  materials, 200-370 rigid groups; Gelato ~475 materials (320 of one TEV
+  stage), ~410 rigid (~0.8 MiB) and ~200 multi-matrix groups. No CPU-
+  skinned shapes anywhere. Material lists rebuilt 30-65 a frame, most the
+  same as the frame before. Rigid geometry is ~80% of the list bytes
+  everywhere: stage 1 covers most of the work.
+- But the statue at 100% is GPU-bound (GPU ~62 ms, render ~60 with zones
+  off): the rewrite helps Gelato (render ~85-90 ms, J3D 55: dl replay 13,
+  dl check 4.6, draw 8, stream 5, flush 3.2, program 2.4, uniforms 2.4,
+  textures 2; GPU ~61) but the statue needs GPU work too.
+- BILINEAR MIPS off at the statue (93b1cf8e): GPU 59.6-63.8 ms, as with it
+  on: no measurable gain; left off (the original filtering).
+- GPU: vitaGL's STORE_DEPTH_STENCIL forces every depth buffer to be loaded
+  and stored whole at each scene's start and end: the EFB's (needed: the
+  game keeps depth across copies) but also each copy target's hidden depth
+  buffer, the screen's (DF32M_S8) and the post passes'. ~8 scenes a frame.
+  vita/vitagl-patches/0010 adds vglFramebufferDepthScratch(fb, on): that
+  framebuffer's depth is neither force-loaded nor force-stored. LEAN DEPTH
+  (testing menu, next start, off; SMS_VITA_LEAN_DEPTH) sets it for copy
+  targets, the screen and the post/FSR framebuffers.
+- GPU TEST 4: texture copies (not the screen's, not clearing ones) are
+  skipped, to measure what the scene splits cost (effects go stale).
