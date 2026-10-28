@@ -512,3 +512,37 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   (material lists replayed), and every count also split "inside J3D". Game
   thread: "(irq in J3D draw)", the part of "(irq turns)" spent inside "(J3D
   draw)", so the J3D recording's own cost is (J3D draw) minus it.
+- Result (dfe9129, statue 10.3 fps / sea 17.5): render thread 97 ms/frame
+  at the statue, J3D 54 of it, ~570 J3D draws: dl replay 9.6, draw 7.5, dl
+  check 6.1, textures 4.1, stream 4.1, flush 3.8, uniforms 3.2, program 2,
+  glstate 1.6, decode only 1.2 (x70): J3D geometry is cached already (189k
+  of 194k vertices from cached lists, 18 lists a frame uncached). ~730
+  material-list replays a frame, ~26 BP / 32 CP / 55 XF words per J3D draw.
+  Outside J3D: "copy" 13-15 ms for 3 copies at the statue (1.7 at the sea).
+  Game thread: (J3D draw) 24 ms of which 11.8 the sound code ("irq in J3D
+  draw"), (irq turns) 23 ms in all; at the sea the game thread is the limit
+  (57 ms/frame: gx list 15, gx post 18, move 10, irq 13).
+  Profile (profiling build, ~3 fps, distorted): render thread hashBytes ~17%
+  incl., dlReusable ~10%, callDisplayListRefOp 19% incl.
+- Why the hashing: J3DDrawPacket::beginDL swaps the material packet's two
+  list buffers and J3DMaterial::makeDisplayList rebuilds the list each frame
+  (~170 a frame at the statue), so every list address is rewritten every
+  other frame: DL REUSE sent them whole (copied) and the render thread
+  hashed them.
+- MAT DL REUSE (testing menu, on; decomp patch zzzzzzzz-vita-96, gx_api.cpp):
+  endDL compares the new list with the last one; when the same, the last
+  buffer is kept (swapped back) and GXPC_DlSame marks it known unchanged, so
+  GXCallDisplayList sends it by address with a "trusted" flag and the render
+  thread's dlReusable skips its hash and write stamps (stamps are per 4 KiB
+  page: the spare half and other lists share the page). Any endDL into a
+  buffer (GXPC_DlWritten) drops its mark (SDL models share their host's
+  buffers; single-buffer ones are left alone). Zone count "DL calls known
+  same".
+- "copy" at the statue: the goop counters (TPollutionCounterBase, Delfino's
+  graffiti) read GXReadPixMetric through draw-sync tokens every frame; the
+  port asks for the previous frame's occlusion query, but vitaGL's
+  glGetQueryObjectuiv(GL_QUERY_RESULT) ended the current scene and waited
+  for every scene sent so far (sceGxmNotificationWait on the newest fence):
+  the GPU drained. vita/vitagl-patches/0008: wait only for the query's own
+  scene (poll its notification), end the current scene only when the query
+  is in it. Zone "query wait" times the port's query reads.
