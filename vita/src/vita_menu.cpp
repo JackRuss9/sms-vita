@@ -44,7 +44,7 @@ extern "C" int sms_vita_thread_layout = 1;  // 1: DSP mixer off core 0; 2: also 
 extern "C" int sms_vita_fibers = 1;  // the game's threads as fibers on one Vita thread (next start)
 extern "C" int sms_vita_obj_irq = 1;  // an interrupt check after each object's perform (sound turns)
 extern "C" int sms_vita_goop = 1;  // 8-bit EFB copies written back to RAM (the goop's pollution maps)
-extern "C" int sms_vita_lean_irq = 0;  // the AI layer waits for the mixer's kick instead of re-polling (off: the sound stuttered more)
+extern "C" int sms_vita_lean_irq = 1;  // the AI layer waits for the mixer's kick instead of re-polling (on since fibers and the faster mixer)
 extern "C" int sms_vita_dl_reuse = 1;      // unchanged display lists sent by address
 extern "C" int sms_vita_mat_dl = 0;        // J3D material lists rebuilt the same: the last one kept (needs DL REUSE; no gain: off)
 extern "C" int sms_vita_uniform_cache = 1;  // uniform uploads with the same inputs skipped
@@ -110,7 +110,7 @@ const Item kTesting[] = {
 	{"sound_preempt", "SOUND PREEMPTION", &sms_vita_sound_preempt, kOnFirst, 2, ON_OFF, soundPreemptChanged},
 	{"obj_irq", "SOUND CHECKS IN OBJECTS", &sms_vita_obj_irq, kOnFirst, 2, ON_OFF, nullptr},
 	{"preempt_gap", "SOUND CHECK GAP (US)", &sms_vita_preempt_gap, kPreemptGaps, 5, NUMBER, preemptGapChanged},
-	{"lean_irq", "LEAN IRQ CHECKS", &sms_vita_lean_irq, kOnOff, 2, ON_OFF, leanIrqChanged},
+	{"lean_irq", "LEAN IRQ CHECKS", &sms_vita_lean_irq, kOnFirst, 2, ON_OFF, leanIrqChanged},
 	{"thread_layout", "THREAD LAYOUT (NEXT START)", &sms_vita_thread_layout, kLayouts, 4, NUMBER, nullptr},
 	{"fast_switch", "FAST THREAD SWITCH (NEXT START)", &sms_vita_fibers, kOnFirst, 2, ON_OFF, nullptr},
 	{"goop_readback", "GOOP READBACK", &sms_vita_goop, kOnFirst, 2, ON_OFF, goopChanged},

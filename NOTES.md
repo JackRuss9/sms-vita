@@ -800,3 +800,7 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   (inside GXCopyDisp) neither yielded nor delivered interrupts. Now it
   delivers them every millisecond (waitFor's irqs mode, with SOUND IN DRAW
   WAITS on), without running lower-priority threads.
+- GPU timer at 100%/16:9 (4328652, zones on): the statue and Gelato ~70 ms
+  of GPU a frame (main scene ~45-50 ms, 8 scenes), the title screen ~43 ms:
+  per-pixel cost. The title screen no longer ran dry. LEAN IRQ CHECKS is
+  now on by default (menu and SMS_VITA_LEAN_IRQ).

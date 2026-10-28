@@ -204,7 +204,7 @@ static void set_cheats()
 	sms_vita_uniform_cache = env_int("SMS_VITA_UNIFORM_CACHE", 1) != 0;
 	sms_vita_same_state = env_int("SMS_VITA_SAME_STATE", 1) != 0;
 	sms_vita_overlap = env_int("SMS_VITA_FRAME_OVERLAP", 1) != 0;
-	sms_vita_lean_irq = env_int("SMS_VITA_LEAN_IRQ", 0) != 0;
+	sms_vita_lean_irq = env_int("SMS_VITA_LEAN_IRQ", 1) != 0;
 	sms_vita_goop = env_int("SMS_VITA_GOOP_READBACK", 1) != 0;
 	sms_vita_preempt_gap = env_int("SMS_VITA_PREEMPT_GAP", 0);
 	if (sms_vita_preempt_gap != 250 && sms_vita_preempt_gap != 500 && sms_vita_preempt_gap != 1000 &&
