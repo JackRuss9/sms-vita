@@ -763,3 +763,21 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   ms. Texture binds inside J3D ~20 us each (full path: three hash maps and
   the sampler bind). The two threads now limit the statue about equally;
   what is left is spread thin over the per-draw work.
+
+## Game thread, from the per-thread profile (fibers off, statue and Gelato)
+- Main thread: ~37% of its samples under interrupt checks; of that ~14%
+  the check machinery itself (irq_check, kicks, pick, runnable, the
+  clock), the rest the sound thread's turns. Audio thread: JASystem's
+  per-subframe channel updates (TDSPChannel::updateAll, TTrack::mainProc),
+  and ~8% of it queuing its buffer flushes (DCFlushRangeNoSync) to the
+  render thread as texture invalidations (a mutex each).
+- Changes: interrupt checks and kicks read no clock unless SMS_GX_ZONES=1
+  ("(irq turns)" and the "sound:" wait then read 0 otherwise: two or three
+  sceKernelGetProcessTimeWide calls per delivered check, ~1500 a frame);
+  a kick signals g_idle_cv only while a host waits on it (idle_wait); and
+  GXPC_InvalidateRange queues/applies a range only when it touches a page
+  that holds a cached texture or an EFB copy (markTexturePages, a bit per
+  4 KiB page, set before a texture's first hash).
+- Also seen: J3D's matrix math (mtx_host's paired-single emulation:
+  gMTXConcat, gJ3DWeightEnvelopeMix, gJ3DPSCalcInverseTranspose) and the
+  game's hit checks (TObjHitCheck) are the next game-thread items.

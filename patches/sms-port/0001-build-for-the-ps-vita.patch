@@ -2557,7 +2557,7 @@ index 0000000..9f99618
 +    gx::dcGetTimes(busy, wait, megabytes, syncs);
 +}
 diff --git a/platform/gx/src/gx_fifo.cpp b/platform/gx/src/gx_fifo.cpp
-index 2f9d083..b7c5e00 100644
+index 2f9d083..dc261de 100644
 --- a/platform/gx/src/gx_fifo.cpp
 +++ b/platform/gx/src/gx_fifo.cpp
 @@ -15,6 +15,12 @@
@@ -2643,7 +2643,35 @@ index 2f9d083..b7c5e00 100644
  
  // Default window: MEM1 mapped at the GameCube's own cached base, which is what
  // the unmodified OSCachedToPhysical macro (addr - 0x80000000) assumes.
-@@ -168,7 +223,18 @@ static std::map<uintptr_t, uintptr_t> s_beRanges;  // start -> end
+@@ -161,6 +216,27 @@ bool unwrittenSince(const void* p, size_t n, uint32_t since) {
+     return true;
+ }
+ 
++static std::atomic<uint32_t> s_texPages[kStampPages / 32];
++
++void markTexturePages(const void* p, size_t n) {
++    uintptr_t a = reinterpret_cast<uintptr_t>(p) - reinterpret_cast<uintptr_t>(s_memBase);
++    const uintptr_t span = uintptr_t(kStampPages) << kStampShift;
++    if (!n || a >= span) return;
++    const uintptr_t last = (std::min<uintptr_t>(a + n, span) - 1) >> kStampShift;
++    for (uintptr_t pg = a >> kStampShift; pg <= last; pg++)
++        s_texPages[pg >> 5].fetch_or(1u << (pg & 31), std::memory_order_relaxed);
++}
++
++bool texturePagesTouched(const void* p, size_t n) {
++    uintptr_t a = reinterpret_cast<uintptr_t>(p) - reinterpret_cast<uintptr_t>(s_memBase);
++    const uintptr_t span = uintptr_t(kStampPages) << kStampShift;
++    if (a >= span || a + n > span) return true;  // untracked memory: as before
++    if (!n) return false;
++    for (uintptr_t pg = a >> kStampShift, last = (a + n - 1) >> kStampShift; pg <= last; pg++)
++        if (s_texPages[pg >> 5].load(std::memory_order_relaxed) & (1u << (pg & 31))) return true;
++    return false;
++}
++
+ // ------------------------------------------------------------------ big-endian ranges
+ // Memory holding data in its on-disc byte order (resource files loaded in
+ // place).  Vertex arrays that start inside such a range are read big-endian.
+@@ -168,7 +244,18 @@ static std::map<uintptr_t, uintptr_t> s_beRanges;  // start -> end
  static uint32_t s_beGen = 1;                        // bumped when s_beRanges changes
  static uintptr_t s_beHitLo = 1, s_beHitHi = 0;      // the range the last lookup found
  
@@ -2662,7 +2690,7 @@ index 2f9d083..b7c5e00 100644
      if (s_beRanges.empty() || !p) return false;
      uintptr_t a = reinterpret_cast<uintptr_t>(p);
      if (a >= s_beHitLo && a < s_beHitHi) return true;  // array bases cluster in one resource
-@@ -199,6 +265,7 @@ void resetState() {
+@@ -199,6 +286,7 @@ void resetState() {
      g_arrayGen++;
      g.bpMask = 0xFFFFFF;
      for (int i = 0; i < 256; i++) g.bp[i] = 0;
@@ -2670,7 +2698,7 @@ index 2f9d083..b7c5e00 100644
      // identity matrices where the SDK expects them: GX_IDENTITY (row 60) and
      // GX_PTIDENTITY (post matrix 61)
      const float ident[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
-@@ -206,10 +273,12 @@ void resetState() {
+@@ -206,10 +294,12 @@ void resetState() {
          memcpy(&g.xfMem[60 * 4 + i], &ident[i], 4);
          memcpy(&g.xfMem[0x500 + 61 * 4 + i], &ident[i], 4);
      }
@@ -2683,7 +2711,7 @@ index 2f9d083..b7c5e00 100644
      uint32_t reg = value >> 24;
      uint32_t data = value & 0xFFFFFF;
      if (reg == BP_MASK) {
-@@ -237,7 +306,12 @@ void writeBP(uint32_t value) {
+@@ -237,7 +327,12 @@ void writeBP(uint32_t value) {
      case BP_PE_TOKEN:
          g.bp[reg] = data;
          g.drawSyncToken = uint16_t(data & 0xFFFF);
@@ -2697,7 +2725,7 @@ index 2f9d083..b7c5e00 100644
              flushBatch();
              drawSyncCallback(g.drawSyncToken);
          }
-@@ -265,6 +339,11 @@ void writeBP(uint32_t value) {
+@@ -265,6 +360,11 @@ void writeBP(uint32_t value) {
      }
      if (g.bp[reg] != data) {
          onStateChange();
@@ -2709,7 +2737,7 @@ index 2f9d083..b7c5e00 100644
          g.bp[reg] = data;
      }
      if (reg == BP_COPY_DST) g.copyDest = physToPtr(data << 5);
-@@ -275,6 +354,7 @@ void writeBP(uint32_t value) {
+@@ -275,6 +375,7 @@ void writeBP(uint32_t value) {
  }
  
  void writeCP(uint8_t reg, uint32_t value) {
@@ -2717,7 +2745,7 @@ index 2f9d083..b7c5e00 100644
      switch (reg & 0xF0) {
      case CP_MATIDX_A: g.cpMatA = value; break;
      case CP_MATIDX_B: g.cpMatB = value; break;
-@@ -315,18 +395,33 @@ void writeCP(uint8_t reg, uint32_t value) {
+@@ -315,18 +416,33 @@ void writeCP(uint8_t reg, uint32_t value) {
  }
  
  void writeXF(uint16_t addr, uint32_t count, const uint32_t* words) {
@@ -2753,7 +2781,7 @@ index 2f9d083..b7c5e00 100644
                  g.xfReg[r] = v;
              }
          }
-@@ -497,6 +592,25 @@ static const uint8_t* arrayElem(int slot, uint32_t idx) {
+@@ -497,6 +613,25 @@ static const uint8_t* arrayElem(int slot, uint32_t idx) {
  }
  
  static uint32_t s_vertsLoaded = 0;
@@ -2779,7 +2807,7 @@ index 2f9d083..b7c5e00 100644
  double g_decodeSeconds = 0;  // detailed timers: time in the vertex loader
  extern double g_flushSeconds;
  
-@@ -848,7 +962,9 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
+@@ -848,7 +983,9 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
  static struct DlEntry* s_dlRec = nullptr;  // the display list being recorded into the cache
  
  static const uint8_t* decodeVertices(uint8_t opcode, const uint8_t* p, uint32_t count, const VtxLayout& L, int vat) {
@@ -2789,7 +2817,7 @@ index 2f9d083..b7c5e00 100644
      static DecSetup s_setup[8];
      DecSetup& S = s_setup[vat];
      if (S.layoutGen != L.gen || S.arrayGen != g_arrayGen || S.matA != g.xfReg[XFR_MATIDX_A] ||
-@@ -903,6 +1019,19 @@ static uint32_t parse(const uint8_t* p, uint32_t n, uint32_t* need) {
+@@ -903,6 +1040,19 @@ static uint32_t parse(const uint8_t* p, uint32_t n, uint32_t* need) {
              p++;
              continue;
          }
@@ -2809,7 +2837,7 @@ index 2f9d083..b7c5e00 100644
          if (s_dlRec && !(op >= 0x80 && op < 0xC0)) s_dlRecFail = true;
          if (op == 0x08) {
              len = 6;
-@@ -973,7 +1102,15 @@ static uint32_t parse(const uint8_t* p, uint32_t n, uint32_t* need) {
+@@ -973,7 +1123,15 @@ static uint32_t parse(const uint8_t* p, uint32_t n, uint32_t* need) {
          else if (op >= 0x20 && op <= 0x38) len = 5;
          else if (op == 0x40) len = 9;
          else if (op == 0x61) len = 5;
@@ -2826,7 +2854,7 @@ index 2f9d083..b7c5e00 100644
              if (avail < 3) len = 3;
              else {
                  len = 3 + be16(p + 1) * layoutFor(op & 7).size;
-@@ -1045,6 +1182,7 @@ struct DlEntry {
+@@ -1045,6 +1203,7 @@ struct DlEntry {
      uint32_t skip = 0;    // calls left to run without the cache
      uint32_t checkedClock = 0, checkedFrame = 0;  // when its source bytes were last compared
      bool hashAlways = false;  // its bytes once changed with no write reported: compared on every call
@@ -2834,7 +2862,7 @@ index 2f9d083..b7c5e00 100644
  };
  // The entries (stable addresses) and an open-addressing index of them by
  // list address (a thousand lookups a frame).
-@@ -1134,7 +1272,10 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
+@@ -1134,7 +1293,10 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
      }
  }
  
@@ -2846,7 +2874,7 @@ index 2f9d083..b7c5e00 100644
      if (!e.valid || e.size != size) return false;
      if (!e.stateOnly && (e.vcdLo != g.cpVcdLo || e.vcdHi != g.cpVcdHi)) return false;
      for (int v = 0; v < 8; v++)
-@@ -1144,12 +1285,19 @@ static bool dlReusable(DlEntry& e, const uint8_t* data, uint32_t size) {
+@@ -1144,12 +1306,19 @@ static bool dlReusable(DlEntry& e, const uint8_t* data, uint32_t size) {
      for (const DlArray& a : e.arrays)
          if (a.base != g.arrayBase[a.slot] || a.stride != g.arrayStride[a.slot] || a.be != g.arrayBigEndian[a.slot])
              return false;
@@ -2869,7 +2897,7 @@ index 2f9d083..b7c5e00 100644
      for (size_t i = 0; same && i < e.arrays.size(); i++)
          same = hashBytes(e.arrays[i].base + e.arrays[i].lo, e.arrays[i].hi - e.arrays[i].lo) == e.arrays[i].hash;
      if (!same) {
-@@ -1158,6 +1306,7 @@ static bool dlReusable(DlEntry& e, const uint8_t* data, uint32_t size) {
+@@ -1158,6 +1327,7 @@ static bool dlReusable(DlEntry& e, const uint8_t* data, uint32_t size) {
      }
      e.checkedClock = clock;
      e.checkedFrame = g_displayFrames;
@@ -2877,7 +2905,7 @@ index 2f9d083..b7c5e00 100644
      return true;
  }
  
-@@ -1237,19 +1386,28 @@ static void dlReplayState(const DlEntry& e) {
+@@ -1237,19 +1407,28 @@ static void dlReplayState(const DlEntry& e) {
      }
  }
  
@@ -2909,7 +2937,7 @@ index 2f9d083..b7c5e00 100644
              dlReplayState(e);
              e.misses = 0;
              return;
-@@ -1257,7 +1415,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1257,7 +1436,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
          const bool arena = arenaEnabled() && !traceFile();  // traces list the batch's own vertices
          for (DlRun& r : e.runs) {
              const uint32_t nidx = uint32_t(r.idx.size());
@@ -2918,7 +2946,7 @@ index 2f9d083..b7c5e00 100644
                  (r.arena.gen == arenaGeneration() ||
                   arenaUpload(r.verts.data(), r.nverts, r.stride, r.idx.data(), nidx, r.arena)))
                  appendArena(r.cls, r.fmt, r.stride, r.arena, r.nverts, nidx, r.verts.data());
-@@ -1265,6 +1423,8 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1265,6 +1444,8 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
                  appendDecoded(r.cls, r.fmt, r.stride, r.verts.data(), r.nverts, r.idx.data(), nidx);
          }
          s_vertsLoaded += e.verts;
@@ -2927,7 +2955,7 @@ index 2f9d083..b7c5e00 100644
          g_traceLastVat = e.lastVat;
          e.misses = 0;
          return;
-@@ -1299,7 +1459,9 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1299,7 +1480,9 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
      s_dlRec = &e;
      s_dlRecFail = false;
      uint32_t need = 0;
@@ -2937,7 +2965,7 @@ index 2f9d083..b7c5e00 100644
      s_dlRec = nullptr;
      if (used < size) logmsg("display list ends inside a command (%u of %u bytes used)", used, size);
      if (s_dlRecFail || used < size) {  // not only draws: kept if it only sets state
-@@ -1350,7 +1512,11 @@ uint32_t GXPC_PipeLen = 0, GXPC_PipeFast = 0;
+@@ -1350,7 +1533,11 @@ uint32_t GXPC_PipeLen = 0, GXPC_PipeFast = 0;
  #define s_pipeBuf GXPC_PipeBuf
  #define s_pipeLen GXPC_PipeLen
  namespace gx {
@@ -2950,7 +2978,7 @@ index 2f9d083..b7c5e00 100644
  
  // Writes through a redirected pipe go to memory directly (uncached on the
  // GameCube, so the game flushes nothing): stamp them when the redirect ends.
-@@ -1396,11 +1562,66 @@ static inline void pipePut(const uint8_t* bytes, uint32_t n) {
+@@ -1396,11 +1583,66 @@ static inline void pipePut(const uint8_t* bytes, uint32_t n) {
      if (s_pipeLen + n > s_pipeCap) pipeGrow(s_pipeLen + n);
      memcpy(s_pipeBuf + s_pipeLen, bytes, n);
      s_pipeLen += n;
@@ -3018,7 +3046,7 @@ index 2f9d083..b7c5e00 100644
  }  // namespace gx
  
  // ------------------------------------------------------------------ C entry points
-@@ -1414,25 +1635,52 @@ void GXPC_SetMemoryWindow(void* base, uint32_t size) {
+@@ -1414,25 +1656,52 @@ void GXPC_SetMemoryWindow(void* base, uint32_t size) {
  }
  
  void GXPC_MemoryWritten(const void* p, uint32_t size) { memoryWritten(p, size); }
@@ -3071,7 +3099,7 @@ index 2f9d083..b7c5e00 100644
      int slot;
      if (attr == 25) slot = 1;           // GX_VA_NBT shares the normal array
      else if (attr >= 9 && attr <= 24) slot = attr - 9;
-@@ -1441,6 +1689,10 @@ void GXPC_SetArrayBigEndian(int attr, int bigEndian) {
+@@ -1441,6 +1710,10 @@ void GXPC_SetArrayBigEndian(int attr, int bigEndian) {
      g_arrayGen++;
  }
  void GXPC_SetDefaultArrayBigEndian(int bigEndian) {
@@ -3211,10 +3239,21 @@ index 393b8f9..96571bd 100644
  }
  
 diff --git a/platform/gx/src/gx_internal.h b/platform/gx/src/gx_internal.h
-index 2c62b5e..be86e24 100644
+index 2c62b5e..dee70eb 100644
 --- a/platform/gx/src/gx_internal.h
 +++ b/platform/gx/src/gx_internal.h
-@@ -126,12 +126,51 @@ void resetState();
+@@ -108,6 +108,10 @@ uint32_t writeClock();
+ // value). Caches still compare by hash every kRecheckFrames frames, for
+ // writes nothing reported, and always with trustWriteStamps() false.
+ bool unwrittenSince(const void* p, size_t n, uint32_t since);
++// Pages that hold a cached texture or an EFB copy's memory (only ever set):
++// a flushed range that touches none needs no texture invalidation.
++void markTexturePages(const void* p, size_t n);
++bool texturePagesTouched(const void* p, size_t n);
+ bool trustWriteStamps();
+ enum { kRecheckFrames = 8 };
+ extern uint32_t g_displayFrames;  // display copies so far
+@@ -126,12 +130,51 @@ void resetState();
  
  // Command-stream parsing.  Big-endian bytes.
  void runCommands(const uint8_t* data, uint32_t size);
@@ -3267,7 +3306,7 @@ index 2c62b5e..be86e24 100644
  // ---------------------------------------------------------------- vertices
  struct HostVertex {
      float pos[3];
-@@ -191,6 +230,9 @@ struct ArenaRef {
+@@ -191,6 +234,9 @@ struct ArenaRef {
      size_t iOff = 0;   // byte offset of its indices
  };
  bool arenaEnabled();
@@ -3277,7 +3316,7 @@ index 2c62b5e..be86e24 100644
  uint32_t arenaGeneration();
  bool arenaUpload(const uint8_t* verts, uint32_t count, uint32_t stride, const uint32_t* idx, uint32_t nidx, ArenaRef& out);
  // Like appendDecoded, drawing a run stored by arenaUpload; `verts` is its CPU
-@@ -199,8 +241,11 @@ void appendArena(PrimClass cls, uint32_t fmt, uint32_t stride, const ArenaRef& r
+@@ -199,8 +245,11 @@ void appendArena(PrimClass cls, uint32_t fmt, uint32_t stride, const ArenaRef& r
                   const uint8_t* verts);
  bool batchUsesArena();
  void onStateChange();  // called before any register write that changes state
@@ -3290,7 +3329,7 @@ index 2c62b5e..be86e24 100644
  uint32_t peekColor(int x, int y);  // A<<24|R<<16|G<<8|B
  uint32_t peekZ(int x, int y);      // 24-bit
  void pixMetricClear();
-@@ -268,17 +313,27 @@ const uint8_t* promptImage(int glyph, int* style);
+@@ -268,17 +317,27 @@ const uint8_t* promptImage(int glyph, int* style);
  // ---------------------------------------------------------------- shaders (gx_shader.cpp)
  // The uniform values a program was last given (uploadUniforms skips the ones
  // that did not change; `init` is false until the first upload).
@@ -3320,7 +3359,7 @@ index 2c62b5e..be86e24 100644
      mutable UniformCache uc;
  };
  bool shaderHasEarlyFragmentTests();
-@@ -286,6 +341,12 @@ bool earlyZWritesRejected();
+@@ -286,6 +345,12 @@ bool earlyZWritesRejected();
  // `lines`: the program for a line batch, which draws each line as a quad
  // GXSetLineWidth wide (a geometry shader)
  const ShaderProgram* shaderForCurrentState(bool depthOnly = false, bool lines = false);
@@ -3333,7 +3372,7 @@ index 2c62b5e..be86e24 100644
  void shaderPrepareStage(int stage);  // while a stage loads: its programs (the warm-up)
  
  // ---------------------------------------------------------------- overlay panels
-@@ -321,6 +382,62 @@ uint64_t hashBytes(const void* data, size_t n, uint64_t seed = 0);
+@@ -321,6 +386,62 @@ uint64_t hashBytes(const void* data, size_t n, uint64_t seed = 0);
  [[noreturn]] void fatal(const char* fmt, ...);
  void logmsg(const char* fmt, ...);
  
@@ -3492,7 +3531,7 @@ index 86098b1..e47fd0d 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..9ee1b3e 100644
+index 0ec1bf2..4870d60 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -50,10 +50,22 @@ static bool statsEnv() {
@@ -4972,10 +5011,13 @@ index 0ec1bf2..9ee1b3e 100644
      if (!s_ready) return;
      textureShutdown();
      shaderShutdown();
-@@ -2685,6 +3561,10 @@ void GXPC_Shutdown(void) {
+@@ -2685,6 +3561,13 @@ void GXPC_Shutdown(void) {
  
  void GXPC_InvalidateRange(const void* p, uint32_t size) {
      memoryWritten(p, size);
++    // most flushes are display lists, matrices and sound buffers: no texture
++    // there, so nothing to queue for the render thread (a lock each)
++    if (!texturePagesTouched(p, size)) return;
 +    if (g_dcOn && !dcOnRenderThread()) {  // the texture cache is the render thread's
 +        dcQueueInvalidate(p, size);
 +        return;
@@ -4983,7 +5025,7 @@ index 0ec1bf2..9ee1b3e 100644
      if (copyWriteBackEnabled()) textureCpuWrote(p, size);
      else textureInvalidateRange(p, size);
  }
-@@ -2797,6 +3677,20 @@ static GLuint peekSource(bool depth) {
+@@ -2797,6 +3680,20 @@ static GLuint peekSource(bool depth) {
  
  // Returns the raw texel: RGBA bytes packed little-endian, or the 32-bit depth.
  static uint32_t peekRaw(int x, int y, bool depth) {
@@ -5004,7 +5046,7 @@ index 0ec1bf2..9ee1b3e 100644
      if (s_efbW != EFB_W && x >= 0) x = int((float(x) + 0.5f) * s_wide);  // the game camera's coordinates: stretched
      flushBatch();
      glcInvalidate();
-@@ -2911,6 +3805,7 @@ void GXPC_EndPresent(void) {
+@@ -2911,6 +3808,7 @@ void GXPC_EndPresent(void) {
  }
  
  void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
@@ -5012,7 +5054,7 @@ index 0ec1bf2..9ee1b3e 100644
      flushBatch();
      glcInvalidate();
      *w = scaled(s_efbW);
-@@ -2922,6 +3817,7 @@ void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
+@@ -2922,6 +3820,7 @@ void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
  }
  
  int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
@@ -5020,7 +5062,7 @@ index 0ec1bf2..9ee1b3e 100644
      flushBatch();
      glcInvalidate();
      if (!xfb) xfb = s_lastXfb;
-@@ -2930,11 +3826,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
+@@ -2930,11 +3829,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
      *w = it->second.w;
      *h = it->second.h;
      if (!rgba) return 1;
@@ -5042,7 +5084,7 @@ index 0ec1bf2..9ee1b3e 100644
      return 1;
  }
  
-@@ -2944,7 +3850,22 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
+@@ -2944,7 +3853,22 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
      out->textureUploads = g_statTexUploads;
  }
  
@@ -5065,7 +5107,7 @@ index 0ec1bf2..9ee1b3e 100644
      if (!s_hudEdges || s_hud == (on != 0)) return;
      flushBatch();
      s_hud = on != 0;
-@@ -2968,24 +3889,29 @@ static void hudReanchor() {
+@@ -2968,24 +3892,29 @@ static void hudReanchor() {
  }
  
  void GXPC_HudPaneBegin(float x1, float x2) {
@@ -5095,7 +5137,7 @@ index 0ec1bf2..9ee1b3e 100644
      if (s_efbW == EFB_W || s_wide2D == (on != 0)) return;
      flushBatch();
      s_wide2D = on != 0;
-@@ -2997,6 +3923,9 @@ void GXPC_SetWidescreen(float widthOver43) {
+@@ -2997,6 +3926,9 @@ void GXPC_SetWidescreen(float widthOver43) {
  }
  float GXPC_GetWidescreen(void) { return s_wide; }
  
@@ -5105,7 +5147,7 @@ index 0ec1bf2..9ee1b3e 100644
  double GXPC_GxSeconds(void) { return s_gxSeconds + g_decodeSeconds; }
  
  void GXPC_GetTimes(GXPCTimes* out) {
-@@ -3020,11 +3949,45 @@ void GXPC_GetTimes(GXPCTimes* out) {
+@@ -3020,11 +3952,45 @@ void GXPC_GetTimes(GXPCTimes* out) {
  }
  
  void GXPC_SetDetailedTimers(int on) { g_gxStats = on || statsEnv(); }
@@ -5151,7 +5193,7 @@ index 0ec1bf2..9ee1b3e 100644
  
  }  // extern "C"
  
-@@ -3059,8 +4022,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
+@@ -3059,8 +4025,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
      }
  }
  
@@ -6071,7 +6113,7 @@ index 0000000..d6adfd5
 +    return s;
 +}
 diff --git a/platform/gx/src/gx_texture.cpp b/platform/gx/src/gx_texture.cpp
-index 871d672..5a94a87 100644
+index 871d672..0c7604b 100644
 --- a/platform/gx/src/gx_texture.cpp
 +++ b/platform/gx/src/gx_texture.cpp
 @@ -11,6 +11,9 @@
@@ -6137,7 +6179,15 @@ index 871d672..5a94a87 100644
      drainDeletedCopies();
      auto it = s_copies.find(addr);
      if (it != s_copies.end() && it->second.tex != tex) {
-@@ -340,6 +362,7 @@ void textureCpuWrote(const void* p, uint32_t size) {
+@@ -314,6 +336,7 @@ void efbCopyRegister(const void* addr, unsigned tex, int w, int h, uint32_t fmt)
+ void efbCopySetBytes(const void* addr, uint32_t bytes) {
+     auto it = s_copies.find(addr);
+     if (it != s_copies.end()) it->second.bytes = bytes;
++    markTexturePages(addr, bytes);
+ }
+ 
+ // The CPU wrote [p, p + size) (DCFlushRange/DCStoreRange): RAM is the truth
+@@ -340,6 +363,7 @@ void textureCpuWrote(const void* p, uint32_t size) {
          if (it->second.bytes && a < hi && a + it->second.bytes > lo) {
              s_deadCopyTex.push_back(it->second.tex);
              it = s_copies.erase(it);
@@ -6145,7 +6195,7 @@ index 871d672..5a94a87 100644
          } else {
              ++it;
          }
-@@ -631,7 +654,54 @@ static GLuint overrideTexture(const uint8_t* ptr, int map, uint32_t w, uint64_t
+@@ -631,7 +655,54 @@ static GLuint overrideTexture(const uint8_t* ptr, int map, uint32_t w, uint64_t
      return o.tex;
  }
  
@@ -6200,7 +6250,15 @@ index 871d672..5a94a87 100644
      drainDeletedCopies();
      uint32_t mode0 = g.bp[bpTexReg(BP_TX_MODE0, map)];
      uint32_t mode1 = g.bp[bpTexReg(BP_TX_MODE1, map)];
-@@ -701,11 +771,13 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -691,6 +762,7 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+         glGenTextures(1, &e.tex);
+         upload = true;
+         s_ranges.emplace_back(reinterpret_cast<uintptr_t>(ptr), &e);
++        markTexturePages(ptr, total);  // before its first hash: later flushes there reach it
+         s_rangesSorted = false;
+         if (total > s_maxBytes) s_maxBytes = total;
+     }
+@@ -701,11 +773,13 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
      if (e.checkedGen != s_gen && e.checkedGen != 0 && !upload && trustWriteStamps() && !e.hashAlways &&
          e.bytes == total && unwrittenSince(ptr, total, e.checkedClock)) {
          unwritten = true;
@@ -6214,7 +6272,7 @@ index 871d672..5a94a87 100644
          e.checkedClock = writeClock();
          e.checkedFrame = g_displayFrames;
          uint64_t dh = hashBytes(ptr, total);
-@@ -743,11 +815,41 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -743,11 +817,41 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
          uint32_t pw = w, ph = h;
          float mipDiff = 0.0f;
          std::vector<float> coverage;  // for the replacement's levels (hiresNoteOriginal)
@@ -6257,7 +6315,7 @@ index 871d672..5a94a87 100644
              if (!e.hires.empty()) coverage.push_back(alphaCoverage(s_decodeBuf.data(), size_t(lw) * lh));
              if (l > 0) mipDiff += mipLevelDiff(s_prevLevelBuf.data(), pw, ph, s_decodeBuf.data(), lw, lh);
              s_prevLevelBuf.swap(s_decodeBuf);
-@@ -757,6 +859,29 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -757,6 +861,29 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
              lw = lw > 1 ? lw / 2 : 1;
              lh = lh > 1 ? lh / 2 : 1;
          }
@@ -6287,7 +6345,7 @@ index 871d672..5a94a87 100644
          e.arbitraryMips = levels > 1 && mipDiff / float(levels - 1) > kArbitraryMipThreshold;
          hiresNoteOriginal(e.hires, std::move(coverage));
          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-@@ -793,6 +918,7 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -793,6 +920,7 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
  }  // namespace gx
  
  extern "C" void GXPC_SetTextureOverride(const void* data, size_t bytes, const uint8_t* rgba, int w, int h) {
@@ -6295,7 +6353,7 @@ index 871d672..5a94a87 100644
      if (!data) return;
      std::lock_guard<std::mutex> hold(gx::s_overrideMu);
      auto it = gx::s_overrides.find(data);
-@@ -815,6 +941,7 @@ extern "C" void GXPC_SetTextureOverride(const void* data, size_t bytes, const ui
+@@ -815,6 +943,7 @@ extern "C" void GXPC_SetTextureOverride(const void* data, size_t bytes, const ui
  }
  
  extern "C" void GXPC_ClearTextureOverrides(void) {
@@ -6642,7 +6700,7 @@ index b3a27d9..2ffd5fe 100644
  	localtime_r(&now, &lt);
  	s64 local = (s64)now + lt.tm_gmtoff - 946684800LL;
 diff --git a/platform/os/os_thread.cpp b/platform/os/os_thread.cpp
-index 61b058a..afcff3b 100644
+index 61b058a..418cb95 100644
 --- a/platform/os/os_thread.cpp
 +++ b/platform/os/os_thread.cpp
 @@ -16,10 +16,18 @@
@@ -6755,7 +6813,7 @@ index 61b058a..afcff3b 100644
  namespace {
  
  struct Host {
-@@ -42,6 +134,10 @@ struct Host {
+@@ -42,16 +134,87 @@ struct Host {
  	u64 last_ran;
  	unsigned spin_misses; // switches in a row whose spin ran out before the turn came
  	unsigned spin_skips;  // switches that did not spin since the last that did
@@ -6766,7 +6824,18 @@ index 61b058a..afcff3b 100644
  };
  
  pthread_mutex_t g_cpu = PTHREAD_MUTEX_INITIALIZER;
-@@ -52,6 +148,65 @@ OSThread g_default_thread;
+ pthread_cond_t g_idle_cv = PTHREAD_COND_INITIALIZER;
++// Hosts waiting on g_idle_cv: a kick signals it only then (a signal is a
++// system call, and the sound kicks a few thousand times a second)
++std::atomic<int> g_idle_waiting(0);
++// SMS_GX_ZONES=1 (sms-vita's measurement runs): the interrupt checks time
++// their turns and the kicks' waits; otherwise they read no clock
++bool g_irq_timing = false;
++// An idle wait of at most 1 ms for a kick (g_cpu held).
++void idle_wait(const struct timespec& ts);
+ OSThread* g_cur;
+ std::atomic<OSThread*> g_cur_spin; // g_cur, for threads spinning without g_cpu
+ OSThread g_default_thread;
  std::map<OSThread*, Host*> g_hosts;
  std::vector<OSThread*> g_threads;
  u64 g_switch_seq;
@@ -6832,7 +6901,7 @@ index 61b058a..afcff3b 100644
  bool g_irq_enabled = true;
  bool g_in_irq;
  bool g_need_resched;
-@@ -227,11 +382,27 @@ static inline void cpu_relax()
+@@ -227,11 +390,27 @@ static inline void cpu_relax()
  // answer) goes straight to sleep, trying a spin again every 16th switch:
  // spinning there only burns power, which a handheld's GPU shares.
  const u64 kSpinNs = 100000;
@@ -6861,7 +6930,7 @@ index 61b058a..afcff3b 100644
  	for (int i = 1;; i++) {
  		if (g_cur_spin.load(std::memory_order_acquire) == self)
  			return true;
-@@ -241,10 +412,180 @@ bool spin_for_turn(OSThread* self)
+@@ -241,10 +420,180 @@ bool spin_for_turn(OSThread* self)
  	}
  }
  
@@ -7042,7 +7111,7 @@ index 61b058a..afcff3b 100644
  	Host* hs = self ? host_of(self) : NULL;
  	if (hs)
  		hs->irq_enabled = g_irq_enabled;
-@@ -297,7 +638,9 @@ void switch_to(OSThread* self, OSThread* next, bool exiting)
+@@ -297,7 +646,9 @@ void switch_to(OSThread* self, OSThread* next, bool exiting)
  	}
  	if (g_cur != self) {
  		pthread_mutex_unlock(&g_cpu);
@@ -7053,7 +7122,7 @@ index 61b058a..afcff3b 100644
  			hs->spin_skips = 0;
  			hs->spin_misses = spin_for_turn(self) ? 0 : hs->spin_misses + 1;
  		}
-@@ -323,6 +666,7 @@ void switch_to(OSThread* self, OSThread* next, bool exiting)
+@@ -323,6 +674,7 @@ void switch_to(OSThread* self, OSThread* next, bool exiting)
  		pthread_cond_wait(&hs->cv, &g_cpu);
  	}
  	g_irq_enabled = hs->irq_enabled;
@@ -7061,7 +7130,7 @@ index 61b058a..afcff3b 100644
  }
  
  // Wall time with no runnable game thread (the overlay's frame breakdown).
-@@ -338,6 +682,7 @@ double mono_seconds()
+@@ -338,6 +690,7 @@ double mono_seconds()
  // Blocks in the idle loop while nothing is runnable.
  void reschedule(bool yield)
  {
@@ -7069,7 +7138,16 @@ index 61b058a..afcff3b 100644
  	OSThread* self = g_cur;
  	OSThread* next;
  	double idle_from = 0;
-@@ -395,10 +740,29 @@ void lower_restore()
+@@ -359,7 +712,7 @@ void reschedule(bool yield)
+ 			ts.tv_sec++;
+ 			ts.tv_nsec -= 1000000000;
+ 		}
+-		pthread_cond_timedwait(&g_idle_cv, &g_cpu, &ts);
++		idle_wait(ts);
+ 	}
+ 	if (idle_from != 0)
+ 		g_idle_seconds += mono_seconds() - idle_from;
+@@ -395,10 +748,29 @@ void lower_restore()
  	g_lower_self = NULL;
  }
  
@@ -7099,7 +7177,7 @@ index 61b058a..afcff3b 100644
  	if (g_lower_self && mono_seconds() >= g_lower_until)
  		lower_restore();
  	g_in_irq = true;
-@@ -413,9 +777,41 @@ void deliver_irqs()
+@@ -413,9 +785,41 @@ void deliver_irqs()
  	g_in_irq = false;
  }
  
@@ -7141,7 +7219,7 @@ index 61b058a..afcff3b 100644
  	OSThread* self = (OSThread*)p;
  	pthread_mutex_lock(&g_cpu);
  	Host* h = host_of(self);
-@@ -427,6 +823,7 @@ void* host_entry(void* p)
+@@ -427,6 +831,7 @@ void* host_entry(void* p)
  		}
  	}
  	g_irq_enabled = true;
@@ -7149,19 +7227,35 @@ index 61b058a..afcff3b 100644
  	void* ret = h->func(h->arg);
  	OSExitThread((OSThread*)ret);
  	return NULL;
-@@ -447,6 +844,11 @@ Host* new_host()
+@@ -445,10 +850,26 @@ Host* new_host()
+ // ---------------------------------------------------------------------------
+ // Interrupt plumbing used by the other platform modules.
  
++namespace {
++void idle_wait(const struct timespec& ts)
++{
++	g_idle_waiting.fetch_add(1);
++	if (g_irq_kicks.load() == 0)  // a kick that saw no waiter is seen here
++		pthread_cond_timedwait(&g_idle_cv, &g_cpu, &ts);
++	g_idle_waiting.fetch_sub(1);
++}
++} // namespace
++
  extern "C" void port_irq_kick(void)
  {
-+	if (sms_vita_prof_now && g_kick_at.load(std::memory_order_relaxed) == 0) {
++	if (g_irq_timing && sms_vita_prof_now && g_kick_at.load(std::memory_order_relaxed) == 0) {
 +		unsigned long long zero = 0;
 +		if (g_kick_at.compare_exchange_strong(zero, sms_vita_prof_now(), std::memory_order_relaxed))
 +			g_kick_ra = g_check_ra;
 +	}
  	g_irq_kicks.fetch_add(1);
- 	pthread_cond_signal(&g_idle_cv);
+-	pthread_cond_signal(&g_idle_cv);
++	if (g_idle_waiting.load() != 0)
++		pthread_cond_signal(&g_idle_cv);
  }
-@@ -467,15 +869,33 @@ void port_irq_run_now(std::function<void()> fn)
+ 
+ extern "C" void port_irq_add_source(port_irq_poll_fn fn) { g_sources.push_back(fn); }
+@@ -467,15 +888,38 @@ void port_irq_run_now(std::function<void()> fn)
  		preempt_check();
  }
  
@@ -7183,6 +7277,11 @@ index 61b058a..afcff3b 100644
  		return;
  	if (g_irq_kicks.load() == 0 && g_deferred.empty())
  		return;
++	if (!g_irq_timing) {
++		deliver_irqs();
++		preempt_check();
++		return;
++	}
 +	const unsigned long long t0 = sms_vita_prof_now ? sms_vita_prof_now() : 0;
  	deliver_irqs();
  	if (g_need_resched || true)
@@ -7195,10 +7294,14 @@ index 61b058a..afcff3b 100644
  }
  
  // For crash reports: every emulated thread, read without the CPU lock (the
-@@ -548,6 +968,21 @@ extern "C" void port_os_threads_init(void)
+@@ -548,6 +992,25 @@ extern "C" void port_os_threads_init(void)
  	g_cur            = t;
  	g_cur_spin.store(t);
  	__gCurrentThread = t;
++	{
++		const char* z = getenv("SMS_GX_ZONES");
++		g_irq_timing  = z && z[0] == '1';
++	}
 +#ifdef PORT_HAVE_FIBERS
 +	{
 +		const char* e = getenv("SMS_VITA_FIBERS");
@@ -7217,7 +7320,7 @@ index 61b058a..afcff3b 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -564,7 +999,8 @@ extern "C" BOOL OSEnableInterrupts(void)
+@@ -564,7 +1027,8 @@ extern "C" BOOL OSEnableInterrupts(void)
  {
  	BOOL old      = g_irq_enabled;
  	g_irq_enabled = true;
@@ -7227,7 +7330,7 @@ index 61b058a..afcff3b 100644
  	return old;
  }
  
-@@ -572,8 +1008,9 @@ extern "C" BOOL OSRestoreInterrupts(BOOL level)
+@@ -572,8 +1036,9 @@ extern "C" BOOL OSRestoreInterrupts(BOOL level)
  {
  	BOOL old      = g_irq_enabled;
  	g_irq_enabled = level != 0;
@@ -7238,7 +7341,7 @@ index 61b058a..afcff3b 100644
  	return old;
  }
  
-@@ -620,6 +1057,13 @@ extern "C" void port_os_run_lower(double seconds)
+@@ -620,6 +1085,13 @@ extern "C" void port_os_run_lower(double seconds)
  		lower_restore();
  }
  
@@ -7252,7 +7355,7 @@ index 61b058a..afcff3b 100644
  extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, void* stack, u32 stackSize,
                                OSPriority prio, u16 attr)
  {
-@@ -646,6 +1090,7 @@ extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, vo
+@@ -646,6 +1118,7 @@ extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, vo
  		// Retire it and give the new incarnation a Host of its own.
  		h->cancelled = true;
  		pthread_cond_signal(&h->cv);
@@ -7260,7 +7363,16 @@ index 61b058a..afcff3b 100644
  		h          = new_host();
  		g_hosts[t] = h;
  	}
-@@ -699,6 +1144,7 @@ extern "C" void OSCancelThread(OSThread* t)
+@@ -680,7 +1153,7 @@ extern "C" void OSExitThread(OSThread* valArg)
+ 		struct timespec ts;
+ 		clock_gettime(CLOCK_REALTIME, &ts);
+ 		ts.tv_nsec = (ts.tv_nsec + 1000000) % 1000000000;
+-		pthread_cond_timedwait(&g_idle_cv, &g_cpu, &ts);
++		idle_wait(ts);
+ 	}
+ 	switch_to(self, next, true);
+ }
+@@ -699,6 +1172,7 @@ extern "C" void OSCancelThread(OSThread* t)
  		h->cancelled = true;
  		if (h->started)
  			pthread_cond_signal(&h->cv);
@@ -7268,7 +7380,7 @@ index 61b058a..afcff3b 100644
  	}
  	OSWakeupThread(&t->queueJoin);
  }
-@@ -910,3 +1356,51 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
+@@ -910,3 +1384,51 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
  extern "C" void OSSignalCond(OSCond* c) { OSWakeupThread(&c->queue); }
  
  extern "C" double port_idle_seconds(void) { return g_idle_seconds; }
