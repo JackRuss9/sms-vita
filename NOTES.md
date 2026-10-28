@@ -709,3 +709,17 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   maximum, so the perf report now has a "sound:" line: dry spells (count,
   total, longest) and the longest wait from an interrupt kick to its
   delivery, with the thread that held the CPU meanwhile.
+- Sound gap report, first run (4a2cb86): the waves of the intro camera
+  ran dry 36 times in 5 s (291 ms, longest 18 ms), the Shine 48 and 73
+  times (up to 1 s in 5 s, longest 46 ms), while the longest wait for an
+  interrupt stayed ~16-30 ms, every report, all on the main thread. Each
+  17.5 ms block of sound is 7 subframes, each a round trip through the
+  emulated CPU (the mixer renders, the audio thread updates the channels at
+  its next turn), so a turn every ~2.5 ms is needed; the game's logic
+  phases make no GX calls and so offer no check points. Now an interrupt
+  check follows every JDrama object's perform (the object-timer hook,
+  decomp patch 97): testing menu SOUND CHECKS IN OBJECTS (live, on;
+  SMS_VITA_OBJ_IRQ). The "sound:" line also gives the check points the
+  longest wait ran between (from, to).
+- Frame rate: the Vita build keeps SMS_FRAME_RATE=30 (the game's own; the
+  port's 60 runs the logic twice as often, and the Vita cannot hold it).

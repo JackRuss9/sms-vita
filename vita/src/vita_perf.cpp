@@ -20,7 +20,7 @@ extern "C" unsigned long long sms_vita_prof_now(void);  // below
 // sms-port os_thread.cpp: per game thread (entry function; 1 = the main thread) its running time and turns
 extern "C" int port_os_thread_times(void** funcs, unsigned long long* run_us, unsigned* turns, int max,
                                     unsigned long long* handoff_us, unsigned* handoffs);
-extern "C" unsigned long long port_os_irq_wait_max(void** func);           // sms-port os_thread.cpp
+extern "C" unsigned long long port_os_irq_wait_max(void** func, void** from, void** to);           // sms-port os_thread.cpp
 extern "C" unsigned port_audio_dry_stats(unsigned* total_ms, unsigned* longest_ms);  // sms-port ai.cpp
 extern "C" float GXPC_GetScale(void);
 // The graphics layer's own timers (sms-port platform/gx, gx_pc.h).
@@ -335,14 +335,14 @@ int report_thread(SceSize, void*)
 			}
 		}
 		{  // the sound: gaps in the output, and the longest wait for its turn
-			void* wf = nullptr;
-			const unsigned long long wmax = port_os_irq_wait_max(&wf);
+			void *wf = nullptr, *wa = nullptr, *wb = nullptr;
+			const unsigned long long wmax = port_os_irq_wait_max(&wf, &wa, &wb);
 			unsigned dryMs = 0, dryLongest = 0;
 			const unsigned dry = port_audio_dry_stats(&dryMs, &dryLongest);
 			fprintf(stderr,
 			        "[vita] sound: ran dry x%u (%u ms in all, longest %u ms); longest wait for an interrupt %.1f ms "
-			        "(thread %p running)\n",
-			        dry, dryMs, dryLongest, wmax / 1000.0, wf);
+			        "(thread %p running, from %p to %p)\n",
+			        dry, dryMs, dryLongest, wmax / 1000.0, wf, wa, wb);
 		}
 		{  // the object timers' busiest classes (SMS_GX_ZONES=1)
 			static ObjStat snap[kObjSlots];
@@ -464,7 +464,20 @@ extern "C" int sms_vita_obj_begin(const void* obj)
 		st->calls++;
 	return 1;
 }
+extern "C" int sms_vita_obj_irq;  // vita_menu.cpp: SOUND CHECKS IN OBJECTS
+extern "C" void port_irq_check(void);  // sms-port os_thread.cpp
+
+static void objAccrueEnd(int token);
 extern "C" void sms_vita_obj_end(int token)
+{
+	objAccrueEnd(token);
+	// an interrupt check point after each object's perform: the sound's turns
+	// otherwise wait through the game's logic, which makes no GX calls
+	if (sms_vita_obj_irq)
+		port_irq_check();
+}
+
+static void objAccrueEnd(int token)
 {
 	if (!token || g_objDepth <= 0)
 		return;
