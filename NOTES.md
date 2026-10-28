@@ -850,3 +850,11 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   ~15 geometry, ~20 per-pixel fixed, ~27 TEV and textures.
 - BILINEAR MIPS (testing menu, next start, off; SMS_VITA_BILINEAR_MIPS):
   trilinear samplers read the nearer mip level only.
+- Gelato at 87% with BILINEAR MIPS (4ed4e91, zones on): 11.6-11.8 fps,
+  GPU ~50 ms but the render thread 100% busy at ~85 ms a frame: there the
+  render thread is the limit (J3D 55 ms; dl replay 13 ms for ~950 state
+  replays; 46k BP, 23k CP, 57k XF words a frame). The user saw no
+  artefact from BILINEAR MIPS.
+- State replays: a BP op of a register with no side effects (bpPlain) whose
+  value the register already holds is skipped in dlReplayState before
+  calling writeBP. Zone count "BP writes skipped".
