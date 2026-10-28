@@ -723,3 +723,16 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   longest wait ran between (from, to).
 - Frame rate: the Vita build keeps SMS_FRAME_RATE=30 (the game's own; the
   port's 60 runs the logic twice as often, and the Vita cannot hold it).
+- SOUND CHECKS IN OBJECTS (c250734): the intro camera's waves no longer ran
+  dry (0, was 36 in 5 s; longest wait 2.7 ms, was 16). At the Shine the
+  waits stayed short (<= 11 ms) yet it ran dry 42 times in 5 s (527 ms,
+  longest 14), with the DSP mixer thread at 76% of a core (25-35%
+  otherwise): the mix itself is now the limit there. Its volume ramp
+  divided per sample, voice and send ((tgt - cur) * (k + 1) / n), and the
+  Vita's Cortex-A9 has no divide instruction (a library call each). Now
+  stepped with a quotient and remainder (exact, same truncation); constant
+  volumes skip the ramp; the ADPCM decoder looks up ARAM once per 16-sample
+  frame, not per sample; the FX delay lines wrap without a modulo per
+  sample. Checked bit-exact against the old mixer on 20000 randomized
+  subframes (all source types, sends, auto mixer, stops, FX lines) and with
+  tests/mixer_regression.

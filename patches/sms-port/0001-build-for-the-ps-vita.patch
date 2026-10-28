@@ -1033,6 +1033,92 @@ index 65b07f9..84d1782 100644
  
  #ifdef SMS_AUDIO_DSP_HLE
  // SDK surface (replaces the handshake-only fake in platform/misc/sdk_data.cpp).
+diff --git a/platform/audio/dsp_mixer.cpp b/platform/audio/dsp_mixer.cpp
+index 2ea5576..be6d468 100644
+--- a/platform/audio/dsp_mixer.cpp
++++ b/platform/audio/dsp_mixer.cpp
+@@ -149,6 +149,8 @@ struct Decoder {
+ 	int16_t win[4];   // x[n-1], x[n], x[n+1], x[n+2]
+ 	uint32_t frac;    // Q16 position between win[1] and win[2]
+ 	uint32_t phase;   // oscillators: Q22 position in the period
++	uint32_t paddr;   // ADPCM: the ARAM address of the frame in `pframe` (+1; 0 = none)
++	const uint8_t* pframe;
+ };
+ 
+ struct State {
+@@ -226,7 +228,13 @@ int32_t decode_at(Decoder& d, const Voice& v)
+ 		// 16 signed 4-bit (9-byte frames) or 2-bit (5-byte frames) residuals.
+ 		const uint32_t fbytes = v.sourceType;
+ 		uint32_t f            = i >> 4;
+-		const uint8_t* p      = aram(v.base + f * fbytes);
++		const uint32_t addr   = v.base + f * fbytes;
++		// one ARAM look-up per 16-sample frame, not per sample
++		if (d.paddr != addr + 1) {
++			d.pframe = aram(addr);
++			d.paddr  = addr + 1;
++		}
++		const uint8_t* p = d.pframe;
+ 		if (!p)
+ 			return 0;
+ 		int k = i & 15, r;
+@@ -400,8 +408,26 @@ void mix_slot(int32_t* bus, const int32_t* src, int n, int32_t cur, int32_t tgt,
+ {
+ 	if (cur == 0 && tgt == 0)
+ 		return;
++	if (cur == tgt) {
++		for (int k = 0; k < n; k++)
++			bus[k] += (int32_t)(((int64_t)src[k] * cur) >> shift);
++		return;
++	}
++	// vol = cur + (tgt - cur) * (k + 1) / n, truncated toward zero as C
++	// divides, stepped without a division per sample (the Vita's CPU has no
++	// divide instruction: this was most of the mixer's time)
++	const int32_t d  = tgt - cur;
++	const int32_t ad = d < 0 ? -d : d;
++	const int32_t q0 = ad / n, r0 = ad % n;
++	int32_t q = 0, r = 0;
+ 	for (int k = 0; k < n; k++) {
+-		int32_t vol = cur + (tgt - cur) * (k + 1) / n;
++		q += q0;
++		r += r0;
++		if (r >= n) {
++			r -= n;
++			q++;
++		}
++		const int32_t vol = d < 0 ? cur - q : cur + q;
+ 		bus[k] += (int32_t)(((int64_t)src[k] * vol) >> shift);
+ 	}
+ }
+@@ -542,8 +568,12 @@ void prepare_fx(int n)
+ 			continue;
+ 		int32_t window[kMaxN + 8];
+ 		memcpy(window, g.fxHist[i], sizeof g.fxHist[i]);
+-		for (int k = 0; k < n; k++)
+-			window[k + 8] = delay[(g.fxPos[i] + k) % len];
++		uint32_t at = g.fxPos[i] % len;
++		for (int k = 0; k < n; k++) {
++			window[k + 8] = delay[at];
++			if (++at == len)
++				at = 0;
++		}
+ 		memcpy(g.fxHist[i], window + n, sizeof g.fxHist[i]);
+ 		// The history is chronological. Mode bit 0 filters the return; bit
+ 		// 1 filters the feedback after the return has been mixed.
+@@ -582,8 +612,12 @@ void finish_fx(int n)
+ 		int16_t* delay = fx_memory(f, len);
+ 		if (!delay)
+ 			continue;
+-		for (int k = 0; k < n; k++)
+-			delay[(g.fxPos[i] + k) % len] = (int16_t)sat16(g.bus[3 + i][k]);
++		uint32_t at = g.fxPos[i] % len;
++		for (int k = 0; k < n; k++) {
++			delay[at] = (int16_t)sat16(g.bus[3 + i][k]);
++			if (++at == len)
++				at = 0;
++		}
+ 		g.fxPos[i] = (g.fxPos[i] + n) % len;
+ 	}
+ }
 diff --git a/platform/gx/CMakeLists.txt b/platform/gx/CMakeLists.txt
 index 1cc2e06..b0b39db 100644
 --- a/platform/gx/CMakeLists.txt
