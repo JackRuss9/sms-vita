@@ -781,3 +781,15 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
 - Also seen: J3D's matrix math (mtx_host's paired-single emulation:
   gMTXConcat, gJ3DWeightEnvelopeMix, gJ3DPSCalcInverseTranspose) and the
   game's hit checks (TObjHitCheck) are the next game-thread items.
+- Result (419933e, fibers on): the main thread dropped from ~98% to ~88%
+  busy at the statue and Gelato, now render-bound there (statue 17.0-17.4,
+  Gelato 15.3-15.6, render thread 98-100%). The sea, main-thread bound,
+  rose from 22-23 to 24.4-26.4 fps, and 27.0-27.6 with LEAN IRQ CHECKS on
+  (no change at the render-bound spots). With lean checks on, a Shine ran
+  dry 8 times in 5 s (74 ms, longest 23 ms; the mixer at 60%), unnoticed.
+- Render thread: textures were re-hashed every 8 frames (kRecheckFrames,
+  ~150 KiB a frame) and lists with their arrays every 30 (~270 KiB): now
+  64 and 120. A texture unit's bind memo now survives the per-frame gen
+  bump (GXInvalidateTexAll): it re-checks the entry's write stamps and
+  re-hash window directly instead of the full path's three hash-map
+  look-ups and sampler bind.

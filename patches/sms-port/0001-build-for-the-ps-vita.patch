@@ -2557,7 +2557,7 @@ index 0000000..9f99618
 +    gx::dcGetTimes(busy, wait, megabytes, syncs);
 +}
 diff --git a/platform/gx/src/gx_fifo.cpp b/platform/gx/src/gx_fifo.cpp
-index 2f9d083..dc261de 100644
+index 2f9d083..9f82563 100644
 --- a/platform/gx/src/gx_fifo.cpp
 +++ b/platform/gx/src/gx_fifo.cpp
 @@ -15,6 +15,12 @@
@@ -2862,6 +2862,15 @@ index 2f9d083..dc261de 100644
  };
  // The entries (stable addresses) and an open-addressing index of them by
  // list address (a thousand lookups a frame).
+@@ -1087,7 +1246,7 @@ static uint32_t s_dlLo[16], s_dlHi[16], s_dlElem[16];  // while recording: index
+ FILE* traceFile();
+ 
+ // Lists are compared by hash at least this often (texture data: kRecheckFrames).
+-enum { kDlRecheckFrames = 30 };
++enum { kDlRecheckFrames = 120 };  // was 30: ~270 KiB of list and array hashing a frame on the Vita
+ 
+ static bool dlCacheEnabled() {
+     static int on = -1;
 @@ -1134,7 +1293,10 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
      }
  }
@@ -3239,10 +3248,10 @@ index 393b8f9..96571bd 100644
  }
  
 diff --git a/platform/gx/src/gx_internal.h b/platform/gx/src/gx_internal.h
-index 2c62b5e..dee70eb 100644
+index 2c62b5e..fa5046c 100644
 --- a/platform/gx/src/gx_internal.h
 +++ b/platform/gx/src/gx_internal.h
-@@ -108,6 +108,10 @@ uint32_t writeClock();
+@@ -108,8 +108,12 @@ uint32_t writeClock();
  // value). Caches still compare by hash every kRecheckFrames frames, for
  // writes nothing reported, and always with trustWriteStamps() false.
  bool unwrittenSince(const void* p, size_t n, uint32_t since);
@@ -3251,8 +3260,11 @@ index 2c62b5e..dee70eb 100644
 +void markTexturePages(const void* p, size_t n);
 +bool texturePagesTouched(const void* p, size_t n);
  bool trustWriteStamps();
- enum { kRecheckFrames = 8 };
+-enum { kRecheckFrames = 8 };
++enum { kRecheckFrames = 64 };  // was 8: ~150 KiB of texture hashing a frame on the Vita
  extern uint32_t g_displayFrames;  // display copies so far
+ extern double g_presentWaited, g_presentDrain;  // gx_render.cpp, GXPC_GetTimes
+ extern bool g_defaultArrayBE;
 @@ -126,12 +130,51 @@ void resetState();
  
  // Command-stream parsing.  Big-endian bytes.
@@ -6113,7 +6125,7 @@ index 0000000..d6adfd5
 +    return s;
 +}
 diff --git a/platform/gx/src/gx_texture.cpp b/platform/gx/src/gx_texture.cpp
-index 871d672..0c7604b 100644
+index 871d672..a3b6411 100644
 --- a/platform/gx/src/gx_texture.cpp
 +++ b/platform/gx/src/gx_texture.cpp
 @@ -11,6 +11,9 @@
@@ -6195,7 +6207,7 @@ index 871d672..0c7604b 100644
          } else {
              ++it;
          }
-@@ -631,7 +655,54 @@ static GLuint overrideTexture(const uint8_t* ptr, int map, uint32_t w, uint64_t
+@@ -631,7 +655,70 @@ static GLuint overrideTexture(const uint8_t* ptr, int map, uint32_t w, uint64_t
      return o.tex;
  }
  
@@ -6208,25 +6220,40 @@ index 871d672..0c7604b 100644
 +struct BindMemo {
 +    uint32_t mode0, mode1, img0, gen, epoch;
 +    const uint8_t* ptr;
++    TexEntry* entry;  // a plain cached texture's entry (else null): re-checked in a new gen without the look-ups
 +    GLuint tex, sampler;
 +    float w, h;
 +    bool valid;
 +};
 +static BindMemo s_bindMemo[8];
++static TexEntry* s_fullEntry;  // set by bindTextureMapFull when it bound a plain cached texture
 +
  unsigned bindTextureMap(int map, float* outW, float* outH) {
 +    const uint32_t mode0 = g.bp[bpTexReg(BP_TX_MODE0, map)], mode1 = g.bp[bpTexReg(BP_TX_MODE1, map)],
 +                   img0 = g.bp[bpTexReg(BP_TX_IMAGE0, map)];
 +    const uint8_t* ptr = g.texImage[map];
 +    BindMemo& m = s_bindMemo[map];
-+    if (m.valid && m.gen == s_gen && m.epoch == s_texEpoch && m.ptr == ptr && m.mode0 == mode0 && m.mode1 == mode1 &&
-+        m.img0 == img0 && s_deadCopyTex.empty()) {
++    bool memo = m.valid && m.epoch == s_texEpoch && m.ptr == ptr && m.mode0 == mode0 && m.mode1 == mode1 &&
++                m.img0 == img0 && s_deadCopyTex.empty();
++    if (memo && m.gen != s_gen) {
++        // a new gen (GXInvalidateTexAll, every frame): the same check the full
++        // path makes (write stamps, the periodic re-hash), without its look-ups
++        TexEntry* e = m.entry;
++        memo = e && trustWriteStamps() && !e->hashAlways && e->checkedGen != 0 &&
++               g_displayFrames - e->checkedFrame < kRecheckFrames && unwrittenSince(ptr, e->bytes, e->checkedClock);
++        if (memo) {
++            e->checkedGen = s_gen;
++            m.gen = s_gen;
++        }
++    }
++    if (memo) {
 +        *outW = m.w;
 +        *outH = m.h;
 +        glcBindTexture(map, m.tex);
 +        glcBindSampler(map, m.sampler);
 +        return m.tex;
 +    }
++    s_fullEntry = nullptr;
 +    const unsigned tex = bindTextureMapFull(map, outW, outH);
 +    const uint32_t fmt = (img0 >> 20) & 15;
 +    const bool palette = fmt == 8 || fmt == 9 || fmt == 10;
@@ -6239,6 +6266,7 @@ index 871d672..0c7604b 100644
 +    m.gen = s_gen;
 +    m.epoch = s_texEpoch;
 +    m.tex = tex;
++    m.entry = s_fullEntry;
 +    m.sampler = g_glc.sampler[map];
 +    m.w = *outW;
 +    m.h = *outH;
@@ -6250,7 +6278,7 @@ index 871d672..0c7604b 100644
      drainDeletedCopies();
      uint32_t mode0 = g.bp[bpTexReg(BP_TX_MODE0, map)];
      uint32_t mode1 = g.bp[bpTexReg(BP_TX_MODE1, map)];
-@@ -691,6 +762,7 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -691,6 +778,7 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
          glGenTextures(1, &e.tex);
          upload = true;
          s_ranges.emplace_back(reinterpret_cast<uintptr_t>(ptr), &e);
@@ -6258,7 +6286,7 @@ index 871d672..0c7604b 100644
          s_rangesSorted = false;
          if (total > s_maxBytes) s_maxBytes = total;
      }
-@@ -701,11 +773,13 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -701,11 +789,13 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
      if (e.checkedGen != s_gen && e.checkedGen != 0 && !upload && trustWriteStamps() && !e.hashAlways &&
          e.bytes == total && unwrittenSince(ptr, total, e.checkedClock)) {
          unwritten = true;
@@ -6272,7 +6300,7 @@ index 871d672..0c7604b 100644
          e.checkedClock = writeClock();
          e.checkedFrame = g_displayFrames;
          uint64_t dh = hashBytes(ptr, total);
-@@ -743,11 +817,41 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -743,11 +833,41 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
          uint32_t pw = w, ph = h;
          float mipDiff = 0.0f;
          std::vector<float> coverage;  // for the replacement's levels (hiresNoteOriginal)
@@ -6315,7 +6343,7 @@ index 871d672..0c7604b 100644
              if (!e.hires.empty()) coverage.push_back(alphaCoverage(s_decodeBuf.data(), size_t(lw) * lh));
              if (l > 0) mipDiff += mipLevelDiff(s_prevLevelBuf.data(), pw, ph, s_decodeBuf.data(), lw, lh);
              s_prevLevelBuf.swap(s_decodeBuf);
-@@ -757,6 +861,29 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -757,6 +877,29 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
              lw = lw > 1 ? lw / 2 : 1;
              lh = lh > 1 ? lh / 2 : 1;
          }
@@ -6345,7 +6373,14 @@ index 871d672..0c7604b 100644
          e.arbitraryMips = levels > 1 && mipDiff / float(levels - 1) > kArbitraryMipThreshold;
          hiresNoteOriginal(e.hires, std::move(coverage));
          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-@@ -793,6 +920,7 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -787,12 +930,14 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+         }
+     }
+     glcBindSampler(map, samplerFor(mode0, mode1, levels, -1, e.arbitraryMips));
++    s_fullEntry = &e;
+     return e.tex;
+ }
+ 
  }  // namespace gx
  
  extern "C" void GXPC_SetTextureOverride(const void* data, size_t bytes, const uint8_t* rgba, int w, int h) {
@@ -6353,7 +6388,7 @@ index 871d672..0c7604b 100644
      if (!data) return;
      std::lock_guard<std::mutex> hold(gx::s_overrideMu);
      auto it = gx::s_overrides.find(data);
-@@ -815,6 +943,7 @@ extern "C" void GXPC_SetTextureOverride(const void* data, size_t bytes, const ui
+@@ -815,6 +960,7 @@ extern "C" void GXPC_SetTextureOverride(const void* data, size_t bytes, const ui
  }
  
  extern "C" void GXPC_ClearTextureOverrides(void) {
