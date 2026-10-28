@@ -195,7 +195,7 @@ static void set_cheats()
 	sms_vita_thread_layout = env_int("SMS_VITA_THREAD_LAYOUT", 1);
 	if (sms_vita_thread_layout < 0 || sms_vita_thread_layout > 3)
 		sms_vita_thread_layout = 0;
-	sms_vita_fibers = env_int("SMS_VITA_FIBERS", 0) != 0;
+	sms_vita_fibers = env_int("SMS_VITA_FIBERS", 1) != 0;
 	sms_vita_direct_draw = env_int("SMS_VITA_DIRECT_DRAW", 1) != 0;
 	sms_vita_dl_reuse = env_int("SMS_VITA_DL_REUSE", 1) != 0;
 	sms_vita_mat_dl = env_int("SMS_VITA_MAT_DL_REUSE", 0) != 0;

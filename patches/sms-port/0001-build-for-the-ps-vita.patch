@@ -727,7 +727,7 @@ index 92fc44f..24d98c5 100644
  
  #include <stdio.h>
 diff --git a/platform/audio/ai.cpp b/platform/audio/ai.cpp
-index c85815a..7e542d2 100644
+index c85815a..21f9a7a 100644
 --- a/platform/audio/ai.cpp
 +++ b/platform/audio/ai.cpp
 @@ -35,8 +35,22 @@
@@ -765,7 +765,28 @@ index c85815a..7e542d2 100644
  const int kMaxExtra    = 5;   // more after it ran dry: up to 8 blocks, 140 ms
  
  struct Ai {
-@@ -219,8 +237,50 @@ void* null_clock(void*)
+@@ -103,6 +121,9 @@ struct Ai {
+ 
+ size_t fifo_cap() { return g.fifo.size() / 2; }
+ 
++// Dry spells for the perf report (port_audio_dry_stats): count, frames, longest.
++std::atomic<unsigned> s_drySpells{0}, s_dryFrames{0}, s_dryLongest{0};
++
+ int playback_speed()
+ {
+ 	int speed = GXPC_GetSpeed ? GXPC_GetSpeed() : 1;
+@@ -180,6 +201,10 @@ void sdl_callback(void*, uint8_t* stream, int len)
+ 			g.dryFrames += (u32)dry;
+ 			g.steadyFrames = 0;
+ 		} else if (g.dryFrames) {
++			s_drySpells.fetch_add(1, std::memory_order_relaxed);
++			s_dryFrames.fetch_add(g.dryFrames, std::memory_order_relaxed);
++			if (g.dryFrames > s_dryLongest.load(std::memory_order_relaxed))
++				s_dryLongest.store(g.dryFrames, std::memory_order_relaxed);
+ 			int cover = (int)((g.dryFrames + kBlockFrames - 1) / kBlockFrames);
+ 			int need  = std::min(kMaxExtra, std::max(g.extra.load() + 1, cover));
+ 			if (need > g.extra.load()) {
+@@ -219,8 +244,50 @@ void* null_clock(void*)
  	return NULL;
  }
  
@@ -816,7 +837,7 @@ index c85815a..7e542d2 100644
  #ifdef _WIN32
  	void* h = dlopen("SDL2.dll", RTLD_NOW | RTLD_GLOBAL);
  #elif defined(__APPLE__)
-@@ -269,6 +329,7 @@ bool open_sdl()
+@@ -269,6 +336,7 @@ bool open_sdl()
  	pa(dev, 0);
  	port_log("[audio] SDL output: %d Hz, %u-frame device buffer\n", have.freq, have.samples);
  	return true;
@@ -824,7 +845,7 @@ index c85815a..7e542d2 100644
  }
  
  void init_output()
-@@ -376,7 +437,8 @@ void ai_poll()
+@@ -376,7 +444,8 @@ void ai_poll()
  	if (!g.running)
  		return;
  	if (port_audio_dsp_frame_pending && port_audio_dsp_frame_pending()) {
@@ -834,6 +855,19 @@ index c85815a..7e542d2 100644
  		return;
  	}
  	if (dac_thread_busy())
+@@ -462,3 +531,12 @@ extern "C" u32 AIGetDSPSampleRate(void) { return g.dspRate; }
+ // DVD audio streaming (DTK, dtk.cpp): retail SMS never streams; code mods do.
+ extern "C" void AISetStreamSampleRate(u32 rate) { g.streamRate = rate; }
+ extern "C" u32 AIGetStreamSampleRate(void) { return g.streamRate; }
++
++// Times the output ran dry since the last call, and for how long in all and at
++// most (milliseconds of output).
++extern "C" unsigned port_audio_dry_stats(unsigned* total_ms, unsigned* longest_ms)
++{
++	*total_ms   = s_dryFrames.exchange(0, std::memory_order_relaxed) * 1000u / kRate;
++	*longest_ms = s_dryLongest.exchange(0, std::memory_order_relaxed) * 1000u / kRate;
++	return s_drySpells.exchange(0, std::memory_order_relaxed);
++}
 diff --git a/platform/audio/dsp_hle.cpp b/platform/audio/dsp_hle.cpp
 index 65b07f9..84d1782 100644
 --- a/platform/audio/dsp_hle.cpp
@@ -6487,7 +6521,7 @@ index b3a27d9..2ffd5fe 100644
  	localtime_r(&now, &lt);
  	s64 local = (s64)now + lt.tm_gmtoff - 946684800LL;
 diff --git a/platform/os/os_thread.cpp b/platform/os/os_thread.cpp
-index 61b058a..0002adc 100644
+index 61b058a..0b7c107 100644
 --- a/platform/os/os_thread.cpp
 +++ b/platform/os/os_thread.cpp
 @@ -16,10 +16,18 @@
@@ -6904,7 +6938,32 @@ index 61b058a..0002adc 100644
  }
  
  // Wall time with no runnable game thread (the overlay's frame breakdown).
-@@ -413,9 +755,41 @@ void deliver_irqs()
+@@ -395,10 +737,24 @@ void lower_restore()
+ 	g_lower_self = NULL;
+ }
+ 
++// The longest wait from an interrupt source's kick to its delivery (the
++// sound's turns: the audio thread runs only once its interrupt is delivered),
++// and which thread held the CPU meanwhile, for the perf report.
++std::atomic<unsigned long long> g_kick_at{0};
++std::atomic<unsigned long long> g_kick_wait_max{0};  // read by the perf thread
++std::atomic<void*> g_kick_wait_func{nullptr};
++
+ void deliver_irqs()
+ {
+ 	if (g_in_irq)
+ 		return;
++	if (const unsigned long long k = g_kick_at.exchange(0, std::memory_order_relaxed)) {
++		const unsigned long long now = tt_now();
++		if (now > k && now - k > g_kick_wait_max.load(std::memory_order_relaxed)) {
++			g_kick_wait_func.store(g_turn_func ? g_turn_func : (void*)1, std::memory_order_relaxed);
++			g_kick_wait_max.store(now - k, std::memory_order_relaxed);
++		}
++	}
+ 	if (g_lower_self && mono_seconds() >= g_lower_until)
+ 		lower_restore();
+ 	g_in_irq = true;
+@@ -413,9 +769,41 @@ void deliver_irqs()
  	g_in_irq = false;
  }
  
@@ -6946,7 +7005,7 @@ index 61b058a..0002adc 100644
  	OSThread* self = (OSThread*)p;
  	pthread_mutex_lock(&g_cpu);
  	Host* h = host_of(self);
-@@ -427,6 +801,7 @@ void* host_entry(void* p)
+@@ -427,6 +815,7 @@ void* host_entry(void* p)
  		}
  	}
  	g_irq_enabled = true;
@@ -6954,7 +7013,18 @@ index 61b058a..0002adc 100644
  	void* ret = h->func(h->arg);
  	OSExitThread((OSThread*)ret);
  	return NULL;
-@@ -467,15 +842,27 @@ void port_irq_run_now(std::function<void()> fn)
+@@ -447,6 +836,10 @@ Host* new_host()
+ 
+ extern "C" void port_irq_kick(void)
+ {
++	if (sms_vita_prof_now && g_kick_at.load(std::memory_order_relaxed) == 0) {
++		unsigned long long zero = 0;
++		g_kick_at.compare_exchange_strong(zero, sms_vita_prof_now(), std::memory_order_relaxed);
++	}
+ 	g_irq_kicks.fetch_add(1);
+ 	pthread_cond_signal(&g_idle_cv);
+ }
+@@ -467,15 +860,27 @@ void port_irq_run_now(std::function<void()> fn)
  		preempt_check();
  }
  
@@ -6982,7 +7052,7 @@ index 61b058a..0002adc 100644
  }
  
  // For crash reports: every emulated thread, read without the CPU lock (the
-@@ -548,6 +935,21 @@ extern "C" void port_os_threads_init(void)
+@@ -548,6 +953,21 @@ extern "C" void port_os_threads_init(void)
  	g_cur            = t;
  	g_cur_spin.store(t);
  	__gCurrentThread = t;
@@ -7004,7 +7074,7 @@ index 61b058a..0002adc 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -620,6 +1022,13 @@ extern "C" void port_os_run_lower(double seconds)
+@@ -620,6 +1040,13 @@ extern "C" void port_os_run_lower(double seconds)
  		lower_restore();
  }
  
@@ -7018,7 +7088,7 @@ index 61b058a..0002adc 100644
  extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, void* stack, u32 stackSize,
                                OSPriority prio, u16 attr)
  {
-@@ -646,6 +1055,7 @@ extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, vo
+@@ -646,6 +1073,7 @@ extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, vo
  		// Retire it and give the new incarnation a Host of its own.
  		h->cancelled = true;
  		pthread_cond_signal(&h->cv);
@@ -7026,7 +7096,7 @@ index 61b058a..0002adc 100644
  		h          = new_host();
  		g_hosts[t] = h;
  	}
-@@ -699,6 +1109,7 @@ extern "C" void OSCancelThread(OSThread* t)
+@@ -699,6 +1127,7 @@ extern "C" void OSCancelThread(OSThread* t)
  		h->cancelled = true;
  		if (h->started)
  			pthread_cond_signal(&h->cv);
@@ -7034,7 +7104,7 @@ index 61b058a..0002adc 100644
  	}
  	OSWakeupThread(&t->queueJoin);
  }
-@@ -910,3 +1321,41 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
+@@ -910,3 +1339,49 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
  extern "C" void OSSignalCond(OSCond* c) { OSWakeupThread(&c->queue); }
  
  extern "C" double port_idle_seconds(void) { return g_idle_seconds; }
@@ -7061,6 +7131,14 @@ index 61b058a..0002adc 100644
 +	*handoff_us = g_handoff_us.exchange(0, std::memory_order_relaxed);
 +	*handoffs = g_handoffs.exchange(0, std::memory_order_relaxed);
 +	return n;
++}
++
++// The longest kick-to-delivery wait since the last call (us), and the thread
++// (entry function; 1 = the main thread) that held the CPU through it.
++extern "C" unsigned long long port_os_irq_wait_max(void** func)
++{
++	*func = g_kick_wait_func.load(std::memory_order_relaxed);
++	return g_kick_wait_max.exchange(0, std::memory_order_relaxed);
 +}
 +
 +// A fiber's first turn (sms_fiber_start): as host_entry, on the boot host.

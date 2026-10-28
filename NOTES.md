@@ -700,3 +700,12 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   stack") and stops the game rather than corrupting a neighbour.
 - The testing menu outgrew the screen: menus now show 18 rows and scroll
   with the selection (L/R page), with "N-M OF T" by the title.
+- Result (be080b8): Delfino's statue 12.3-13.3 -> 16.5-19.6 fps, the sea
+  16.5-16.9 -> 28-30 fps (zones off). Hand-overs: 7-9 ms a frame -> 0.1-0.2
+  ms. The statue is now bound by the render thread (99% busy, ~60 ms a frame,
+  J3D 33-37 ms of it). FAST THREAD SWITCH is now on by default. The sound
+  stuttered a little in the intro movie and a lot at a Shine; the output's
+  dry spells were no longer logged once its queue reached the 157 ms
+  maximum, so the perf report now has a "sound:" line: dry spells (count,
+  total, longest) and the longest wait from an interrupt kick to its
+  delivery, with the thread that held the CPU meanwhile.

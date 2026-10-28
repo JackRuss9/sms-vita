@@ -20,6 +20,8 @@ extern "C" unsigned long long sms_vita_prof_now(void);  // below
 // sms-port os_thread.cpp: per game thread (entry function; 1 = the main thread) its running time and turns
 extern "C" int port_os_thread_times(void** funcs, unsigned long long* run_us, unsigned* turns, int max,
                                     unsigned long long* handoff_us, unsigned* handoffs);
+extern "C" unsigned long long port_os_irq_wait_max(void** func);           // sms-port os_thread.cpp
+extern "C" unsigned port_audio_dry_stats(unsigned* total_ms, unsigned* longest_ms);  // sms-port ai.cpp
 extern "C" float GXPC_GetScale(void);
 // The graphics layer's own timers (sms-port platform/gx, gx_pc.h).
 struct GXPCTimes {
@@ -331,6 +333,16 @@ int report_thread(SceSize, void*)
 						               (double)tn[i] / nf);
 				fprintf(stderr, "%s\n", tl);
 			}
+		}
+		{  // the sound: gaps in the output, and the longest wait for its turn
+			void* wf = nullptr;
+			const unsigned long long wmax = port_os_irq_wait_max(&wf);
+			unsigned dryMs = 0, dryLongest = 0;
+			const unsigned dry = port_audio_dry_stats(&dryMs, &dryLongest);
+			fprintf(stderr,
+			        "[vita] sound: ran dry x%u (%u ms in all, longest %u ms); longest wait for an interrupt %.1f ms "
+			        "(thread %p running)\n",
+			        dry, dryMs, dryLongest, wmax / 1000.0, wf);
 		}
 		{  // the object timers' busiest classes (SMS_GX_ZONES=1)
 			static ObjStat snap[kObjSlots];
