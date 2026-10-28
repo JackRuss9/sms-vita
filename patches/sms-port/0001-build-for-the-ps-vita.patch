@@ -6184,7 +6184,7 @@ index 0000000..4ea0fe9
 +    return s;
 +}
 diff --git a/platform/gx/src/gx_texture.cpp b/platform/gx/src/gx_texture.cpp
-index 871d672..b9813c6 100644
+index 871d672..0c55cc8 100644
 --- a/platform/gx/src/gx_texture.cpp
 +++ b/platform/gx/src/gx_texture.cpp
 @@ -11,6 +11,9 @@
@@ -6276,7 +6276,7 @@ index 871d672..b9813c6 100644
          } else {
              ++it;
          }
-@@ -631,7 +658,164 @@ static GLuint overrideTexture(const uint8_t* ptr, int map, uint32_t w, uint64_t
+@@ -631,7 +658,170 @@ static GLuint overrideTexture(const uint8_t* ptr, int map, uint32_t w, uint64_t
      return o.tex;
  }
  
@@ -6410,9 +6410,15 @@ index 871d672..b9813c6 100644
 +    }
 +    glcActiveUnit(map);
 +    g_statTexUploads++;
-+    for (uint32_t l = 0, lw = w, lh = h; l < n; l++, lw >>= 1, lh >>= 1)
++    for (uint32_t l = 0, lw = w, lh = h; l < n; l++, lw >>= 1, lh >>= 1) {
 +        glCompressedTexImage2D(GL_TEXTURE_2D, GLint(l), GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, GLsizei(lw), GLsizei(lh), 0,
 +                               GLsizei((lw / 4) * (lh / 4) * 8), dxt.data() + at[l]);
++        // vitaGL swizzles each level into place with an asynchronous transfer,
++        // and the next level reallocates (may move) the texture's memory: the
++        // transfer must be done first, or it writes into freed memory (a
++        // crash entering Gelato Beach)
++        sceGxmTransferFinish();
++    }
 +    // the game's own levels, compared as the RGBA8 path does (effect textures)
 +    float mipDiff = 0.0f;
 +    if (n > 1) {
@@ -6441,7 +6447,7 @@ index 871d672..b9813c6 100644
      drainDeletedCopies();
      uint32_t mode0 = g.bp[bpTexReg(BP_TX_MODE0, map)];
      uint32_t mode1 = g.bp[bpTexReg(BP_TX_MODE1, map)];
-@@ -691,6 +875,9 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -691,6 +881,9 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
          glGenTextures(1, &e.tex);
          upload = true;
          s_ranges.emplace_back(reinterpret_cast<uintptr_t>(ptr), &e);
@@ -6451,7 +6457,7 @@ index 871d672..b9813c6 100644
          s_rangesSorted = false;
          if (total > s_maxBytes) s_maxBytes = total;
      }
-@@ -701,11 +888,13 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -701,11 +894,13 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
      if (e.checkedGen != s_gen && e.checkedGen != 0 && !upload && trustWriteStamps() && !e.hashAlways &&
          e.bytes == total && unwrittenSince(ptr, total, e.checkedClock)) {
          unwritten = true;
@@ -6465,7 +6471,7 @@ index 871d672..b9813c6 100644
          e.checkedClock = writeClock();
          e.checkedFrame = g_displayFrames;
          uint64_t dh = hashBytes(ptr, total);
-@@ -734,6 +923,11 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -734,6 +929,11 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
              logmsg("texture %p %s%s", static_cast<const void*>(ptr), n.c_str(), e.hires.empty() ? "" : " (replaced)");
          }
      }
@@ -6477,7 +6483,7 @@ index 871d672..b9813c6 100644
      if (upload) {
          glcActiveUnit(map);  // the upload targets the active unit's texture
          g_statTexUploads++;
-@@ -743,11 +937,41 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -743,11 +943,41 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
          uint32_t pw = w, ph = h;
          float mipDiff = 0.0f;
          std::vector<float> coverage;  // for the replacement's levels (hiresNoteOriginal)
@@ -6520,7 +6526,7 @@ index 871d672..b9813c6 100644
              if (!e.hires.empty()) coverage.push_back(alphaCoverage(s_decodeBuf.data(), size_t(lw) * lh));
              if (l > 0) mipDiff += mipLevelDiff(s_prevLevelBuf.data(), pw, ph, s_decodeBuf.data(), lw, lh);
              s_prevLevelBuf.swap(s_decodeBuf);
-@@ -757,6 +981,29 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -757,6 +987,29 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
              lw = lw > 1 ? lw / 2 : 1;
              lh = lh > 1 ? lh / 2 : 1;
          }
@@ -6550,7 +6556,7 @@ index 871d672..b9813c6 100644
          e.arbitraryMips = levels > 1 && mipDiff / float(levels - 1) > kArbitraryMipThreshold;
          hiresNoteOriginal(e.hires, std::move(coverage));
          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-@@ -787,12 +1034,14 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -787,12 +1040,14 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
          }
      }
      glcBindSampler(map, samplerFor(mode0, mode1, levels, -1, e.arbitraryMips));
@@ -6565,7 +6571,7 @@ index 871d672..b9813c6 100644
      if (!data) return;
      std::lock_guard<std::mutex> hold(gx::s_overrideMu);
      auto it = gx::s_overrides.find(data);
-@@ -815,9 +1064,22 @@ extern "C" void GXPC_SetTextureOverride(const void* data, size_t bytes, const ui
+@@ -815,9 +1070,22 @@ extern "C" void GXPC_SetTextureOverride(const void* data, size_t bytes, const ui
  }
  
  extern "C" void GXPC_ClearTextureOverrides(void) {

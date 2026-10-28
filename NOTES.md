@@ -835,3 +835,11 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   bit-exact against decodeTexture on random blocks. A texture whose three-
   colour blocks use the transparent index keeps RGBA8 (the GameCube keeps
   a colour there, DXT1 black). Zone count "DXT1 uploads".
+- CMPR AS DXT1, first run (6ddba63): a crash entering Gelato Beach. The
+  render thread died in vitaGL's allocator under glCompressedTexImage2D's
+  second level: vitaGL swizzles each level in with an asynchronous
+  sceGxmTransferCopy and the next level reallocates (may move) the
+  texture's memory under it. Now sceGxmTransferFinish after each level.
+  Its gain at the statue was small (GPU ~62-65 ms against ~62.5): the
+  texture reads' cost is not mostly CMPR bandwidth. Kept for the memory
+  (CMPR ~15 MiB as RGBA8 -> ~1.9 MiB).
