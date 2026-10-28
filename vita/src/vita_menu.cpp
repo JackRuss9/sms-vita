@@ -51,6 +51,7 @@ extern "C" int sms_vita_uniform_cache = 1;  // uniform uploads with the same inp
 extern "C" int sms_vita_same_state = 1;     // draws with the state of the one before skip its set-up
 extern "C" int sms_vita_direct_draw = 1;  // vitaGL's bigger program caches, no index scans (vita_gl.cpp)
 extern "C" int sms_vita_gpu_buffers = 1;  // GXM ring/parameter buffers x1, x2, x4 (next start)
+extern "C" int sms_vita_bilinear_mips = 0;  // trilinear textures read one mip level (next start)
 extern "C" int sms_vita_cmpr_dxt = 1;    // CMPR textures uploaded as DXT1 (next start)
 extern "C" int sms_vita_gpu_test = 0;    // a diagnostic: 1 flat pixels, 2 no texture reads, 3 no alpha-test discard (next start)
 extern "C" int sms_vita_gpu_scenes = 8;   // scenes per frame per texture render target (next start)
@@ -124,6 +125,7 @@ const Item kTesting[] = {
 	{"same_state", "SAME-STATE DRAWS", &sms_vita_same_state, kOnFirst, 2, ON_OFF, sameStateChanged},
 	{"gpu_buffers", "GPU BUFFERS (NEXT START)", &sms_vita_gpu_buffers, kGpuBuffers, 3, TIMES, nullptr},
 	{"gpu_scenes", "GPU SCENES (NEXT START)", &sms_vita_gpu_scenes, kGpuScenes, 3, NUMBER, nullptr},
+	{"bilinear_mips", "BILINEAR MIPS (NEXT START)", &sms_vita_bilinear_mips, kOnOff, 2, ON_OFF, nullptr},
 	{"cmpr_dxt", "CMPR AS DXT1 (NEXT START)", &sms_vita_cmpr_dxt, kOnFirst, 2, ON_OFF, nullptr},
 	{"gpu_test", "GPU TEST (NEXT START)", &sms_vita_gpu_test, kGpuTest, 4, NUMBER, nullptr},
 	{"heat_haze", "HEAT SHIMMER (NEXT START)", &sms_vita_heat_haze, kOnOff, 2, ON_OFF, nullptr},

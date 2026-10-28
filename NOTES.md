@@ -843,3 +843,10 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   Its gain at the statue was small (GPU ~62-65 ms against ~62.5): the
   texture reads' cost is not mostly CMPR bandwidth. Kept for the memory
   (CMPR ~15 MiB as RGBA8 -> ~1.9 MiB).
+- 6330558: Gelato loads (the DXT1 crash fixed). GPU TEST 1 at the statue:
+  ~35 ms at 100%, ~20 ms at 50% (a quarter of the pixels): ~15 ms of
+  geometry (resolution-independent) and ~20 ms of per-pixel fixed work at
+  100% (target writes, depth, scene stores). So the ~62 ms frame at 100%:
+  ~15 geometry, ~20 per-pixel fixed, ~27 TEV and textures.
+- BILINEAR MIPS (testing menu, next start, off; SMS_VITA_BILINEAR_MIPS):
+  trilinear samplers read the nearer mip level only.
