@@ -811,3 +811,14 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
 - GPU TEST (testing menu, next start; SMS_VITA_GPU_TEST), a diagnostic:
   1 flat grey pixels (no textures, TEV or alpha test), 2 textures read as
   a constant (TEV and alpha test kept), 3 no alpha-test discard.
+- GPU TEST at the statue, 100% (a74354c, zones on), baseline ~70 ms:
+  1 (flat pixels) ~36 ms, 2 (no texture reads) ~57.5, 3 (no alpha-test
+  discard) ~65.5. So ~36 ms of geometry and passes, ~12 of texture reads,
+  ~22 of TEV arithmetic, ~4.5 of discard.
+- TEV arithmetic: a register read is wrapped to 8 bits (wrap256: a floor,
+  a multiply-add) unless its last write in the program was clamped
+  (0..255, where the wrap is the identity): exact, and most of the game's
+  stages clamp. The final output likewise.
+- Texture census (zones on): "textures by format" lists the cached
+  textures' GX formats (count, bytes in the game's memory), to size a
+  compressed upload (CMPR as DXT1: 4 bits a texel against 32 now).

@@ -5577,10 +5577,10 @@ index 4c90bee..ad825a6 100644
      recordKey(key);
 diff --git a/platform/gx/src/gx_shader_vita.inc b/platform/gx/src/gx_shader_vita.inc
 new file mode 100644
-index 0000000..e97d685
+index 0000000..4ea0fe9
 --- /dev/null
 +++ b/platform/gx/src/gx_shader_vita.inc
-@@ -0,0 +1,591 @@
+@@ -0,0 +1,601 @@
 +// The PS Vita's shader generator (included by gx_shader.cpp on __vita__): the
 +// same XF/BP state as the GLSL one turned into Cg for vitaGL, which compiles
 +// it with the Vita's own shader compiler.
@@ -6002,6 +6002,12 @@ index 0000000..e97d685
 +        offCodes.push_back(code);
 +    }
 +    uint32_t lastDest = 0, lastA = 0;
++    // A register whose last write was clamped (0..255) needs no 8-bit wrap
++    // when read: wrap256 is the identity there (exact; most of the game's
++    // stages clamp). The uniforms' initial values may be anything.
++    bool cIn[4] = {false, false, false, false}, aIn[4] = {false, false, false, false};
++    auto colorReg = [&](uint32_t a) { return a < 8 && !((a & 1) ? aIn[a >> 1] : cIn[a >> 1]); };
++    auto alphaReg = [&](uint32_t a) { return a < 4 && !aIn[a]; };
 +    for (uint32_t st = 0; st < k.numStages; st++) {
 +        uint32_t ord = k.order[st];
 +        uint32_t map = ord & 7, coord = (ord >> 3) & 7, en = (ord >> 6) & 1, chan = (ord >> 7) & 7;
@@ -6046,8 +6052,8 @@ index 0000000..e97d685
 +            uint32_t bias = (ce >> 16) & 3, op = (ce >> 18) & 1, clampv = (ce >> 19) & 1, scale = (ce >> 20) & 3,
 +                     dest = (ce >> 22) & 3;
 +            if (bias != 3) {
-+                s += strf("    TEVF3 A = %s, B = %s, Cc = %s, D = %s;\n", vitaArg(kVitaColorArg[a], a < 8).c_str(),
-+                          vitaArg(kVitaColorArg[b], b < 8).c_str(), vitaArg(kVitaColorArg[c], c < 8).c_str(),
++                s += strf("    TEVF3 A = %s, B = %s, Cc = %s, D = %s;\n", vitaArg(kVitaColorArg[a], colorReg(a)).c_str(),
++                          vitaArg(kVitaColorArg[b], colorReg(b)).c_str(), vitaArg(kVitaColorArg[c], colorReg(c)).c_str(),
 +                          kVitaColorArg[d]);
 +            } else {
 +                // a comparison: in float (its 16- and 24-bit sums overflow a
@@ -6055,8 +6061,8 @@ index 0000000..e97d685
 +                const char* rnd = fast ? "floor(" : "";
 +                const char* rndEnd = fast ? " + 0.5)" : "";
 +                s += strf("    float3 A = %sfloat3(%s)%s, B = %sfloat3(%s)%s, Cc = float3(%s), D = float3(%s);\n", rnd,
-+                          vitaArg(kVitaColorArg[a], a < 8).c_str(), rndEnd, rnd, vitaArg(kVitaColorArg[b], b < 8).c_str(),
-+                          rndEnd, vitaArg(kVitaColorArg[c], c < 8).c_str(), kVitaColorArg[d]);
++                          vitaArg(kVitaColorArg[a], colorReg(a)).c_str(), rndEnd, rnd, vitaArg(kVitaColorArg[b], colorReg(b)).c_str(),
++                          rndEnd, vitaArg(kVitaColorArg[c], colorReg(c)).c_str(), kVitaColorArg[d]);
 +            }
 +            if (bias != 3) {
 +                s += strf("    TEVF3 r = D %c lerp3(A, B, Cc)%s;\n", op ? '-' : '+',
@@ -6083,6 +6089,7 @@ index 0000000..e97d685
 +            }
 +            s += strf("    %s.rgb = TEVF3(clamp(r, %s));\n", kRegName[dest], clampv ? "0.0, 255.0" : "-1024.0, 1023.0");
 +            lastDest = dest;
++            cIn[dest] = clampv != 0;
 +        }
 +        // alpha
 +        {
@@ -6090,15 +6097,15 @@ index 0000000..e97d685
 +            uint32_t bias = (ae >> 16) & 3, op = (ae >> 18) & 1, clampv = (ae >> 19) & 1, scale = (ae >> 20) & 3,
 +                     dest = (ae >> 22) & 3;
 +            if (bias != 3) {
-+                s += strf("    TEVF Aa = %s, Ba = %s, Ca = %s, Da = %s;\n", vitaArg(kVitaAlphaArg[a], a < 4).c_str(),
-+                          vitaArg(kVitaAlphaArg[b], b < 4).c_str(), vitaArg(kVitaAlphaArg[c], c < 4).c_str(),
++                s += strf("    TEVF Aa = %s, Ba = %s, Ca = %s, Da = %s;\n", vitaArg(kVitaAlphaArg[a], alphaReg(a)).c_str(),
++                          vitaArg(kVitaAlphaArg[b], alphaReg(b)).c_str(), vitaArg(kVitaAlphaArg[c], alphaReg(c)).c_str(),
 +                          kVitaAlphaArg[d]);
 +            } else {
 +                const char* rnd = fast ? "floor(" : "";
 +                const char* rndEnd = fast ? " + 0.5)" : "";
 +                s += strf("    float Aa = %sfloat(%s)%s, Ba = %sfloat(%s)%s, Ca = float(%s), Da = float(%s);\n", rnd,
-+                          vitaArg(kVitaAlphaArg[a], a < 4).c_str(), rndEnd, rnd, vitaArg(kVitaAlphaArg[b], b < 4).c_str(),
-+                          rndEnd, vitaArg(kVitaAlphaArg[c], c < 4).c_str(), kVitaAlphaArg[d]);
++                          vitaArg(kVitaAlphaArg[a], alphaReg(a)).c_str(), rndEnd, rnd, vitaArg(kVitaAlphaArg[b], alphaReg(b)).c_str(),
++                          rndEnd, vitaArg(kVitaAlphaArg[c], alphaReg(c)).c_str(), kVitaAlphaArg[d]);
 +                // the colour step's operands, in float and on whole steps
 +                s += strf("    float3 fA = %sfloat3(A)%s, fB = %sfloat3(B)%s;\n", rnd, rndEnd, rnd, rndEnd);
 +            }
@@ -6126,11 +6133,14 @@ index 0000000..e97d685
 +            }
 +            s += strf("    %s.a = TEVF(clamp(ra, %s));\n", kRegName[dest], clampv ? "0.0, 255.0" : "-1024.0, 1023.0");
 +            lastA = dest;
++            aIn[dest] = clampv != 0;
 +        }
 +        s += "  }\n";
 +    }
 +    // the last stage's output keeps its low 8 bits, as on the console (see genFS)
-+    s += strf("  TEVF4 outc = TEVF4(wrap256(%s.rgb), wrap256(%s.a));\n", kRegName[lastDest], kRegName[lastA]);
++    s += strf("  TEVF4 outc = TEVF4(%s, %s);\n",
++              (cIn[lastDest] ? std::string(kRegName[lastDest]) + ".rgb" : "wrap256(" + std::string(kRegName[lastDest]) + ".rgb)").c_str(),
++              (aIn[lastA] ? std::string(kRegName[lastA]) + ".a" : "wrap256(" + std::string(kRegName[lastA]) + ".a)").c_str());
 +
 +    // alpha compare
 +    {
@@ -6173,7 +6183,7 @@ index 0000000..e97d685
 +    return s;
 +}
 diff --git a/platform/gx/src/gx_texture.cpp b/platform/gx/src/gx_texture.cpp
-index 871d672..a3b6411 100644
+index 871d672..10caeab 100644
 --- a/platform/gx/src/gx_texture.cpp
 +++ b/platform/gx/src/gx_texture.cpp
 @@ -11,6 +11,9 @@
@@ -6186,7 +6196,17 @@ index 871d672..a3b6411 100644
  
  namespace gx {
  
-@@ -219,6 +222,11 @@ static std::vector<std::pair<uintptr_t, TexEntry*>> s_ranges;
+@@ -212,6 +215,9 @@ struct TexEntry {
+ };
+ 
+ static std::unordered_map<TexKey, TexEntry, TexKeyHash> s_cache;
++// The cached textures by GX format (their bytes in the game's memory), for
++// sms-vita's perf report (GXPC_TextureCensus)
++static uint64_t s_fmtBytes[16], s_fmtCount[16];
+ // The cache's entries by address (sorted lazily), so a cache flush finds the
+ // textures it overlaps without walking the whole cache. Entries are never
+ // erased before shutdown, so the pointers stay valid.
+@@ -219,6 +225,11 @@ static std::vector<std::pair<uintptr_t, TexEntry*>> s_ranges;
  static bool s_rangesSorted = true;
  static uint32_t s_maxBytes = 0;
  static uint32_t s_gen = 1;
@@ -6198,7 +6218,7 @@ index 871d672..a3b6411 100644
  static std::vector<uint8_t> s_decodeBuf, s_prevLevelBuf;
  
  // How far a decoded mip level (w x h RGBA8) is from a 2x2 box reduction of
-@@ -261,6 +269,7 @@ static void drainDeletedCopies();
+@@ -261,6 +272,7 @@ static void drainDeletedCopies();
  
  void textureInvalidateAll() {
      s_gen++;
@@ -6206,7 +6226,7 @@ index 871d672..a3b6411 100644
      g_statTexInvalidates++;
  }
  
-@@ -276,11 +285,23 @@ void textureInvalidateRange(const void* p, uint32_t size) {
+@@ -276,11 +288,23 @@ void textureInvalidateRange(const void* p, uint32_t size) {
      uintptr_t from = lo > s_maxBytes ? lo - s_maxBytes : 0;
      auto it = std::lower_bound(s_ranges.begin(), s_ranges.end(), from,
                                 [](const std::pair<uintptr_t, TexEntry*>& a, uintptr_t v) { return a.first < v; });
@@ -6231,7 +6251,7 @@ index 871d672..a3b6411 100644
      glcInvalidate();
      hiresShutdown();
      for (auto& kv : s_cache) glDeleteTextures(1, &kv.second.tex);
-@@ -302,6 +323,7 @@ unsigned efbCopyLookup(const void* addr, int* w, int* h) {
+@@ -302,6 +326,7 @@ unsigned efbCopyLookup(const void* addr, int* w, int* h) {
  }
  
  void efbCopyRegister(const void* addr, unsigned tex, int w, int h, uint32_t fmt) {
@@ -6239,7 +6259,7 @@ index 871d672..a3b6411 100644
      drainDeletedCopies();
      auto it = s_copies.find(addr);
      if (it != s_copies.end() && it->second.tex != tex) {
-@@ -314,6 +336,7 @@ void efbCopyRegister(const void* addr, unsigned tex, int w, int h, uint32_t fmt)
+@@ -314,6 +339,7 @@ void efbCopyRegister(const void* addr, unsigned tex, int w, int h, uint32_t fmt)
  void efbCopySetBytes(const void* addr, uint32_t bytes) {
      auto it = s_copies.find(addr);
      if (it != s_copies.end()) it->second.bytes = bytes;
@@ -6247,7 +6267,7 @@ index 871d672..a3b6411 100644
  }
  
  // The CPU wrote [p, p + size) (DCFlushRange/DCStoreRange): RAM is the truth
-@@ -340,6 +363,7 @@ void textureCpuWrote(const void* p, uint32_t size) {
+@@ -340,6 +366,7 @@ void textureCpuWrote(const void* p, uint32_t size) {
          if (it->second.bytes && a < hi && a + it->second.bytes > lo) {
              s_deadCopyTex.push_back(it->second.tex);
              it = s_copies.erase(it);
@@ -6255,7 +6275,7 @@ index 871d672..a3b6411 100644
          } else {
              ++it;
          }
-@@ -631,7 +655,70 @@ static GLuint overrideTexture(const uint8_t* ptr, int map, uint32_t w, uint64_t
+@@ -631,7 +658,70 @@ static GLuint overrideTexture(const uint8_t* ptr, int map, uint32_t w, uint64_t
      return o.tex;
  }
  
@@ -6326,15 +6346,17 @@ index 871d672..a3b6411 100644
      drainDeletedCopies();
      uint32_t mode0 = g.bp[bpTexReg(BP_TX_MODE0, map)];
      uint32_t mode1 = g.bp[bpTexReg(BP_TX_MODE1, map)];
-@@ -691,6 +778,7 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -691,6 +781,9 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
          glGenTextures(1, &e.tex);
          upload = true;
          s_ranges.emplace_back(reinterpret_cast<uintptr_t>(ptr), &e);
 +        markTexturePages(ptr, total);  // before its first hash: later flushes there reach it
++        s_fmtBytes[fmt & 15] += total;
++        s_fmtCount[fmt & 15]++;
          s_rangesSorted = false;
          if (total > s_maxBytes) s_maxBytes = total;
      }
-@@ -701,11 +789,13 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -701,11 +794,13 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
      if (e.checkedGen != s_gen && e.checkedGen != 0 && !upload && trustWriteStamps() && !e.hashAlways &&
          e.bytes == total && unwrittenSince(ptr, total, e.checkedClock)) {
          unwritten = true;
@@ -6348,7 +6370,7 @@ index 871d672..a3b6411 100644
          e.checkedClock = writeClock();
          e.checkedFrame = g_displayFrames;
          uint64_t dh = hashBytes(ptr, total);
-@@ -743,11 +833,41 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -743,11 +838,41 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
          uint32_t pw = w, ph = h;
          float mipDiff = 0.0f;
          std::vector<float> coverage;  // for the replacement's levels (hiresNoteOriginal)
@@ -6391,7 +6413,7 @@ index 871d672..a3b6411 100644
              if (!e.hires.empty()) coverage.push_back(alphaCoverage(s_decodeBuf.data(), size_t(lw) * lh));
              if (l > 0) mipDiff += mipLevelDiff(s_prevLevelBuf.data(), pw, ph, s_decodeBuf.data(), lw, lh);
              s_prevLevelBuf.swap(s_decodeBuf);
-@@ -757,6 +877,29 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -757,6 +882,29 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
              lw = lw > 1 ? lw / 2 : 1;
              lh = lh > 1 ? lh / 2 : 1;
          }
@@ -6421,7 +6443,7 @@ index 871d672..a3b6411 100644
          e.arbitraryMips = levels > 1 && mipDiff / float(levels - 1) > kArbitraryMipThreshold;
          hiresNoteOriginal(e.hires, std::move(coverage));
          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-@@ -787,12 +930,14 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -787,12 +935,14 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
          }
      }
      glcBindSampler(map, samplerFor(mode0, mode1, levels, -1, e.arbitraryMips));
@@ -6436,7 +6458,7 @@ index 871d672..a3b6411 100644
      if (!data) return;
      std::lock_guard<std::mutex> hold(gx::s_overrideMu);
      auto it = gx::s_overrides.find(data);
-@@ -815,6 +960,7 @@ extern "C" void GXPC_SetTextureOverride(const void* data, size_t bytes, const ui
+@@ -815,9 +965,22 @@ extern "C" void GXPC_SetTextureOverride(const void* data, size_t bytes, const ui
  }
  
  extern "C" void GXPC_ClearTextureOverrides(void) {
@@ -6444,6 +6466,21 @@ index 871d672..a3b6411 100644
      std::lock_guard<std::mutex> hold(gx::s_overrideMu);
      for (auto& entry : gx::s_overrides)
          if (entry.second.tex) gx::s_overrideDead.push_back(entry.second.tex);
+     gx::s_overrides.clear();
+     gx::s_overrideCount = 0;
+ }
++
++// "I4 n (KiB) ..." for the formats in use since the start
++extern "C" int GXPC_TextureCensus(char* out, int size) {
++    static const char* const kNames[16] = {"I4", "I8", "IA4", "IA8", "RGB565", "RGB5A3", "RGBA8", "?7",
++                                           "C4", "C8", "C14X2", "?11", "?12", "?13", "CMPR", "?15"};
++    int n = 0;
++    for (int f = 0; f < 16 && n < size; f++)
++        if (gx::s_fmtCount[f])
++            n += snprintf(out + n, size_t(size - n), " %s %llu (%llu KiB);", kNames[f],
++                          (unsigned long long)gx::s_fmtCount[f], (unsigned long long)(gx::s_fmtBytes[f] >> 10));
++    return n;
++}
 diff --git a/platform/gx/src/gx_trace.cpp b/platform/gx/src/gx_trace.cpp
 index b06ea1d..a59c77e 100644
 --- a/platform/gx/src/gx_trace.cpp

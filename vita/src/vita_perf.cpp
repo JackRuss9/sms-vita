@@ -23,6 +23,7 @@ extern "C" int port_os_thread_times(void** funcs, unsigned long long* run_us, un
 extern "C" unsigned long long port_os_irq_wait_max(void** func, void** from, void** to);           // sms-port os_thread.cpp
 extern "C" unsigned port_audio_dry_stats(unsigned* total_ms, unsigned* longest_ms);  // sms-port ai.cpp
 extern "C" float GXPC_GetScale(void);
+extern "C" int GXPC_TextureCensus(char* out, int size);  // sms-port gx_texture.cpp
 // The graphics layer's own timers (sms-port platform/gx, gx_pc.h).
 struct GXPCTimes {
 	double gx, vertices, draws, textures, copies, peeks, gpuWait, present, swap, idle;
@@ -333,6 +334,11 @@ int report_thread(SceSize, void*)
 						               (double)tn[i] / nf);
 				fprintf(stderr, "%s\n", tl);
 			}
+		}
+		if (getenv("SMS_GX_ZONES") && getenv("SMS_GX_ZONES")[0] == '1') {  // the textures cached so far, by GX format
+			char tl[600];
+			if (GXPC_TextureCensus(tl, sizeof tl) > 0)
+				fprintf(stderr, "[vita] textures by format (count, game bytes):%s\n", tl);
 		}
 		{  // the sound: gaps in the output, and the longest wait for its turn
 			void *wf = nullptr, *wa = nullptr, *wb = nullptr;
