@@ -754,3 +754,12 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   SAME-STATE DRAWS. Now only when a cached texture's memory was named.
 - New zone counts: "DL hash bytes", "texture hash bytes", "full texture
   binds", "texture epoch bumps" (where the hashing goes).
+- Result (4aedfea, zones off): the statue 16.9-17.3 fps (render thread
+  57-59 ms, J3D 34-36: no measurable change); the game's thread is as busy
+  (~58 ms: logic ~26, GX recording "gx list" + "gx post" ~29, sound turns
+  ~12). A second sea spot (not the save state's) ran 22 fps, game-thread
+  bound (logic heavier there). Hashing (zones on): DL lists and arrays
+  ~270 KiB a frame, textures ~150 KiB: the 30-frame safety rechecks, ~1-2
+  ms. Texture binds inside J3D ~20 us each (full path: three hash maps and
+  the sampler bind). The two threads now limit the statue about equally;
+  what is left is spread thin over the per-draw work.
