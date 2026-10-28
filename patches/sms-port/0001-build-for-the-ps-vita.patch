@@ -6487,7 +6487,7 @@ index b3a27d9..2ffd5fe 100644
  	localtime_r(&now, &lt);
  	s64 local = (s64)now + lt.tm_gmtoff - 946684800LL;
 diff --git a/platform/os/os_thread.cpp b/platform/os/os_thread.cpp
-index 61b058a..b641a86 100644
+index 61b058a..0002adc 100644
 --- a/platform/os/os_thread.cpp
 +++ b/platform/os/os_thread.cpp
 @@ -16,10 +16,18 @@
@@ -6704,20 +6704,103 @@ index 61b058a..b641a86 100644
  	for (int i = 1;; i++) {
  		if (g_cur_spin.load(std::memory_order_acquire) == self)
  			return true;
-@@ -241,10 +410,100 @@ bool spin_for_turn(OSThread* self)
+@@ -241,10 +410,180 @@ bool spin_for_turn(OSThread* self)
  	}
  }
  
 +// Fiber mode (see sms_fiber_swap): on from port_os_threads_init.
 +bool g_fibers = false;
-+constexpr size_t kFiberStack = 1024 * 1024;  // as the host threads had
 +std::vector<unsigned char*> g_fiber_retired;  // stacks of fibers that exited: freed off them
 +
 +#ifdef PORT_HAVE_FIBERS
++// Fiber stacks. The Vita's kernel ends a thread that makes a system call with
++// its stack pointer outside the thread's own stack (a fiber on a heap stack
++// died in its first file read), so there they are slots in the bottom of the
++// main thread's stack (sceUserMainThreadStackSize, vita_main.cpp), under the
++// part the game's main thread uses. Elsewhere (the PC tests) from the heap.
++constexpr size_t kFiberStack     = 256 * 1024;  // the GameCube gave these threads 4-64 KiB
++constexpr size_t kMainStackKeep  = 8u * 1024 * 1024;  // the game's main thread's part, at the top
++constexpr size_t kFiberGuard     = 256;               // a pattern at each stack's bottom
++constexpr u32 kFiberGuardWord    = 0x5AFEF1BEu;
++unsigned char* g_fiber_pool;  // null: from the heap
++std::vector<unsigned char*> g_fiber_free;
++
++// Sets up the pool; false when there is no room (fibers then stay off).
++bool fiber_pool_init()
++{
++#ifdef __vita__
++	SceKernelThreadInfo info;
++	memset(&info, 0, sizeof info);
++	info.size = sizeof info;
++	if (sceKernelGetThreadInfo(sceKernelGetThreadId(), &info) < 0) {
++		port_log("[os] fast thread switch: no thread info\n");
++		return false;
++	}
++	const uintptr_t base  = ((uintptr_t)info.stack + 65536 + 15) & ~(uintptr_t)15;  // a margin at the bottom
++	const uintptr_t limit = (uintptr_t)info.stack + (uintptr_t)info.stackSize - kMainStackKeep;
++	unsigned char here;
++	const int slots = limit > base ? int((limit - base) / kFiberStack) : 0;
++	if (slots < 8 || (uintptr_t)&here < limit + 65536) {
++		port_log("[os] fast thread switch: the main stack (%d KiB) has no room for fibers\n", info.stackSize / 1024);
++		return false;
++	}
++	g_fiber_pool = (unsigned char*)base;
++	for (int i = slots - 1; i >= 0; i--)
++		g_fiber_free.push_back(g_fiber_pool + (size_t)i * kFiberStack);
++	port_log("[os] fast thread switch: %d fiber stacks of %u KiB in the main thread's stack\n", slots,
++	         (unsigned)(kFiberStack / 1024));
++#endif
++	return true;
++}
++
++unsigned char* fiber_stack_get()
++{
++	unsigned char* st;
++	if (g_fiber_pool) {
++		if (g_fiber_free.empty()) {
++			port_log("[os] fast thread switch: out of fiber stacks\n");
++			abort();
++		}
++		st = g_fiber_free.back();
++		g_fiber_free.pop_back();
++	} else {
++		st = (unsigned char*)memalign(16, kFiberStack);
++		if (!st) {
++			port_log("[os] no memory for a fiber stack\n");
++			abort();
++		}
++	}
++	u32* g = (u32*)st;
++	for (size_t i = 0; i < kFiberGuard / 4; i++)
++		g[i] = kFiberGuardWord;
++	return st;
++}
++
++void fiber_stack_put(unsigned char* st)
++{
++	if (g_fiber_pool)
++		g_fiber_free.push_back(st);
++	else
++		free(st);
++}
++
++// A fiber that used up its stack wrote over the pattern at its bottom.
++void fiber_stack_check(Host* h)
++{
++	if (!h || !h->fiber_stack)
++		return;
++	const u32* g = (const u32*)h->fiber_stack;
++	if (g[0] != kFiberGuardWord || g[kFiberGuard / 8] != kFiberGuardWord || g[kFiberGuard / 4 - 1] != kFiberGuardWord) {
++		port_log("[os] fast thread switch: a game thread (entry %p) overflowed its %u KiB stack\n", (void*)h->func,
++		         (unsigned)(kFiberStack / 1024));
++		abort();
++	}
++}
++
 +void fiber_free_retired()
 +{
 +	for (unsigned char* st : g_fiber_retired)
-+		free(st);
++		fiber_stack_put(st);
 +	g_fiber_retired.clear();
 +}
 +
@@ -6725,11 +6808,7 @@ index 61b058a..b641a86 100644
 +// d8-d15, r4-r11 (r4 = its OSThread), then the address it "returns" to.
 +void fiber_prepare(Host* h, OSThread* t)
 +{
-+	h->fiber_stack = (unsigned char*)memalign(16, kFiberStack);
-+	if (!h->fiber_stack) {
-+		port_log("[os] no memory for a fiber stack\n");
-+		abort();
-+	}
++	h->fiber_stack = fiber_stack_get();
 +	uintptr_t top = ((uintptr_t)h->fiber_stack + kFiberStack) & ~(uintptr_t)15;
 +#if defined(__arm__)
 +	u32* sp = (u32*)(top - 8 - 100);  // 100 bytes popped, leaving sp 8-aligned
@@ -6753,6 +6832,7 @@ index 61b058a..b641a86 100644
 +	Host* hs = self ? host_of(self) : NULL;
 +	if (hs)
 +		hs->irq_enabled = g_irq_enabled;
++	fiber_stack_check(hs);
 +	g_cur = next;
 +	g_cur_spin.store(next, std::memory_order_release);
 +	__gCurrentThread = next;
@@ -6783,7 +6863,7 @@ index 61b058a..b641a86 100644
 +{
 +#ifdef PORT_HAVE_FIBERS
 +	if (g_fibers && h && h->fiber_stack && (!g_cur || host_of(g_cur) != h)) {
-+		free(h->fiber_stack);
++		fiber_stack_put(h->fiber_stack);
 +		h->fiber_stack = NULL;
 +	}
 +#else
@@ -6805,7 +6885,7 @@ index 61b058a..b641a86 100644
  	Host* hs = self ? host_of(self) : NULL;
  	if (hs)
  		hs->irq_enabled = g_irq_enabled;
-@@ -297,7 +556,9 @@ void switch_to(OSThread* self, OSThread* next, bool exiting)
+@@ -297,7 +636,9 @@ void switch_to(OSThread* self, OSThread* next, bool exiting)
  	}
  	if (g_cur != self) {
  		pthread_mutex_unlock(&g_cpu);
@@ -6816,7 +6896,7 @@ index 61b058a..b641a86 100644
  			hs->spin_skips = 0;
  			hs->spin_misses = spin_for_turn(self) ? 0 : hs->spin_misses + 1;
  		}
-@@ -323,6 +584,7 @@ void switch_to(OSThread* self, OSThread* next, bool exiting)
+@@ -323,6 +664,7 @@ void switch_to(OSThread* self, OSThread* next, bool exiting)
  		pthread_cond_wait(&hs->cv, &g_cpu);
  	}
  	g_irq_enabled = hs->irq_enabled;
@@ -6824,7 +6904,7 @@ index 61b058a..b641a86 100644
  }
  
  // Wall time with no runnable game thread (the overlay's frame breakdown).
-@@ -413,9 +675,41 @@ void deliver_irqs()
+@@ -413,9 +755,41 @@ void deliver_irqs()
  	g_in_irq = false;
  }
  
@@ -6866,7 +6946,7 @@ index 61b058a..b641a86 100644
  	OSThread* self = (OSThread*)p;
  	pthread_mutex_lock(&g_cpu);
  	Host* h = host_of(self);
-@@ -427,6 +721,7 @@ void* host_entry(void* p)
+@@ -427,6 +801,7 @@ void* host_entry(void* p)
  		}
  	}
  	g_irq_enabled = true;
@@ -6874,7 +6954,7 @@ index 61b058a..b641a86 100644
  	void* ret = h->func(h->arg);
  	OSExitThread((OSThread*)ret);
  	return NULL;
-@@ -467,15 +762,27 @@ void port_irq_run_now(std::function<void()> fn)
+@@ -467,15 +842,27 @@ void port_irq_run_now(std::function<void()> fn)
  		preempt_check();
  }
  
@@ -6902,14 +6982,14 @@ index 61b058a..b641a86 100644
  }
  
  // For crash reports: every emulated thread, read without the CPU lock (the
-@@ -548,6 +855,21 @@ extern "C" void port_os_threads_init(void)
+@@ -548,6 +935,21 @@ extern "C" void port_os_threads_init(void)
  	g_cur            = t;
  	g_cur_spin.store(t);
  	__gCurrentThread = t;
 +#ifdef PORT_HAVE_FIBERS
 +	{
 +		const char* e = getenv("SMS_VITA_FIBERS");
-+		g_fibers      = e && e[0] == '1';
++		g_fibers      = e && e[0] == '1' && fiber_pool_init();
 +		if (g_fibers)
 +			port_log("[os] fast thread switch: the game's threads are fibers on one host thread\n");
 +	}
@@ -6924,7 +7004,7 @@ index 61b058a..b641a86 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -620,6 +942,13 @@ extern "C" void port_os_run_lower(double seconds)
+@@ -620,6 +1022,13 @@ extern "C" void port_os_run_lower(double seconds)
  		lower_restore();
  }
  
@@ -6938,7 +7018,7 @@ index 61b058a..b641a86 100644
  extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, void* stack, u32 stackSize,
                                OSPriority prio, u16 attr)
  {
-@@ -646,6 +975,7 @@ extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, vo
+@@ -646,6 +1055,7 @@ extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, vo
  		// Retire it and give the new incarnation a Host of its own.
  		h->cancelled = true;
  		pthread_cond_signal(&h->cv);
@@ -6946,7 +7026,7 @@ index 61b058a..b641a86 100644
  		h          = new_host();
  		g_hosts[t] = h;
  	}
-@@ -699,6 +1029,7 @@ extern "C" void OSCancelThread(OSThread* t)
+@@ -699,6 +1109,7 @@ extern "C" void OSCancelThread(OSThread* t)
  		h->cancelled = true;
  		if (h->started)
  			pthread_cond_signal(&h->cv);
@@ -6954,7 +7034,7 @@ index 61b058a..b641a86 100644
  	}
  	OSWakeupThread(&t->queueJoin);
  }
-@@ -910,3 +1241,41 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
+@@ -910,3 +1321,41 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
  extern "C" void OSSignalCond(OSCond* c) { OSWakeupThread(&c->queue); }
  
  extern "C" double port_idle_seconds(void) { return g_idle_seconds; }

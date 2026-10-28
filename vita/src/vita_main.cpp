@@ -29,8 +29,10 @@ extern "C" {
 unsigned int _newlib_heap_size_user = 192u * 1024u * 1024u;
 // The 32-bit port runs the game on the main thread (port_main.cpp), and the
 // game keeps large structures on its stack: 8 MiB, as the 64-bit builds give
-// their game thread.
-unsigned int sceUserMainThreadStackSize = 8u * 1024u * 1024u;
+// their game thread. 8 MiB more under it hold FAST THREAD SWITCH's fiber
+// stacks (os_thread.cpp: the kernel ends a thread making a system call on a
+// stack outside its own).
+unsigned int sceUserMainThreadStackSize = 16u * 1024u * 1024u;
 }
 
 #define SMS_VITA_DIR "ux0:data/sms"

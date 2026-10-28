@@ -673,7 +673,7 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   help (layouts 2 and 3 were worse), so the cost is the method.
 - Now (testing menu FAST THREAD SWITCH, next start, off by default;
   SMS_VITA_FIBERS=1) every emulated thread is a fiber on the boot host
-  thread with a 1 MiB stack from the heap (the heap had ~130 MB spare). A
+  thread with a stack of its own. A
   switch is sms_fiber_swap: push r4-r11/lr and d8-d15 on the running
   fiber's stack, store sp, load the next one's sp, pop. switch_to keeps all
   its bookkeeping; an exiting fiber's stack is freed by the next fiber, a
@@ -690,3 +690,13 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   stack values checked across every call, 20 exit/join/recreate rounds) in
   both modes, -O0 and -O2: no errors; the stress test takes 11 s with host
   threads and 0.07 s with fibers.
+- First try on the Vita: crashed at boot. The loader thread (a fiber on a
+  heap stack) died inside sceIoLseek: the kernel ends a thread that makes a
+  system call with sp outside the thread's own stack. Now the fiber stacks
+  are 256 KiB slots (31) in the bottom 8 MiB of the main thread's stack,
+  which grew to 16 MiB (sceUserMainThreadStackSize; the game's main thread
+  keeps the top 8). Each slot's bottom 256 bytes hold a pattern checked on
+  every switch away from it: an overflow is logged ("overflowed its 256 KiB
+  stack") and stops the game rather than corrupting a neighbour.
+- The testing menu outgrew the screen: menus now show 18 rows and scroll
+  with the selection (L/R page), with "N-M OF T" by the title.

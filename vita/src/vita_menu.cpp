@@ -130,6 +130,7 @@ struct Menu {
 	const Item* items;
 	int count;
 	int selected;
+	int top;  // the first row shown (the list scrolls past kRowsShown)
 };
 Menu g_menus[2] = {
 	{"CHEATS", "cheat menu open", kCheats, int(sizeof kCheats / sizeof kCheats[0]), 0},
@@ -236,6 +237,7 @@ const uint8_t* glyph(char c)
 }
 
 const int kScale = 2, kCellW = 6 * kScale, kLineH = 10 * kScale;
+const int kRowsShown = 18;  // rows on the screen at once (544 pixels high)
 
 // The menu is drawn into a bitmap (only when what it shows changes) that the
 // renderer puts on the screen as one textured quad (GXPC_DrawVitaPanel): as
@@ -321,6 +323,15 @@ extern "C" bool sms_vita_menu_pad(uint32_t buttons)
 		m.selected = (m.selected + m.count - 1) % m.count;
 	if (pressed & SCE_CTRL_DOWN)
 		m.selected = (m.selected + 1) % m.count;
+	if (pressed & SCE_CTRL_LTRIGGER)  // a page up or down
+		m.selected = m.selected >= kRowsShown ? m.selected - kRowsShown : 0;
+	if (pressed & SCE_CTRL_RTRIGGER)
+		m.selected = m.selected + kRowsShown < m.count ? m.selected + kRowsShown : m.count - 1;
+	// keep the selected row on the screen
+	if (m.selected < m.top)
+		m.top = m.selected;
+	if (m.selected >= m.top + kRowsShown)
+		m.top = m.selected - kRowsShown + 1;
 	if (pressed & (SCE_CTRL_CROSS | SCE_CTRL_RIGHT))
 		step(m.items[m.selected], 1);
 	if (pressed & SCE_CTRL_LEFT)
@@ -366,13 +377,15 @@ extern "C" void sms_vita_menu_draw(void)
 		return;
 	const Menu& m = g_menus[open];
 	const int x0 = 24, y0 = 56, pad = 12, valueCol = 26 * kCellW;
-	const int w = valueCol + 4 * kCellW + 2 * pad, h = (m.count + 3) * kLineH + 2 * pad;
+	const int shown = m.count < kRowsShown ? m.count : kRowsShown;
+	const int w = valueCol + 4 * kCellW + 2 * pad, h = (shown + 3) * kLineH + 2 * pad;
 	// what the bitmap shows: redrawn only when this changes
 	static uint32_t lastKey = 0;
 	uint32_t key = 2166136261u;
 	auto mix = [&key](uint32_t v) { key = (key ^ v) * 16777619u; };
 	mix(uint32_t(open));
 	mix(uint32_t(m.selected));
+	mix(uint32_t(m.top));
 	for (int i = 0; i < m.count; i++)
 		mix(uint32_t(*m.items[i].value));
 	const bool redraw = key != lastKey || g_bmpW != w || g_bmpH != h;
@@ -386,9 +399,15 @@ extern "C" void sms_vita_menu_draw(void)
 		rect(x0, y0, w, h);
 		color(0.95f, 0.75f, 0.1f);
 		text(x0 + pad, y0 + pad, m.title);
-		for (int i = 0; i < m.count; i++) {
+		if (shown < m.count) {  // where the shown rows are in the list
+			char where[32];
+			snprintf(where, sizeof where, "%d-%d OF %d", m.top + 1, m.top + shown, m.count);
+			color(0.7f, 0.7f, 0.7f);
+			text(x0 + w - pad - int(strlen(where)) * kCellW, y0 + pad, where);
+		}
+		for (int i = m.top; i < m.top + shown; i++) {
 			const Item& it = m.items[i];
-			const int y = y0 + pad + (i + 1) * kLineH + kLineH / 2;
+			const int y = y0 + pad + (i - m.top + 1) * kLineH + kLineH / 2;
 			if (i == m.selected) {
 				color(0.2f, 0.3f, 0.6f);
 				rect(x0 + pad / 2, y - 3, w - pad, kLineH);
@@ -415,7 +434,8 @@ extern "C" void sms_vita_menu_draw(void)
 			text(x0 + pad + valueCol, y, v);
 		}
 		color(0.7f, 0.7f, 0.7f);
-		text(x0 + pad, y0 + pad + (m.count + 2) * kLineH, "CROSS: CHANGE   CIRCLE: CLOSE");
+		text(x0 + pad, y0 + pad + (shown + 2) * kLineH,
+		     shown < m.count ? "X: CHANGE  L/R: PAGE  O: CLOSE" : "CROSS: CHANGE   CIRCLE: CLOSE");
 	}
 	GXPC_DrawVitaPanel(redraw ? reinterpret_cast<const uint8_t*>(g_bmp) : nullptr, w, h, x0, y0);
 }
