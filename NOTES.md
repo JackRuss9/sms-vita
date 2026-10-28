@@ -804,3 +804,10 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   of GPU a frame (main scene ~45-50 ms, 8 scenes), the title screen ~43 ms:
   per-pixel cost. The title screen no longer ran dry. LEAN IRQ CHECKS is
   now on by default (menu and SMS_VITA_LEAN_IRQ).
+- FAST SHADING HALF at 100% (f4a8d0e): no GPU change (statue ~70 ms,
+  Gelato ~68), and its programs compiled far slower (Gelato's stage
+  warm-up 14.7 s against 0.3 s): stays ON. The shading's arithmetic is not
+  what the GPU's time goes to.
+- GPU TEST (testing menu, next start; SMS_VITA_GPU_TEST), a diagnostic:
+  1 flat grey pixels (no textures, TEV or alpha test), 2 textures read as
+  a constant (TEV and alpha test kept), 3 no alpha-test discard.

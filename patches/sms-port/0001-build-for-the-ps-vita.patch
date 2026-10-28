@@ -5577,10 +5577,10 @@ index 4c90bee..ad825a6 100644
      recordKey(key);
 diff --git a/platform/gx/src/gx_shader_vita.inc b/platform/gx/src/gx_shader_vita.inc
 new file mode 100644
-index 0000000..d6adfd5
+index 0000000..e97d685
 --- /dev/null
 +++ b/platform/gx/src/gx_shader_vita.inc
-@@ -0,0 +1,565 @@
+@@ -0,0 +1,591 @@
 +// The PS Vita's shader generator (included by gx_shader.cpp on __vita__): the
 +// same XF/BP state as the GLSL one turned into Cg for vitaGL, which compiles
 +// it with the Vita's own shader compiler.
@@ -5924,7 +5924,32 @@ index 0000000..d6adfd5
 +    return s;
 +}
 +
++// GPU TEST (sms-vita's testing menu, next start; SMS_VITA_GPU_TEST): a
++// diagnostic that takes one kind of pixel work away, to see what the GPU's
++// time goes to (the picture is wrong meanwhile). 1: every pixel a flat grey
++// (no textures, no TEV, no alpha test); 2: textures read as flat grey (the
++// TEV and alpha test kept); 3: no alpha-test discard.
++static int vitaGpuTest() {
++    static int t = -1;
++    if (t < 0) {
++        const char* e = getenv("SMS_VITA_GPU_TEST");
++        t = e && *e ? atoi(e) : 0;
++        if (t < 0 || t > 3) t = 0;
++        if (t) logmsg("GPU TEST %d: %s", t, t == 1 ? "flat pixels" : t == 2 ? "no texture reads" : "no alpha-test discard");
++    }
++    return t;
++}
++
++static std::string genFSBody(const ShaderKey& k);
 +static std::string genFS(const ShaderKey& k) {
++    std::string s = genFSBody(k);
++    if (vitaGpuTest() == 2) {  // every texture read a constant
++        for (size_t at = 0; (at = s.find("tex2D(", at)) != std::string::npos; at += 6) s.replace(at, 6, "smsTex(");
++        s = "float4 smsTex(sampler2D t, float2 c) { return float4(0.5, 0.5, 0.5, 1.0); }\n" + s;
++    }
++    return s;
++}
++static std::string genFSBody(const ShaderKey& k) {
 +    const VitaUse use = vitaUse(k);
 +    const int fast = vitaFastShading();
 +    std::string s = fast == 2 ? kVitaFsTypesHalf : kVitaFsTypesFloat;
@@ -5945,6 +5970,7 @@ index 0000000..d6adfd5
 +    s += args.empty() ? "" : args.substr(2);
 +    s += ") : COLOR {\n";
 +    if (k.depthOnly) return s + "  return float4(0.0, 0.0, 0.0, 0.0);\n}\n";
++    if (vitaGpuTest() == 1) return s + "  return float4(0.5, 0.5, 0.5, 1.0);\n}\n";
 +    s += "  TEVF4 cprev = TEVF4(u_tevreg[0]), creg0 = TEVF4(u_tevreg[1]), creg1 = TEVF4(u_tevreg[2]),"
 +         " creg2 = TEVF4(u_tevreg[3]);\n";
 +    if (use.c0) s += "  TEVF4 ras0 = texi(v_c0);\n";
@@ -6123,7 +6149,7 @@ index 0000000..d6adfd5
 +        case 2: e = a + " != " + b; break;
 +        default: e = a + " == " + b; break;
 +        }
-+        if (!(c0 == 7 && c1 == 7 && op <= 1)) s += "  if (!(" + e + ")) discard;\n";
++        if (!(c0 == 7 && c1 == 7 && op <= 1) && vitaGpuTest() != 3) s += "  if (!(" + e + ")) discard;\n";
 +    }
 +    s += "  float4 color = float4(outc) * (1.0 / 255.0);\n";
 +    if (k.fogType) {
