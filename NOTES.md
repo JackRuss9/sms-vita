@@ -740,3 +740,17 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   thread 57% of a core where it had been 76%), the intro too. The sound
   stutter work is done for now; next is the render thread (J3D ~35 ms of
   ~60 at the statue).
+
+## Render thread, from the sampling profile (profiling build, statue)
+- Busy time spread wide: DL calls 41% (state replays 21%), flushBatch 36%,
+  hashing ~19% (inflated: the profiling build calls hashRotl per word),
+  XF writes 15%, vertex decode 10%, texture binds 8%, uniforms 5%, shader
+  choice 4%, texture invalidations ~5%, and ~9% in timers with zones off.
+- flushBatch's GxTimer read the clock (sceKernelGetProcessTimeWide, a
+  system call) twice per flush for the "gx %" figure: now only with
+  SMS_GX_ZONES=1 (or SMS_GX_STATS), so "gx %" reads 0 otherwise.
+- textureInvalidateRange bumped the texture epoch on every flushed range,
+  texture or not; the epoch voids the bind shortcut (BindMemo) and
+  SAME-STATE DRAWS. Now only when a cached texture's memory was named.
+- New zone counts: "DL hash bytes", "texture hash bytes", "full texture
+  binds", "texture epoch bumps" (where the hashing goes).

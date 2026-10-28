@@ -281,11 +281,11 @@ int report_thread(SceSize, void*)
 		}
 		// SMS_GX_ZONES=1: the graphics layer's zones, per displayed frame
 		{
-			const char* zn[32];
-			double zs[32];
-			unsigned zc[32];
-			double zj[32] = {};
-			unsigned zjc[32] = {};
+			const char* zn[40];
+			double zs[40];
+			unsigned zc[40];
+			double zj[40] = {};
+			unsigned zjc[40] = {};
 			GXPC_GetZonesJ3D(zj);
 			GXPC_GetZonesJ3DCalls(zjc);
 			const int nz = GXPC_GetZones(zn, zs, zc, 32);
