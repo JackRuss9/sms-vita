@@ -967,7 +967,7 @@ index 437933e..bc07c06 100644
  void GXPC_OverlayToggle(void);
  void GXPC_OverlayDraw(int winW, int winH);
 diff --git a/platform/gx/src/gx_api.cpp b/platform/gx/src/gx_api.cpp
-index 0568a7f..62094d6 100644
+index 0568a7f..3091903 100644
 --- a/platform/gx/src/gx_api.cpp
 +++ b/platform/gx/src/gx_api.cpp
 @@ -8,7 +8,10 @@
@@ -1296,7 +1296,7 @@ index 0568a7f..62094d6 100644
 +// the same, and tells the port so here: the old half's bytes are then known
 +// unchanged since they were sent (its page's write stamp is not: the other
 +// half and other packets' lists share it).
-+static int s_matDlKeep = 1;
++static int s_matDlKeep = 0;  // off: most lists do change (texture matrices follow the camera)
 +extern "C" void GXPC_SetMatDlKeep(int on) { s_matDlKeep = on ? 1 : 0; }
 +extern "C" int GXPC_MatDlKeepOn(void) { return s_matDlKeep && g_dcRec && s_dlReuse; }
 +// a list J3D wrote: sent whole next time

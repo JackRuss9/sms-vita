@@ -42,7 +42,7 @@ extern "C" int sms_vita_thread_layout = 1;  // 1: DSP mixer off core 0; 2: also 
 extern "C" int sms_vita_goop = 1;  // 8-bit EFB copies written back to RAM (the goop's pollution maps)
 extern "C" int sms_vita_lean_irq = 0;  // the AI layer waits for the mixer's kick instead of re-polling (off: the sound stuttered more)
 extern "C" int sms_vita_dl_reuse = 1;      // unchanged display lists sent by address
-extern "C" int sms_vita_mat_dl = 1;        // J3D material lists rebuilt the same: the last one kept (needs DL REUSE)
+extern "C" int sms_vita_mat_dl = 0;        // J3D material lists rebuilt the same: the last one kept (needs DL REUSE; no gain: off)
 extern "C" int sms_vita_uniform_cache = 1;  // uniform uploads with the same inputs skipped
 extern "C" int sms_vita_direct_draw = 1;  // vitaGL's bigger program caches, no index scans (vita_gl.cpp)
 extern "C" int sms_vita_gpu_buffers = 1;  // GXM ring/parameter buffers x1, x2, x4 (next start)
@@ -102,7 +102,7 @@ const Item kTesting[] = {
 	{"goop_readback", "GOOP READBACK", &sms_vita_goop, kOnFirst, 2, ON_OFF, goopChanged},
 	{"direct_draw", "DIRECT DRAW", &sms_vita_direct_draw, kOnFirst, 2, ON_OFF, nullptr},
 	{"dl_reuse", "DL REUSE", &sms_vita_dl_reuse, kOnFirst, 2, ON_OFF, dlReuseChanged},
-	{"mat_dl_reuse", "MAT DL REUSE", &sms_vita_mat_dl, kOnFirst, 2, ON_OFF, matDlChanged},
+	{"mat_dl_reuse", "MAT DL REUSE", &sms_vita_mat_dl, kOnOff, 2, ON_OFF, matDlChanged},
 	{"uniform_cache", "UNIFORM CACHE", &sms_vita_uniform_cache, kOnFirst, 2, ON_OFF, uniformCacheChanged},
 	{"gpu_buffers", "GPU BUFFERS (NEXT START)", &sms_vita_gpu_buffers, kGpuBuffers, 3, TIMES, nullptr},
 	{"heat_haze", "HEAT SHIMMER (NEXT START)", &sms_vita_heat_haze, kOnOff, 2, ON_OFF, nullptr},

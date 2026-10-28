@@ -32,6 +32,8 @@ extern "C" void GXPC_GetLastFrameStats(GXPCStats* out);
 extern "C" void vglSmsDrawTimes(uint64_t* setup_us, uint64_t* gxm_us, uint32_t* draws);
 // vita/vitagl-patches/0007: layout misses, vertex/fragment program patches, index scans
 extern "C" void vglSmsDrawCounts(uint32_t* out);
+// vita/vitagl-patches/0009 (with SMS_GX_ZONES=1): the GPU's busy time, longest scene, scenes
+extern "C" void vglSmsGpuTimes(uint64_t* busy_us, uint64_t* longest_us, uint32_t* scenes);
 extern "C" int sms_vita_direct_draw;
 // sms-port gx_fifo.cpp: the render thread's time and vertices for J3D's drawing
 extern "C" void GXPC_GetJ3DRender(double* seconds, uint64_t* j3dVerts, uint64_t* allVerts);
@@ -236,6 +238,16 @@ int report_thread(SceSize, void*)
 				        sms_vita_direct_draw ? "on" : "off", setupUs / 1000.0 / nf, gxmUs / 1000.0 / nf,
 				        (double)draws / nf, (double)cnt[0] / nf, (double)cnt[1] / nf, (double)cnt[2] / nf,
 				        (double)cnt[3] / nf);
+		}
+		{  // the GPU (SMS_GX_ZONES=1 starts its timer)
+			uint64_t busy = 0, longest = 0;
+			uint32_t scenes = 0;
+			vglSmsGpuTimes(&busy, &longest, &scenes);
+			if (scenes)
+				fprintf(stderr,
+				        "[vita] GPU per frame: busy %.1f ms after the scenes were sent, %.1f scenes, longest "
+				        "scene %.1f ms\n",
+				        busy / 1000.0 / nf, (double)scenes / nf, longest / 1000.0);
 		}
 		// SMS_GX_ZONES=1: the graphics layer's zones, per displayed frame
 		{

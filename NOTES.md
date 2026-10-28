@@ -546,3 +546,19 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   the GPU drained. vita/vitagl-patches/0008: wait only for the query's own
   scene (poll its notification), end the current scene only when the query
   is in it. Zone "query wait" times the port's query reads.
+- Result (0f2158b): MAT DL REUSE no gain: only ~16-24 of ~150 rebuilt
+  material lists a frame are the same (texture matrices follow the camera);
+  statue 10.1-10.5 on and off, sea maybe ~1 fps worse on (the compares). Now
+  off by default. No "query wait" at the statue: the copy time is not the
+  occlusion queries (0008 kept: harmless, may help goop levels).
+- Resolution test (statue, zones on): 100% 9.1-9.3 fps, copy 23 ms; 87% 9.7,
+  18; 75% 10.2, 13; 62% 10.5, 9; 50% 11.3, 5.5. The render thread's own work
+  stays ~83 ms; the rest of its ~88-108 ms is waiting for the GPU. So the
+  GPU takes about as long as the render thread at the statue, ~80 ms of it
+  not depending on resolution (per draw / per vertex / scene splits, ~900
+  draws, ~195k vertices), and CPU work cut alone is capped there.
+- GPU timer (vita/vitagl-patches/0009, started by SMS_GX_ZONES=1): scene_end
+  timestamps each scene, a thread polls the scenes' fence; perf line "GPU per
+  frame: busy (after the scenes were sent), scenes, longest scene".
+  GPU BUFFERS x4 now gives a 64 MiB parameter buffer (x2 32 MiB): a full one
+  makes the GPU render a scene in parts whatever the resolution.

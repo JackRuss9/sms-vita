@@ -189,7 +189,7 @@ static void set_cheats()
 		sms_vita_thread_layout = 0;
 	sms_vita_direct_draw = env_int("SMS_VITA_DIRECT_DRAW", 1) != 0;
 	sms_vita_dl_reuse = env_int("SMS_VITA_DL_REUSE", 1) != 0;
-	sms_vita_mat_dl = env_int("SMS_VITA_MAT_DL_REUSE", 1) != 0;
+	sms_vita_mat_dl = env_int("SMS_VITA_MAT_DL_REUSE", 0) != 0;
 	sms_vita_uniform_cache = env_int("SMS_VITA_UNIFORM_CACHE", 1) != 0;
 	sms_vita_overlap = env_int("SMS_VITA_FRAME_OVERLAP", 1) != 0;
 	sms_vita_lean_irq = env_int("SMS_VITA_LEAN_IRQ", 0) != 0;

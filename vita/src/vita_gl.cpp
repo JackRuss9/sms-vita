@@ -459,9 +459,14 @@ extern "C" int sms_vita_gl_init(void)
 		vglSetVertexBufferSize(n * SCE_GXM_DEFAULT_VERTEX_RING_BUFFER_SIZE);
 		vglSetFragmentBufferSize(n * SCE_GXM_DEFAULT_FRAGMENT_RING_BUFFER_SIZE);
 		vglSetUSSEBufferSize(n * SCE_GXM_DEFAULT_FRAGMENT_USSE_RING_BUFFER_SIZE);
-		vglSetParamBufferSize(32 * 1024 * 1024);
+		// x2: 32 MiB, x4: 64 MiB (a full parameter buffer makes the GPU render
+		// the scene in parts, whatever the resolution)
+		vglSetParamBufferSize(n * 16 * 1024 * 1024);
 		fprintf(stderr, "[vita] GL: GPU buffers x%u (parameter buffer 32 MiB)\n", n);
 	}
+	// SMS_GX_ZONES=1 (measurement runs): the GPU's busy time per frame too
+	// (vita/vitagl-patches/0009, a thread polling the scenes' fences)
+	const bool gpuTimer = getenv("SMS_GX_ZONES") && getenv("SMS_GX_ZONES")[0] == '1';
 	if (vglInitExtended(0, 960, 544, 32 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE))
 		fprintf(stderr, "[vita] GL: vitaGL lowered the screen resolution\n");
 	// No waiting for the screen's refresh: the game paces itself.
@@ -469,6 +474,8 @@ extern "C" int sms_vita_gl_init(void)
 	fprintf(stderr, "[vita] GL: vitaGL ready (%u KiB of GPU memory free)\n",
 	        (unsigned)(vglMemFree(VGL_MEM_ALL) / 1024));
 	g_ready = true;
+	if (gpuTimer)
+		vglSmsGpuTimer(1);
 	const char* probe = getenv("SMS_VITA_SHADER_PROBE");
 	if (probe && *probe && strcmp(probe, "0") != 0)
 	{
