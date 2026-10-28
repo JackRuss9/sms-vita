@@ -6389,7 +6389,7 @@ index b3a27d9..2ffd5fe 100644
  	localtime_r(&now, &lt);
  	s64 local = (s64)now + lt.tm_gmtoff - 946684800LL;
 diff --git a/platform/os/os_thread.cpp b/platform/os/os_thread.cpp
-index 61b058a..ce08967 100644
+index 61b058a..80c2dc6 100644
 --- a/platform/os/os_thread.cpp
 +++ b/platform/os/os_thread.cpp
 @@ -16,6 +16,9 @@
@@ -6532,7 +6532,7 @@ index 61b058a..ce08967 100644
  }
  
  // Wall time with no runnable game thread (the overlay's frame breakdown).
-@@ -413,9 +496,35 @@ void deliver_irqs()
+@@ -413,9 +496,41 @@ void deliver_irqs()
  	g_in_irq = false;
  }
  
@@ -6562,13 +6562,19 @@ index 61b058a..ce08967 100644
 +#ifdef __vita__
 +	if (thread_layout() == 2)
 +		sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), 0x10000);
-+	if (thread_layout() == 3)
++	if (thread_layout() == 3) {
++		// core 2, just below the DSP mixer (65) and the sound output (64),
++		// above the render thread (which also has core 1): at the default
++		// priority the sound's turns waited behind the drawing there (its
++		// thread took 35-46 ms a frame instead of 11-14)
 +		sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), 0x40000);
++		sceKernelChangeThreadPriority(sceKernelGetThreadId(), 66);
++	}
 +#endif
  	OSThread* self = (OSThread*)p;
  	pthread_mutex_lock(&g_cpu);
  	Host* h = host_of(self);
-@@ -427,6 +536,7 @@ void* host_entry(void* p)
+@@ -427,6 +542,7 @@ void* host_entry(void* p)
  		}
  	}
  	g_irq_enabled = true;
@@ -6576,7 +6582,7 @@ index 61b058a..ce08967 100644
  	void* ret = h->func(h->arg);
  	OSExitThread((OSThread*)ret);
  	return NULL;
-@@ -467,15 +577,27 @@ void port_irq_run_now(std::function<void()> fn)
+@@ -467,15 +583,27 @@ void port_irq_run_now(std::function<void()> fn)
  		preempt_check();
  }
  
@@ -6604,7 +6610,7 @@ index 61b058a..ce08967 100644
  }
  
  // For crash reports: every emulated thread, read without the CPU lock (the
-@@ -548,6 +670,13 @@ extern "C" void port_os_threads_init(void)
+@@ -548,6 +676,13 @@ extern "C" void port_os_threads_init(void)
  	g_cur            = t;
  	g_cur_spin.store(t);
  	__gCurrentThread = t;
@@ -6618,7 +6624,7 @@ index 61b058a..ce08967 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -620,6 +749,13 @@ extern "C" void port_os_run_lower(double seconds)
+@@ -620,6 +755,13 @@ extern "C" void port_os_run_lower(double seconds)
  		lower_restore();
  }
  
@@ -6632,7 +6638,7 @@ index 61b058a..ce08967 100644
  extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, void* stack, u32 stackSize,
                                OSPriority prio, u16 attr)
  {
-@@ -910,3 +1046,27 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
+@@ -910,3 +1052,27 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
  extern "C" void OSSignalCond(OSCond* c) { OSWakeupThread(&c->queue); }
  
  extern "C" double port_idle_seconds(void) { return g_idle_seconds; }

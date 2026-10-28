@@ -639,3 +639,9 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   game's thread spins up to 2 ms (a sound turn is a few hundred us). They
   still take turns (one CPU emulated). The main thread's time is now counted
   in "game threads per frame" (it showed 0).
+- Result (5ca802b, THREAD LAYOUT 3): worse. The sound thread ran 35-46 ms a
+  frame (11-14 with layout 1), hand-overs 19-25 ms, statue ~8-9 fps: core 2
+  is shared with the render thread and the DSP mixer (priority 65), and the
+  game's hosts at the default priority waited there. Now layout 3 also
+  gives those hosts priority 66 (below the mixer and output, above the
+  render thread, which can use core 1). Default layout stays 1.
