@@ -948,3 +948,13 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   (dlReusable), matrix arrays are only read by indexed loads, which run.
   New zone counts say what differed: "packet misses: BP, CP, XF, list
   calls, other ops, list entries, end".
+- 7d38d5e: packets replay now (~36 a frame in the intro) but the render
+  thread crashed in the intro movie inside SceShaccCg (glCompileShader from
+  shaderForStateSlow): replay had asked for shader keys normal drawing
+  never does (19 compiles, "program" 13 ms a frame against ~1). Cause: the
+  state lists' same-value BP skip (dlReplayState, "BP writes skipped")
+  bypassed writeBP, so the recording never noted those registers as set by
+  the packet and a replay left them as the previous packet had them. Now
+  noted there too. Also a konst-colour write (TEV_REG with bit 23) marked
+  the TEV colour register as set: now only the konst slot; pktNoteBP takes
+  the value after the mask.

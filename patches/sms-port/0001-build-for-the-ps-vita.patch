@@ -2722,7 +2722,7 @@ index 0000000..c1156e9
 +    gx::dcGetTimes(busy, wait, megabytes, syncs);
 +}
 diff --git a/platform/gx/src/gx_fifo.cpp b/platform/gx/src/gx_fifo.cpp
-index 2f9d083..122ca0f 100644
+index 2f9d083..e2f578e 100644
 --- a/platform/gx/src/gx_fifo.cpp
 +++ b/platform/gx/src/gx_fifo.cpp
 @@ -15,6 +15,12 @@
@@ -2863,7 +2863,7 @@ index 2f9d083..122ca0f 100644
      // identity matrices where the SDK expects them: GX_IDENTITY (row 60) and
      // GX_PTIDENTITY (post matrix 61)
      const float ident[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
-@@ -206,11 +294,14 @@ void resetState() {
+@@ -206,10 +294,12 @@ void resetState() {
          memcpy(&g.xfMem[60 * 4 + i], &ident[i], 4);
          memcpy(&g.xfMem[0x500 + 61 * 4 + i], &ident[i], 4);
      }
@@ -2874,10 +2874,16 @@ index 2f9d083..122ca0f 100644
  void writeBP(uint32_t value) {
 +    zoneCount(ZONE_N_BP);
      uint32_t reg = value >> 24;
-+    if (g_pktCapturing) pktNoteBP(reg);
      uint32_t data = value & 0xFFFFFF;
      if (reg == BP_MASK) {
-         g.bpMask = data;
+@@ -220,6 +310,7 @@ void writeBP(uint32_t value) {
+         data = (g.bp[reg] & ~g.bpMask) | (data & g.bpMask);
+         g.bpMask = 0xFFFFFF;
+     }
++    if (g_pktCapturing) pktNoteBP(reg, data);
+     if (reg >= BP_TEV_REG && reg < BP_TEV_REG + 8 && (data & 0x800000)) {
+         if (g.kreg[reg & 7] != data) {
+             onStateChange();
 @@ -237,7 +328,12 @@ void writeBP(uint32_t value) {
      case BP_PE_TOKEN:
          g.bp[reg] = data;
@@ -3178,7 +3184,7 @@ index 2f9d083..122ca0f 100644
          } else if (op == 0x10) {
              if (avail < 5) return false;
              uint32_t hdr = be32(p + 1), cnt = (hdr >> 16) + 1;
-@@ -1215,7 +1450,14 @@ static void dlReplayState(const DlEntry& e) {
+@@ -1215,7 +1450,15 @@ static void dlReplayState(const DlEntry& e) {
      for (const StateOp& s : e.ops) {
          switch (s.type) {
          case 0x08: writeCP(s.reg, s.v); break;
@@ -3186,6 +3192,7 @@ index 2f9d083..122ca0f 100644
 +        case 0x61:
 +            // (s.reg 1: plain, see bpPlain) the same value: nothing to do
 +            if (s.reg && g.bpMask == 0xFFFFFF && g.bp[s.v >> 24] == (s.v & 0xFFFFFF)) {
++                if (g_pktCapturing) pktNoteBP(s.v >> 24, s.v & 0xFFFFFF);  // the packet sets it, all the same
 +                zoneCount(ZONE_N_BP_SKIPPED);
 +                break;
 +            }
@@ -3194,7 +3201,7 @@ index 2f9d083..122ca0f 100644
          case 0x10:
              for (uint32_t i = 0; i < s.n;) {  // as parse: at most 64 words per writeXF
                  uint32_t m = s.n - i > 64 ? 64 : s.n - i;
-@@ -1237,19 +1479,30 @@ static void dlReplayState(const DlEntry& e) {
+@@ -1237,19 +1480,30 @@ static void dlReplayState(const DlEntry& e) {
      }
  }
  
@@ -3228,7 +3235,7 @@ index 2f9d083..122ca0f 100644
              dlReplayState(e);
              e.misses = 0;
              return;
-@@ -1257,7 +1510,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1257,7 +1511,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
          const bool arena = arenaEnabled() && !traceFile();  // traces list the batch's own vertices
          for (DlRun& r : e.runs) {
              const uint32_t nidx = uint32_t(r.idx.size());
@@ -3237,7 +3244,7 @@ index 2f9d083..122ca0f 100644
                  (r.arena.gen == arenaGeneration() ||
                   arenaUpload(r.verts.data(), r.nverts, r.stride, r.idx.data(), nidx, r.arena)))
                  appendArena(r.cls, r.fmt, r.stride, r.arena, r.nverts, nidx, r.verts.data());
-@@ -1265,6 +1518,8 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1265,6 +1519,8 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
                  appendDecoded(r.cls, r.fmt, r.stride, r.verts.data(), r.nverts, r.idx.data(), nidx);
          }
          s_vertsLoaded += e.verts;
@@ -3246,7 +3253,7 @@ index 2f9d083..122ca0f 100644
          g_traceLastVat = e.lastVat;
          e.misses = 0;
          return;
-@@ -1276,6 +1531,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1276,6 +1532,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
      uint32_t misses = e.misses;
      bool hashAlways = e.hashAlways;
      e = DlEntry();
@@ -3254,7 +3261,7 @@ index 2f9d083..122ca0f 100644
      e.misses = misses;
      e.hashAlways = hashAlways;
      if (misses >= 3) e.skip = 4u << (misses - 3 < 8 ? misses - 3 : 8);
-@@ -1299,7 +1555,9 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1299,7 +1556,9 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
      s_dlRec = &e;
      s_dlRecFail = false;
      uint32_t need = 0;
@@ -3264,7 +3271,7 @@ index 2f9d083..122ca0f 100644
      s_dlRec = nullptr;
      if (used < size) logmsg("display list ends inside a command (%u of %u bytes used)", used, size);
      if (s_dlRecFail || used < size) {  // not only draws: kept if it only sets state
-@@ -1333,6 +1591,452 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1333,6 +1592,455 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
      e.bytes += e.ops.size() * sizeof(StateOp) + e.words.size() * 4;
      s_dlCacheBytes += e.bytes;
      e.valid = true;
@@ -3359,7 +3366,7 @@ index 2f9d083..122ca0f 100644
 +    zoneCount(ZONE_N_PKT_BAD);
 +    pktStop();
 +}
-+void pktNoteBP(uint32_t reg) {
++void pktNoteBP(uint32_t reg, uint32_t data) {
 +    if (!s_pkCur) return;
 +    switch (reg) {
 +    case BP_COPY_EXEC: case BP_PE_TOKEN_INT: case BP_PE_TOKEN: case BP_DRAWDONE: case BP_LOADTLUT1:
@@ -3369,8 +3376,11 @@ index 2f9d083..122ca0f 100644
 +    case BP_MASK: return;
 +    default: break;
 +    }
++    if (reg >= BP_TEV_REG && reg < BP_TEV_REG + 8 && (data & 0x800000)) {
++        s_pkW[8] |= 1u << (reg & 7);  // a konst colour (writeBP keeps it apart)
++        return;
++    }
 +    s_pkW[reg >> 5] |= 1u << (reg & 31);
-+    if (reg >= BP_TEV_REG && reg < BP_TEV_REG + 8) s_pkW[8] |= 1u << (reg & 7);
 +    if ((reg >= BP_TX_IMAGE3 && reg < BP_TX_IMAGE3 + 4) || (reg >= BP_TX_IMAGE3 + 0x20 && reg < BP_TX_IMAGE3 + 0x24))
 +        s_pkW[8] |= 1u << (8 + (reg & 3) + ((reg & 0x20) ? 4 : 0));
 +}
@@ -3717,7 +3727,7 @@ index 2f9d083..122ca0f 100644
  }
  
  // ------------------------------------------------------------------ write-gather pipe
-@@ -1350,7 +2054,11 @@ uint32_t GXPC_PipeLen = 0, GXPC_PipeFast = 0;
+@@ -1350,7 +2058,11 @@ uint32_t GXPC_PipeLen = 0, GXPC_PipeFast = 0;
  #define s_pipeBuf GXPC_PipeBuf
  #define s_pipeLen GXPC_PipeLen
  namespace gx {
@@ -3730,7 +3740,7 @@ index 2f9d083..122ca0f 100644
  
  // Writes through a redirected pipe go to memory directly (uncached on the
  // GameCube, so the game flushes nothing): stamp them when the redirect ends.
-@@ -1396,11 +2104,66 @@ static inline void pipePut(const uint8_t* bytes, uint32_t n) {
+@@ -1396,11 +2108,66 @@ static inline void pipePut(const uint8_t* bytes, uint32_t n) {
      if (s_pipeLen + n > s_pipeCap) pipeGrow(s_pipeLen + n);
      memcpy(s_pipeBuf + s_pipeLen, bytes, n);
      s_pipeLen += n;
@@ -3798,7 +3808,7 @@ index 2f9d083..122ca0f 100644
  }  // namespace gx
  
  // ------------------------------------------------------------------ C entry points
-@@ -1414,25 +2177,52 @@ void GXPC_SetMemoryWindow(void* base, uint32_t size) {
+@@ -1414,25 +2181,52 @@ void GXPC_SetMemoryWindow(void* base, uint32_t size) {
  }
  
  void GXPC_MemoryWritten(const void* p, uint32_t size) { memoryWritten(p, size); }
@@ -3851,7 +3861,7 @@ index 2f9d083..122ca0f 100644
      int slot;
      if (attr == 25) slot = 1;           // GX_VA_NBT shares the normal array
      else if (attr >= 9 && attr <= 24) slot = attr - 9;
-@@ -1441,6 +2231,10 @@ void GXPC_SetArrayBigEndian(int attr, int bigEndian) {
+@@ -1441,6 +2235,10 @@ void GXPC_SetArrayBigEndian(int attr, int bigEndian) {
      g_arrayGen++;
  }
  void GXPC_SetDefaultArrayBigEndian(int bigEndian) {
@@ -3991,7 +4001,7 @@ index 393b8f9..96571bd 100644
  }
  
 diff --git a/platform/gx/src/gx_internal.h b/platform/gx/src/gx_internal.h
-index 2c62b5e..aec5d0a 100644
+index 2c62b5e..798bbba 100644
 --- a/platform/gx/src/gx_internal.h
 +++ b/platform/gx/src/gx_internal.h
 @@ -108,8 +108,12 @@ uint32_t writeClock();
@@ -4098,7 +4108,7 @@ index 2c62b5e..aec5d0a 100644
 +void pktDrawBatch(const PktBatch& b);  // gx_render.cpp: draws such a batch again (flushBatch)
 +extern bool g_pktCapturing;            // a packet's commands are being recorded
 +void pktOnFlush();                     // flushBatch, while capturing: a draw of the packet
-+void pktNoteBP(uint32_t reg);          // writeBP, while capturing
++void pktNoteBP(uint32_t reg, uint32_t data);  // writeBP (data after the mask), while capturing
  void onStateChange();  // called before any register write that changes state
 +void onXfMemChange();  // the same for XF memory (matrices, lights): ends the batch, not a state change
 +extern uint32_t g_drawStateGen;  // bumped by every state change but XF memory (flushBatch's same-state path)
