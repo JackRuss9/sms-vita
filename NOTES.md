@@ -971,3 +971,20 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   covers each packet from its start to its end marker (so its time is the
   packet's cost outside the other zones), "packet fallback" times the
   fallbacks, "packet commands" counts the commands inside packets.
+- 28251cf, statue: "packet replay" zone 28.6 ms a frame for ~7800 packet
+  commands (~3.7 us each, outside the other zones); Gelato 37 ms. The time
+  normal parsing plus list checks and state replays took for the same
+  commands was ~27 ms: replaying command by command (cmdLength, pktTop,
+  memcmp, the live copy, then the same writeCP/writeXF) cost more than it
+  saved; fallbacks were down to ~10 a frame (0.1 ms). Profile (profiling
+  build, render thread): pktReplayCmd ~19% of its samples, mostly the CP
+  and XF writes it still runs one by one.
+- Now pktCompile turns a recorded packet into operations (CP writes and XF
+  register writes pre-decoded; XF memory loads and array ops read from the
+  stream; host ops; list calls; draws) and the parts not compared (XF
+  memory and array payloads). When the begin marker runs and the whole
+  packet and its end marker are already in the buffer, parse calls pktFast:
+  a few memcmps over the spans between those parts, then the operations,
+  then the end state; a list entry gone stale falls back there as before
+  and recording goes on from that command. Otherwise (a packet split across
+  chunks) it still replays command by command.
