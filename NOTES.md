@@ -938,3 +938,13 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
 - Menu: PACKET REPLAY (next start, off; SMS_VITA_PKT_REPLAY). Zone counts:
   packets replayed / captured / packet fallbacks / packets uncacheable /
   packet draws. The perf report now prints all zones (it stopped at 32).
+- First run (4a257c1): no packet ever replayed (fallbacks ~100-170 a frame
+  at the statue, the rest backed off), so run 3 was slower (render thread
+  +10-15 ms recording). Cause: J3DShape::draw sets the draw and normal
+  matrix arrays (j3dSys.setModelDrawMtx/NrmMtx -> GXSetArray) for every
+  shape, and J3DModel double-buffers those matrices (swapDrawMtx): the
+  array addresses alternate each frame. setArrayOp is now run but not
+  compared (hostOpKind 4): vertex arrays are checked by the list entries
+  (dlReusable), matrix arrays are only read by indexed loads, which run.
+  New zone counts say what differed: "packet misses: BP, CP, XF, list
+  calls, other ops, list entries, end".
