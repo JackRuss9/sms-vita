@@ -905,3 +905,36 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   the limit; with zones off the statue's render thread and GPU are ~60 ms
   each. The rewrite's ceiling at 100% is then the GPU's ~16 fps in heavy
   views; more needs GPU savings (shaders) or a lower/dynamic resolution.
+
+## J3D-level renderer, stage 1: PACKET REPLAY
+- The census showed rigid scenery is most of the work, and the render
+  thread spends its time per draw spread over the GX emulation (list checks
+  and state replays, BP/CP/XF parsing, flush set-up), not in one place. The
+  first step works at the level of J3D's material packets rather than
+  reimplementing materials: decomp patch zzzzzzzz-vita-9A brackets each
+  J3DMatPacket::draw with GXPC_PacketBegin(this)/GXPC_PacketEnd() host ops
+  (only with the option on, dual core).
+- gx_fifo.cpp, render thread: the first time, a packet's top-level commands
+  are recorded as they run (bytes, the display-list entries called with
+  their version, each batch drawn: its arena runs and the BP registers the
+  packet had set by then, as (register, value) pairs). Not recordable: raw
+  list calls, inline vertices, batches with streamed vertices, copies,
+  tokens, TLUT loads by BP, texture invalidation, unknown host ops, state
+  lists that call lists, two batches ended by one non-draw command.
+- Next time, each command is compared with the recording as it arrives (an
+  XF memory load's payload, matrices and lights, is not compared: it runs).
+  CP and XF writes, indexed XF loads, arrays, texture images, TLUTs and
+  texcoord scale run as usual; BP writes are skipped; a state list runs only
+  its CP and XF ops; a draw list only has its entry checked (same version,
+  arrays unwritten: dlReusable, trusted). Before the command a batch was
+  drawn at, the batch is drawn again (pktDrawBatch -> flushBatch) with the
+  recorded registers set. A difference falls back: BP state = the packet's
+  start state plus the last replayed draw's registers, the commands since
+  that draw run again as usual (kept in s_pkLive), and recording resumes.
+  Packets that keep failing are left alone a while (back-off).
+- MAT DL REUSE should be on with it: J3D rebuilds changed material lists
+  into alternating buffers, so without it a rebuilt list's address
+  alternates and its packet never matches.
+- Menu: PACKET REPLAY (next start, off; SMS_VITA_PKT_REPLAY). Zone counts:
+  packets replayed / captured / packet fallbacks / packets uncacheable /
+  packet draws. The perf report now prints all zones (it stopped at 32).

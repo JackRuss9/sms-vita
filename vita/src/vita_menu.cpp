@@ -54,6 +54,7 @@ extern "C" int sms_vita_gpu_buffers = 1;  // GXM ring/parameter buffers x1, x2, 
 extern "C" int sms_vita_bilinear_mips = 0;  // trilinear textures read one mip level (next start)
 extern "C" int sms_vita_cmpr_dxt = 1;    // CMPR textures uploaded as DXT1 (next start)
 extern "C" int sms_vita_gpu_test = 0;    // a diagnostic: 1 flat pixels, 2 no texture reads, 3 no alpha-test discard, 4 no texture copies (next start)
+extern "C" int sms_vita_pkt_replay = 0;  // J3D material packets drawn again from a recording (next start)
 extern "C" int sms_vita_lean_depth = 1;  // copies, the screen and post passes keep no depth between scenes (next start)
 extern "C" int sms_vita_gpu_scenes = 8;   // scenes per frame per texture render target (next start)
 extern "C" int sms_vita_sound_waits = 1;
@@ -124,6 +125,7 @@ const Item kTesting[] = {
 	{"mat_dl_reuse", "MAT DL REUSE", &sms_vita_mat_dl, kOnOff, 2, ON_OFF, matDlChanged},
 	{"uniform_cache", "UNIFORM CACHE", &sms_vita_uniform_cache, kOnFirst, 2, ON_OFF, uniformCacheChanged},
 	{"same_state", "SAME-STATE DRAWS", &sms_vita_same_state, kOnFirst, 2, ON_OFF, sameStateChanged},
+	{"pkt_replay", "PACKET REPLAY (NEXT START)", &sms_vita_pkt_replay, kOnOff, 2, ON_OFF, nullptr},
 	{"gpu_buffers", "GPU BUFFERS (NEXT START)", &sms_vita_gpu_buffers, kGpuBuffers, 3, TIMES, nullptr},
 	{"gpu_scenes", "GPU SCENES (NEXT START)", &sms_vita_gpu_scenes, kGpuScenes, 3, NUMBER, nullptr},
 	{"bilinear_mips", "BILINEAR MIPS (NEXT START)", &sms_vita_bilinear_mips, kOnOff, 2, ON_OFF, nullptr},

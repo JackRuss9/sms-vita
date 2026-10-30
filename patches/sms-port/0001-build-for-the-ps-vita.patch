@@ -773,6 +773,48 @@ index 0000000..142bd6d
 + 		mpShape->draw();
 + 
 + 		if (mpCallBack != nullptr)
+diff --git a/decomp-patches/zzzzzzzz-vita-9A-packet-replay.patch b/decomp-patches/zzzzzzzz-vita-9A-packet-replay.patch
+new file mode 100644
+index 0000000..0583b36
+--- /dev/null
++++ b/decomp-patches/zzzzzzzz-vita-9A-packet-replay.patch
+@@ -0,0 +1,36 @@
++Reason: PS Vita performance: J3DMatPacket::draw marks each material packet's commands (GXPC_PacketBegin/End) for sms-vita's PACKET REPLAY (testing menu, off by default), which records them on the render thread and draws them again from the recording when they come back unchanged but for their matrices; with it off nothing is sent and nothing changes.
++--- a/libs/JSystem/src/J3D/J3DGraphBase/J3DPacket.cpp	2026-10-30 18:28:08.572763839 +0100
+++++ b/libs/JSystem/src/J3D/J3DGraphBase/J3DPacket.cpp	2026-10-30 18:28:08.595481612 +0100
++@@ -29,6 +29,12 @@
++ extern "C" void sms_vita_census_mat(int tevStages, int texGens);
++ extern "C" void sms_vita_census_matdl(int same);
++ extern "C" void sms_vita_census_shape(int rigidGroups, int multiGroups, int rigidBytes, int multiBytes, int cpuSkin);
+++// sms-vita's PACKET REPLAY (testing menu; platform/gx/src/gx_fifo.cpp): each
+++// material packet's commands are marked, so the render thread can record
+++// them and draw them again from the recording when they come back unchanged
+++// but for their matrices.
+++extern "C" void GXPC_PacketBegin(const void* key);
+++extern "C" void GXPC_PacketEnd(void);
++ 
++ static void SmsVitaKeepSameDL(J3DDisplayListObj* obj)
++ {
++@@ -191,6 +197,9 @@
++ 	if (sms_vita_census_on())
++ 		sms_vita_census_mat(mpMaterial->getTevStageNum(), (int)mpMaterial->getTexGenBlock()->getTexGenNum());
++ #endif
+++#ifdef __vita__
+++	GXPC_PacketBegin(this);
+++#endif
++ 	mpMaterial->load();
++ 
++ 	J3DShapePacket* packet = getShapePacket();
++@@ -199,6 +208,9 @@
++ 		packet->draw();
++ 		packet = (J3DShapePacket*)packet->getNextPacket();
++ 	}
+++#ifdef __vita__
+++	GXPC_PacketEnd();
+++#endif
++ }
++ 
++ J3DShapePacket::J3DShapePacket()
 diff --git a/ext/multiplayer/net/mp_socket.cpp b/ext/multiplayer/net/mp_socket.cpp
 index 92fc44f..24d98c5 100644
 --- a/ext/multiplayer/net/mp_socket.cpp
@@ -1274,7 +1316,7 @@ index 437933e..bc07c06 100644
  void GXPC_OverlayToggle(void);
  void GXPC_OverlayDraw(int winW, int winH);
 diff --git a/platform/gx/src/gx_api.cpp b/platform/gx/src/gx_api.cpp
-index 0568a7f..479453e 100644
+index 0568a7f..d6d3c99 100644
 --- a/platform/gx/src/gx_api.cpp
 +++ b/platform/gx/src/gx_api.cpp
 @@ -8,7 +8,10 @@
@@ -2262,6 +2304,39 @@ index 0568a7f..479453e 100644
      GXClearVtxDesc();
      GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
      GXSetVtxDesc(GX_VA_NRM, GX_DIRECT);
+@@ -1583,6 +1982,32 @@ u32 GXGenNormalTable(u8, f32*) { return 0; }
+ 
+ }  // extern "C"
+ 
++// PACKET REPLAY (sms-vita's testing menu, next start; SMS_VITA_PKT_REPLAY):
++// J3DMatPacket::draw (decomp patch zzzzzzzz-vita-9A) marks each material
++// packet's commands; the render thread records them and replays them
++// (gx_fifo.cpp). Dual core only.
++static int s_pktReplay = -1;
++extern "C" int GXPC_PacketReplayOn(void) {
++    if (s_pktReplay < 0) {
++        const char* e = getenv("SMS_VITA_PKT_REPLAY");
++        s_pktReplay = e && e[0] == '1';
++    }
++    return s_pktReplay && g_dcRec && !s_recording;
++}
++extern "C" void GXPC_PacketBegin(const void* key) {
++    if (!GXPC_PacketReplayOn()) return;
++    dcHostOp(gx::pktBeginOp, &key, sizeof key);
++}
++extern "C" void GXPC_PacketEnd(void) {
++    if (!GXPC_PacketReplayOn()) return;
++    dcHostOp(gx::pktEndOp, nullptr, 0);
++}
++int gx::hostOpKind(gx::HostOpFn fn) {
++    if (fn == callDisplayListOp || fn == callDisplayListRefOp) return 1;
++    if (fn == setArrayOp || fn == setTexImageOp || fn == loadTlutOp || fn == setTcManualOp || fn == markJ3DOp) return 2;
++    return 0;
++}
++
+ // GXVerify.h declares these without extern "C", so they keep C++ linkage.
+ void GXSetVerifyLevel(GXWarningLevel) {}
+ GXVerifyCallback GXSetVerifyCallback(GXVerifyCallback cb) { return cb; }
 diff --git a/platform/gx/src/gx_dualcore.cpp b/platform/gx/src/gx_dualcore.cpp
 new file mode 100644
 index 0000000..c1156e9
@@ -2646,7 +2721,7 @@ index 0000000..c1156e9
 +    gx::dcGetTimes(busy, wait, megabytes, syncs);
 +}
 diff --git a/platform/gx/src/gx_fifo.cpp b/platform/gx/src/gx_fifo.cpp
-index 2f9d083..ce8948c 100644
+index 2f9d083..c00706c 100644
 --- a/platform/gx/src/gx_fifo.cpp
 +++ b/platform/gx/src/gx_fifo.cpp
 @@ -15,6 +15,12 @@
@@ -2787,7 +2862,7 @@ index 2f9d083..ce8948c 100644
      // identity matrices where the SDK expects them: GX_IDENTITY (row 60) and
      // GX_PTIDENTITY (post matrix 61)
      const float ident[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
-@@ -206,10 +294,12 @@ void resetState() {
+@@ -206,11 +294,14 @@ void resetState() {
          memcpy(&g.xfMem[60 * 4 + i], &ident[i], 4);
          memcpy(&g.xfMem[0x500 + 61 * 4 + i], &ident[i], 4);
      }
@@ -2798,9 +2873,11 @@ index 2f9d083..ce8948c 100644
  void writeBP(uint32_t value) {
 +    zoneCount(ZONE_N_BP);
      uint32_t reg = value >> 24;
++    if (g_pktCapturing) pktNoteBP(reg);
      uint32_t data = value & 0xFFFFFF;
      if (reg == BP_MASK) {
-@@ -237,7 +327,12 @@ void writeBP(uint32_t value) {
+         g.bpMask = data;
+@@ -237,7 +328,12 @@ void writeBP(uint32_t value) {
      case BP_PE_TOKEN:
          g.bp[reg] = data;
          g.drawSyncToken = uint16_t(data & 0xFFFF);
@@ -2814,7 +2891,7 @@ index 2f9d083..ce8948c 100644
              flushBatch();
              drawSyncCallback(g.drawSyncToken);
          }
-@@ -265,6 +360,11 @@ void writeBP(uint32_t value) {
+@@ -265,6 +361,11 @@ void writeBP(uint32_t value) {
      }
      if (g.bp[reg] != data) {
          onStateChange();
@@ -2826,7 +2903,7 @@ index 2f9d083..ce8948c 100644
          g.bp[reg] = data;
      }
      if (reg == BP_COPY_DST) g.copyDest = physToPtr(data << 5);
-@@ -275,6 +375,7 @@ void writeBP(uint32_t value) {
+@@ -275,6 +376,7 @@ void writeBP(uint32_t value) {
  }
  
  void writeCP(uint8_t reg, uint32_t value) {
@@ -2834,7 +2911,7 @@ index 2f9d083..ce8948c 100644
      switch (reg & 0xF0) {
      case CP_MATIDX_A: g.cpMatA = value; break;
      case CP_MATIDX_B: g.cpMatB = value; break;
-@@ -315,18 +416,33 @@ void writeCP(uint8_t reg, uint32_t value) {
+@@ -315,18 +417,33 @@ void writeCP(uint8_t reg, uint32_t value) {
  }
  
  void writeXF(uint16_t addr, uint32_t count, const uint32_t* words) {
@@ -2870,7 +2947,7 @@ index 2f9d083..ce8948c 100644
                  g.xfReg[r] = v;
              }
          }
-@@ -497,6 +613,25 @@ static const uint8_t* arrayElem(int slot, uint32_t idx) {
+@@ -497,6 +614,25 @@ static const uint8_t* arrayElem(int slot, uint32_t idx) {
  }
  
  static uint32_t s_vertsLoaded = 0;
@@ -2896,7 +2973,7 @@ index 2f9d083..ce8948c 100644
  double g_decodeSeconds = 0;  // detailed timers: time in the vertex loader
  extern double g_flushSeconds;
  
-@@ -848,7 +983,9 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
+@@ -848,7 +984,9 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
  static struct DlEntry* s_dlRec = nullptr;  // the display list being recorded into the cache
  
  static const uint8_t* decodeVertices(uint8_t opcode, const uint8_t* p, uint32_t count, const VtxLayout& L, int vat) {
@@ -2906,7 +2983,60 @@ index 2f9d083..ce8948c 100644
      static DecSetup s_setup[8];
      DecSetup& S = s_setup[vat];
      if (S.layoutGen != L.gen || S.arrayGen != g_arrayGen || S.matA != g.xfReg[XFR_MATIDX_A] ||
-@@ -903,6 +1040,19 @@ static uint32_t parse(const uint8_t* p, uint32_t n, uint32_t* need) {
+@@ -892,17 +1030,72 @@ static bool s_dlRecFail = false;  // the list being recorded does more than draw
+ 
+ // Executes complete commands from [p, p+n).  Returns bytes consumed; if the
+ // tail holds an incomplete command, *need receives its total length.
++// PACKET REPLAY (below): the commands of the stream itself (not of the
++// display lists they call) pass through pktTop while a packet is recorded or
++// replayed.
++static int s_parseDepth = 0;
++static int s_pkTopDepth = 1;  // the parse depth of the stream's own commands
++static int s_pk = 0;          // 0 none, 1 recording a packet, 2 replaying one
++static bool pktTop(const uint8_t* p, uint32_t len);
++// A whole command's length, 0 if `avail` bytes do not hold it.
++static uint32_t cmdLength(const uint8_t* p, uint32_t avail) {
++    const uint8_t op = p[0];
++    uint32_t len = 1;
++    if (op == 0x08) len = 6;
++    else if (op == 0x10) len = avail < 5 ? 5 : 5 + ((be32(p + 1) >> 16) + 1) * 4;
++    else if (op == 0x20 || op == 0x28 || op == 0x30 || op == 0x38) len = 5;
++    else if (op == 0x40) len = 9;
++    else if (op == 0x61) len = 5;
++    else if (op == kHostOpcode) {
++        const uint32_t hdr = 1 + 4 + sizeof(HostOpFn);
++        if (avail < hdr) return 0;
++        uint32_t plen;
++        memcpy(&plen, p + 1, 4);
++        len = hdr + plen;
++    } else if (op >= 0x80 && op < 0xC0) {
++        if (avail < 3) return 0;
++        len = 3 + be16(p + 1) * layoutFor(op & 7).size;
++    }
++    return len <= avail ? len : 0;
++}
++static uint32_t parseInner(const uint8_t* p, uint32_t n, uint32_t* need);
+ static uint32_t parse(const uint8_t* p, uint32_t n, uint32_t* need) {
++    s_parseDepth++;
++    const uint32_t used = parseInner(p, n, need);
++    s_parseDepth--;
++    return used;
++}
++static uint32_t parseInner(const uint8_t* p, uint32_t n, uint32_t* need) {
+     const uint8_t* start = p;
+     const uint8_t* end = p + n;
+     while (p < end) {
+         uint8_t op = p[0];
+         uint32_t avail = uint32_t(end - p);
+         uint32_t len;
++        if (s_pk && s_parseDepth == s_pkTopDepth) {
++            const uint32_t clen = cmdLength(p, avail);
++            if (clen && pktTop(p, clen)) {  // the replay took care of it
++                p += clen;
++                continue;
++            }
++        }
+         if (op == 0x00 || op == 0x48 || op == 0x44) {  // NOP, invalidate vtx cache, unknown sync
              p++;
              continue;
          }
@@ -2926,7 +3056,7 @@ index 2f9d083..ce8948c 100644
          if (s_dlRec && !(op >= 0x80 && op < 0xC0)) s_dlRecFail = true;
          if (op == 0x08) {
              len = 6;
-@@ -973,7 +1123,15 @@ static uint32_t parse(const uint8_t* p, uint32_t n, uint32_t* need) {
+@@ -973,7 +1166,15 @@ static uint32_t parse(const uint8_t* p, uint32_t n, uint32_t* need) {
          else if (op >= 0x20 && op <= 0x38) len = 5;
          else if (op == 0x40) len = 9;
          else if (op == 0x61) len = 5;
@@ -2943,7 +3073,15 @@ index 2f9d083..ce8948c 100644
              if (avail < 3) len = 3;
              else {
                  len = 3 + be16(p + 1) * layoutFor(op & 7).size;
-@@ -1045,6 +1203,7 @@ struct DlEntry {
+@@ -1027,6 +1228,7 @@ struct DlArray {  // the part of an attribute array the list reads
+     bool be;
+ };
+ struct DlEntry {
++    uint32_t version = 0;  // PACKET REPLAY: bumped at each (re)recording
+     bool valid = false;
+     bool stateOnly = false;  // no draws: replayed from `ops`
+     uint32_t size = 0;
+@@ -1045,6 +1247,7 @@ struct DlEntry {
      uint32_t skip = 0;    // calls left to run without the cache
      uint32_t checkedClock = 0, checkedFrame = 0;  // when its source bytes were last compared
      bool hashAlways = false;  // its bytes once changed with no write reported: compared on every call
@@ -2951,7 +3089,19 @@ index 2f9d083..ce8948c 100644
  };
  // The entries (stable addresses) and an open-addressing index of them by
  // list address (a thousand lookups a frame).
-@@ -1087,7 +1246,7 @@ static uint32_t s_dlLo[16], s_dlHi[16], s_dlElem[16];  // while recording: index
+@@ -1078,7 +1281,11 @@ static DlEntry& dlLookup(const void* key) {
+     return s_dlEntries.back();
+ }
+ 
++static uint32_t s_dlClearGen = 1;  // PACKET REPLAY: bumped when every entry is dropped
++static uint32_t s_dlVersion = 0;
++static DlEntry* s_dlLast = nullptr;  // PACKET REPLAY: the entry the last callDisplayList used (or made)
+ static void dlClear() {
++    s_dlClearGen++;
+     s_dlEntries.clear();
+     s_dlIndex.clear();
+     s_dlCacheBytes = 0;
+@@ -1087,7 +1294,7 @@ static uint32_t s_dlLo[16], s_dlHi[16], s_dlElem[16];  // while recording: index
  FILE* traceFile();
  
  // Lists are compared by hash at least this often (texture data: kRecheckFrames).
@@ -2960,7 +3110,7 @@ index 2f9d083..ce8948c 100644
  
  static bool dlCacheEnabled() {
      static int on = -1;
-@@ -1134,7 +1293,10 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
+@@ -1134,7 +1341,10 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
      }
  }
  
@@ -2972,7 +3122,7 @@ index 2f9d083..ce8948c 100644
      if (!e.valid || e.size != size) return false;
      if (!e.stateOnly && (e.vcdLo != g.cpVcdLo || e.vcdHi != g.cpVcdHi)) return false;
      for (int v = 0; v < 8; v++)
-@@ -1144,12 +1306,19 @@ static bool dlReusable(DlEntry& e, const uint8_t* data, uint32_t size) {
+@@ -1144,12 +1354,19 @@ static bool dlReusable(DlEntry& e, const uint8_t* data, uint32_t size) {
      for (const DlArray& a : e.arrays)
          if (a.base != g.arrayBase[a.slot] || a.stride != g.arrayStride[a.slot] || a.be != g.arrayBigEndian[a.slot])
              return false;
@@ -2995,7 +3145,7 @@ index 2f9d083..ce8948c 100644
      for (size_t i = 0; same && i < e.arrays.size(); i++)
          same = hashBytes(e.arrays[i].base + e.arrays[i].lo, e.arrays[i].hi - e.arrays[i].lo) == e.arrays[i].hash;
      if (!same) {
-@@ -1158,6 +1327,23 @@ static bool dlReusable(DlEntry& e, const uint8_t* data, uint32_t size) {
+@@ -1158,6 +1375,23 @@ static bool dlReusable(DlEntry& e, const uint8_t* data, uint32_t size) {
      }
      e.checkedClock = clock;
      e.checkedFrame = g_displayFrames;
@@ -3019,7 +3169,7 @@ index 2f9d083..ce8948c 100644
      return true;
  }
  
-@@ -1183,6 +1369,7 @@ static bool dlCompileState(DlEntry& e, const uint8_t* p, uint32_t size) {
+@@ -1183,6 +1417,7 @@ static bool dlCompileState(DlEntry& e, const uint8_t* p, uint32_t size) {
              len = 5;
              if (avail < len) return false;
              s.v = be32(p + 1);
@@ -3027,7 +3177,7 @@ index 2f9d083..ce8948c 100644
          } else if (op == 0x10) {
              if (avail < 5) return false;
              uint32_t hdr = be32(p + 1), cnt = (hdr >> 16) + 1;
-@@ -1215,7 +1402,14 @@ static void dlReplayState(const DlEntry& e) {
+@@ -1215,7 +1450,14 @@ static void dlReplayState(const DlEntry& e) {
      for (const StateOp& s : e.ops) {
          switch (s.type) {
          case 0x08: writeCP(s.reg, s.v); break;
@@ -3043,12 +3193,13 @@ index 2f9d083..ce8948c 100644
          case 0x10:
              for (uint32_t i = 0; i < s.n;) {  // as parse: at most 64 words per writeXF
                  uint32_t m = s.n - i > 64 ? 64 : s.n - i;
-@@ -1237,19 +1431,28 @@ static void dlReplayState(const DlEntry& e) {
+@@ -1237,19 +1479,30 @@ static void dlReplayState(const DlEntry& e) {
      }
  }
  
 -void callDisplayList(const uint8_t* data, uint32_t size) {
 +void callDisplayList(const uint8_t* data, uint32_t size, const void* key) {
++    s_dlLast = nullptr;
      if (!data || !dlCacheEnabled() || !rendererReady() || s_dlRec) {
          runCommands(data, size);
          return;
@@ -3070,12 +3221,13 @@ index 2f9d083..ce8948c 100644
 +    zCheck.stop();
 +    if (reusable) {
 +        ZoneTimer zReplay(ZONE_DL_REPLAY);
++        s_dlLast = &e;
          if (e.stateOnly) {
 +            zoneCount(ZONE_N_DL_STATE);
              dlReplayState(e);
              e.misses = 0;
              return;
-@@ -1257,7 +1460,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1257,7 +1510,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
          const bool arena = arenaEnabled() && !traceFile();  // traces list the batch's own vertices
          for (DlRun& r : e.runs) {
              const uint32_t nidx = uint32_t(r.idx.size());
@@ -3084,7 +3236,7 @@ index 2f9d083..ce8948c 100644
                  (r.arena.gen == arenaGeneration() ||
                   arenaUpload(r.verts.data(), r.nverts, r.stride, r.idx.data(), nidx, r.arena)))
                  appendArena(r.cls, r.fmt, r.stride, r.arena, r.nverts, nidx, r.verts.data());
-@@ -1265,6 +1468,8 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1265,6 +1518,8 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
                  appendDecoded(r.cls, r.fmt, r.stride, r.verts.data(), r.nverts, r.idx.data(), nidx);
          }
          s_vertsLoaded += e.verts;
@@ -3093,7 +3245,15 @@ index 2f9d083..ce8948c 100644
          g_traceLastVat = e.lastVat;
          e.misses = 0;
          return;
-@@ -1299,7 +1504,9 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1276,6 +1531,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+     uint32_t misses = e.misses;
+     bool hashAlways = e.hashAlways;
+     e = DlEntry();
++    e.version = ++s_dlVersion;
+     e.misses = misses;
+     e.hashAlways = hashAlways;
+     if (misses >= 3) e.skip = 4u << (misses - 3 < 8 ? misses - 3 : 8);
+@@ -1299,7 +1555,9 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
      s_dlRec = &e;
      s_dlRecFail = false;
      uint32_t need = 0;
@@ -3103,7 +3263,446 @@ index 2f9d083..ce8948c 100644
      s_dlRec = nullptr;
      if (used < size) logmsg("display list ends inside a command (%u of %u bytes used)", used, size);
      if (s_dlRecFail || used < size) {  // not only draws: kept if it only sets state
-@@ -1350,7 +1557,11 @@ uint32_t GXPC_PipeLen = 0, GXPC_PipeFast = 0;
+@@ -1333,6 +1591,438 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+     e.bytes += e.ops.size() * sizeof(StateOp) + e.words.size() * 4;
+     s_dlCacheBytes += e.bytes;
+     e.valid = true;
++    s_dlLast = &e;
++}
++
++
++// ------------------------------------------------------------------ packet replay
++// PACKET REPLAY (sms-vita's testing menu, SMS_VITA_PKT_REPLAY; decomp patch
++// zzzzzzzz-vita-9A): J3DMatPacket::draw brackets each material packet's
++// commands with markers (GXPC_PacketBegin/End). The first time, the packet's
++// commands are recorded as they run: their bytes, the display-list entries
++// they called, and each batch they drew (arena runs only) with the BP state
++// the packet had set by then. The next time, each command is compared with
++// the recording as it arrives (an XF memory load, a matrix, may differ: it
++// is run) and the batches are drawn again at the same points from the
++// recording, with the packet's BP registers set to the values recorded.
++// Display lists are not run (state lists run only their CP and XF parts),
++// BP writes are skipped, vertex arrays and texture images are set as usual.
++// A difference, or a list whose entry or vertex arrays changed, falls back:
++// the BP state is rebuilt (the state at the packet's start, then the last
++// replayed draw's), the commands since that draw are run again as usual and
++// the packet is recorded again from there.
++bool g_pktCapturing = false;
++namespace {
++struct PktBP {
++    uint16_t idx;  // < 256 BP register, 256-263 konst colour, 264-271 texture image
++    uintptr_t v;
++};
++struct PktDraw {
++    uint32_t at;        // the command it is drawn before (its offset in the bytes)
++    uint32_t bp0, bpn;  // its BP state in Packet::bps
++    PktBatch batch;
++};
++struct PktDl {
++    uint32_t at;
++    DlEntry* e;
++    uint32_t version;
++};
++struct Packet {
++    bool valid = false;
++    uint32_t clearGen = 0, misses = 0, skip = 0;
++    std::vector<uint8_t> bytes;
++    std::vector<PktDl> dls;
++    std::vector<PktDraw> draws;
++    std::vector<PktBP> bps;
++    uint32_t end0 = 0, endn = 0;
++    size_t mem = 0;
++};
++}  // namespace
++static std::unordered_map<const void*, Packet> s_packets;
++static size_t s_packetMem = 0;
++static Packet* s_pkCur = nullptr;
++static uint32_t s_pkW[9];  // recording: the BP state the packet has set (PktBP::idx bits)
++// recording: the command running
++static bool s_pkCmdOpen = false;
++static uint32_t s_pkCmdAt = 0, s_pkCmdDraws = 0;
++static int s_pkCmdKind = 0;  // hostOpKind, 3 a register write
++// replaying
++static uint32_t s_pkPos = 0, s_pkDraw = 0, s_pkDl = 0, s_pkLiveAt = 0;
++static std::vector<uint8_t> s_pkLive;  // the commands since the last draw replayed
++static uint32_t s_pkSaveBp[256], s_pkSaveK[8], s_pkSaveMask;
++static const uint8_t* s_pkSaveTex[8];
++
++static int pktOpKind(HostOpFn fn) { return hostOpKind(fn); }
++
++static void pktStop() {
++    s_pk = 0;
++    g_pktCapturing = false;
++    s_pkCur = nullptr;
++    s_pkCmdOpen = false;
++}
++// recording: the packet cannot be replayed (it does more than set state and
++// draw arena runs); the rest of it runs as usual
++static void pktAbandon() {
++    if (!s_pkCur) return;
++    Packet& k = *s_pkCur;
++    k.valid = false;
++    k.misses++;
++    // (a model met for the first time draws its lists' vertices from the
++    // stream once: tried again soon, then less and less often)
++    k.skip = 4u << (k.misses < 5 ? k.misses : 5);
++    zoneCount(ZONE_N_PKT_BAD);
++    pktStop();
++}
++void pktNoteBP(uint32_t reg) {
++    if (!s_pkCur) return;
++    switch (reg) {
++    case BP_COPY_EXEC: case BP_PE_TOKEN_INT: case BP_PE_TOKEN: case BP_DRAWDONE: case BP_LOADTLUT1:
++    case BP_TEXINVALIDATE: case BP_COPY_DST:
++        pktAbandon();
++        return;
++    case BP_MASK: return;
++    default: break;
++    }
++    s_pkW[reg >> 5] |= 1u << (reg & 31);
++    if (reg >= BP_TEV_REG && reg < BP_TEV_REG + 8) s_pkW[8] |= 1u << (reg & 7);
++    if ((reg >= BP_TX_IMAGE3 && reg < BP_TX_IMAGE3 + 4) || (reg >= BP_TX_IMAGE3 + 0x20 && reg < BP_TX_IMAGE3 + 0x24))
++        s_pkW[8] |= 1u << (8 + (reg & 3) + ((reg & 0x20) ? 4 : 0));
++}
++// the values of the registers in s_pkW, appended to k.bps
++static void pktPushState(Packet& k) {
++    for (int w = 0; w < 9; w++)
++        for (uint32_t m = s_pkW[w]; m; m &= m - 1) {
++            const uint32_t i = uint32_t(w) * 32 + uint32_t(__builtin_ctz(m));
++            uintptr_t v = i < 256 ? g.bp[i] : i < 264 ? g.kreg[i - 256] : reinterpret_cast<uintptr_t>(g.texImage[i - 264]);
++            k.bps.push_back(PktBP{uint16_t(i), v});
++        }
++}
++// sets the recorded registers
++static void pktApplyState(const Packet& k, uint32_t b0, uint32_t n) {
++    bool changed = false;
++    for (uint32_t j = b0; j < b0 + n; j++) {
++        const PktBP& r = k.bps[j];
++        if (r.idx < 256) {
++            if (g.bp[r.idx] != uint32_t(r.v)) {
++                g.bp[r.idx] = uint32_t(r.v);
++                changed = true;
++            }
++        } else if (r.idx < 264) {
++            if (g.kreg[r.idx - 256] != uint32_t(r.v)) {
++                g.kreg[r.idx - 256] = uint32_t(r.v);
++                changed = true;
++            }
++        } else {
++            const uint8_t* t = reinterpret_cast<const uint8_t*>(r.v);
++            if (g.texImage[r.idx - 264] != t) {
++                g.texImage[r.idx - 264] = t;
++                changed = true;
++            }
++        }
++    }
++    if (changed) {
++        g_drawStateGen++;
++        g_shaderGen++;
++    }
++}
++void pktOnFlush() {
++    if (!s_pkCur) return;
++    Packet& k = *s_pkCur;
++    PktDraw d;
++    if (!pktTakeBatch(d.batch)) {  // vertices of its own (not a cached list's)
++        pktAbandon();
++        return;
++    }
++    d.at = s_pkCmdAt;
++    d.bp0 = uint32_t(k.bps.size());
++    pktPushState(k);
++    d.bpn = uint32_t(k.bps.size()) - d.bp0;
++    k.draws.push_back(std::move(d));
++    s_pkCmdDraws++;
++}
++// recording: the command that ran last, done
++static void pktFinishCmd() {
++    if (!s_pkCmdOpen || !s_pkCur) return;
++    s_pkCmdOpen = false;
++    Packet& k = *s_pkCur;
++    const bool drawList = s_pkCmdKind == 1 && s_dlLast && !s_dlLast->stateOnly;
++    if (s_pkCmdKind == 1) {
++        DlEntry* e = s_dlLast;
++        bool ok = e && e->valid && !e->skip;
++        if (ok && e->stateOnly)
++            for (const StateOp& o : e->ops)
++                if (o.type == 0x40) ok = false;  // calls lists of its own
++        if (!ok) {
++            pktAbandon();
++            return;
++        }
++        k.dls.push_back(PktDl{s_pkCmdAt, e, e->version});
++    }
++    // two batches ended by one command: only a draw list's (its runs' formats)
++    if (s_pkCmdDraws > 1 && !drawList) pktAbandon();
++}
++// recording: a command about to run as usual
++static void pktCaptureCmd(const uint8_t* p, uint32_t len, uint8_t op, HostOpFn fn) {
++    pktFinishCmd();
++    if (!s_pkCur) return;
++    Packet& k = *s_pkCur;
++    int kind = 3;
++    if (op == kHostOpcode) kind = pktOpKind(fn);
++    else if (op == 0x40 || (op >= 0x80 && op < 0xC0)) kind = 0;  // a raw list call, vertices of its own
++    if (!kind) {
++        pktAbandon();
++        return;
++    }
++    s_pkCmdAt = uint32_t(k.bytes.size());
++    s_pkCmdDraws = 0;
++    s_pkCmdKind = kind;
++    k.bytes.insert(k.bytes.end(), p, p + len);
++    s_dlLast = nullptr;
++    s_pkCmdOpen = true;
++}
++// replaying: what went differently; the commands since the last draw replayed
++// run again as usual and the packet is recorded again from there
++static void pktFallback() {
++    Packet& k = *s_pkCur;
++    zoneCount(ZONE_N_PKT_FALLBACK);
++    memcpy(g.bp, s_pkSaveBp, sizeof s_pkSaveBp);
++    memcpy(g.kreg, s_pkSaveK, sizeof s_pkSaveK);
++    memcpy(g.texImage, s_pkSaveTex, sizeof s_pkSaveTex);
++    g.bpMask = s_pkSaveMask;
++    g_drawStateGen++;
++    g_shaderGen++;
++    memset(s_pkW, 0, sizeof s_pkW);
++    const uint32_t kept = s_pkDraw;
++    if (kept) {
++        const PktDraw& d = k.draws[kept - 1];
++        pktApplyState(k, d.bp0, d.bpn);
++        for (uint32_t j = d.bp0; j < d.bp0 + d.bpn; j++) s_pkW[k.bps[j].idx >> 5] |= 1u << (k.bps[j].idx & 31);
++        k.bps.resize(d.bp0 + d.bpn);
++    } else {
++        k.bps.clear();
++    }
++    k.draws.resize(kept);
++    k.bytes.resize(s_pkLiveAt);
++    while (!k.dls.empty() && k.dls.back().at >= s_pkLiveAt) k.dls.pop_back();
++    k.valid = false;
++    k.misses++;
++    s_pk = 1;
++    g_pktCapturing = true;
++    s_pkCmdOpen = false;
++    std::vector<uint8_t> live;
++    live.swap(s_pkLive);
++    if (!live.empty()) {
++        const int top = s_pkTopDepth;
++        s_pkTopDepth = s_parseDepth + 1;  // the run below parses them as the stream's own commands
++        runCommands(live.data(), uint32_t(live.size()));
++        s_pkTopDepth = top;
++    }
++    s_pkLive.swap(live);
++    s_pkLive.clear();
++}
++// replaying: the batches recorded before the command at `at`
++static void pktDrawsAt(uint32_t at) {
++    Packet& k = *s_pkCur;
++    while (s_pkDraw < k.draws.size() && k.draws[s_pkDraw].at == at) {
++        const PktDraw& d = k.draws[s_pkDraw];
++        pktApplyState(k, d.bp0, d.bpn);
++        pktDrawBatch(d.batch);
++        zoneCount(ZONE_N_PKT_DRAWS);
++        countVerts(d.batch.arenaVerts);
++        s_pkDraw++;
++        s_pkLive.clear();
++        s_pkLiveAt = at;
++    }
++}
++// replaying: a state list's CP and XF writes (its BP writes are in the recorded state)
++static void dlReplayStateNoBP(const DlEntry& e) {
++    for (const StateOp& s : e.ops) {
++        switch (s.type) {
++        case 0x08: writeCP(s.reg, s.v); break;
++        case 0x61: break;
++        case 0x10:
++            for (uint32_t i = 0; i < s.n;) {
++                uint32_t m = s.n - i > 64 ? 64 : s.n - i;
++                writeXF(uint16_t(s.a + i), m, &e.words[s.v + i]);
++                i += m;
++            }
++            break;
++        case 0x40: break;  // (not recorded: pktFinishCmd)
++        default: loadIndexedXF(s.type, s.a, s.v); break;
++        }
++    }
++}
++// replaying: the list called is the one recorded, unchanged with its arrays
++static bool pktDlGood(const PktDl& c) {
++    DlEntry& e = *c.e;
++    if (!e.valid || e.version != c.version || e.skip || e.needsHash) return false;
++    const bool trusted = g_dlTrustedCall;
++    g_dlTrustedCall = true;  // its bytes were compared with the recording's
++    const bool ok = dlReusable(e, nullptr, e.size, nullptr);
++    g_dlTrustedCall = trusted;
++    return ok;
++}
++static bool pktReplayCmd(const uint8_t* p, uint32_t len, uint8_t op, HostOpFn fn) {
++    Packet& k = *s_pkCur;
++    const uint32_t at = s_pkPos;
++    bool same = at + len <= k.bytes.size();
++    if (same) {
++        const uint8_t* r = k.bytes.data() + at;
++        if (op == 0x10 && (be32(p + 1) & 0xFFFF) < 0x1000) same = memcmp(r, p, 5) == 0;  // XF memory: run as it is
++        else same = memcmp(r, p, len) == 0;
++    }
++    if (!same) {
++        pktFallback();
++        pktCaptureCmd(p, len, op, fn);
++        return false;
++    }
++    pktDrawsAt(at);
++    int kind = 3;
++    if (op == kHostOpcode) kind = pktOpKind(fn);
++    if (kind == 1) {
++        if (s_pkDl >= k.dls.size() || k.dls[s_pkDl].at != at || !pktDlGood(k.dls[s_pkDl])) {
++            pktFallback();
++            pktCaptureCmd(p, len, op, fn);
++            return false;
++        }
++        const DlEntry& e = *k.dls[s_pkDl].e;
++        s_pkDl++;
++        zoneCount(ZONE_N_DLCALL);
++        if (e.stateOnly) dlReplayStateNoBP(e);
++    } else if (kind == 2) {
++        const uint32_t hdr = 1 + 4 + sizeof(HostOpFn);
++        fn(p + hdr, len - hdr);
++    } else if (op == 0x08) {
++        writeCP(p[1], be32(p + 2));
++    } else if (op == 0x10) {
++        const uint32_t hdr = be32(p + 1), cnt = (hdr >> 16) + 1;
++        uint32_t words[64];
++        const uint16_t addr = uint16_t(hdr & 0xFFFF);
++        for (uint32_t i = 0; i < cnt;) {
++            uint32_t m = cnt - i > 64 ? 64 : cnt - i;
++            for (uint32_t j = 0; j < m; j++) words[j] = be32(p + 5 + (i + j) * 4);
++            writeXF(uint16_t(addr + i), m, words);
++            i += m;
++        }
++    } else if (op == 0x20 || op == 0x28 || op == 0x30 || op == 0x38) {
++        loadIndexedXF(op, be16(p + 1), be16(p + 3));
++    }  // 0x61: in the recorded state; NOPs
++    s_pkLive.insert(s_pkLive.end(), p, p + len);
++    s_pkPos += len;
++    return true;
++}
++static bool pktTop(const uint8_t* p, uint32_t len) {
++    const uint8_t op = p[0];
++    HostOpFn fn = nullptr;
++    if (op == kHostOpcode) {
++        memcpy(&fn, p + 5, sizeof fn);
++        if (fn == pktBeginOp || fn == pktEndOp) return false;  // the markers run as usual
++    }
++    if (op == 0x00 || op == 0x48 || op == 0x44) return false;  // NOPs: not part of the recording
++    if (s_pk == 1) {
++        pktCaptureCmd(p, len, op, fn);
++        return false;
++    }
++    return pktReplayCmd(p, len, op, fn);
++}
++static void pktSizeOf(Packet& k) {
++    size_t m = k.bytes.capacity() + k.dls.capacity() * sizeof(PktDl) + k.bps.capacity() * sizeof(PktBP) +
++               k.draws.capacity() * sizeof(PktDraw);
++    for (const PktDraw& d : k.draws) m += d.batch.segs.capacity() * sizeof(PktSeg);
++    s_packetMem += m;
++    s_packetMem -= k.mem;
++    k.mem = m;
++}
++// a packet left open (no end marker): its commands so far ran as usual
++static void pktCloseOpen() {
++    if (s_pk == 2) {
++        pktFallback();
++        pktFinishCmd();
++    }
++    if (s_pkCur) pktAbandon();
++    pktStop();
++}
++void pktBeginOp(const uint8_t* p, uint32_t) {
++    if (s_pk) pktCloseOpen();
++    flushBatch();
++    const void* key;
++    memcpy(&key, p, sizeof key);
++    if (s_packetMem > (size_t(24) << 20)) {  // bounded: start over
++        s_packets.clear();
++        s_packetMem = 0;
++    }
++    Packet& k = s_packets[key];
++    if (k.skip) {
++        k.skip--;
++        return;
++    }
++    bool replay = k.valid && k.clearGen == s_dlClearGen;
++    for (size_t i = 0; replay && i < k.draws.size(); i++) replay = k.draws[i].batch.arenaGen == arenaGeneration();
++    s_pkCur = &k;
++    if (replay) {
++        memcpy(s_pkSaveBp, g.bp, sizeof s_pkSaveBp);
++        memcpy(s_pkSaveK, g.kreg, sizeof s_pkSaveK);
++        memcpy(s_pkSaveTex, g.texImage, sizeof s_pkSaveTex);
++        s_pkSaveMask = g.bpMask;
++        s_pkPos = s_pkDraw = s_pkDl = s_pkLiveAt = 0;
++        s_pkLive.clear();
++        s_pk = 2;
++        return;
++    }
++    if (k.misses >= 4) {  // keeps changing: left alone for a while
++        k.skip = 16u << (k.misses - 4 < 6 ? k.misses - 4 : 6);
++        k.misses = 3;
++        s_pkCur = nullptr;
++        return;
++    }
++    k.valid = false;
++    k.clearGen = s_dlClearGen;
++    k.bytes.clear();
++    k.dls.clear();
++    k.draws.clear();
++    k.bps.clear();
++    memset(s_pkW, 0, sizeof s_pkW);
++    s_pkCmdOpen = false;
++    s_pk = 1;
++    g_pktCapturing = true;
++    zoneCount(ZONE_N_PKT_CAPTURED);
++}
++void pktEndOp(const uint8_t*, uint32_t) {
++    if (!s_pk || !s_pkCur) {
++        pktStop();
++        return;
++    }
++    Packet& k = *s_pkCur;
++    if (s_pk == 2) {
++        if (s_pkPos == k.bytes.size() && s_pkDl == k.dls.size()) {
++            pktDrawsAt(s_pkPos);
++            if (s_pkDraw == k.draws.size()) {
++                pktApplyState(k, k.end0, k.endn);
++                g.bpMask = 0xFFFFFF;
++                k.misses = 0;
++                zoneCount(ZONE_N_PKT_REPLAYED);
++                pktStop();
++                return;
++            }
++        }
++        pktFallback();  // shorter than the recording: recorded again
++    }
++    pktFinishCmd();
++    if (!s_pkCur) {  // abandoned
++        pktStop();
++        return;
++    }
++    s_pkCmdAt = uint32_t(k.bytes.size());
++    s_pkCmdDraws = 0;
++    flushBatch();  // its last batch (a draw at the end)
++    if (s_pkCur) {
++        k.end0 = uint32_t(k.bps.size());
++        pktPushState(k);
++        k.endn = uint32_t(k.bps.size()) - k.end0;
++        k.valid = true;
++        pktSizeOf(k);
++    }
++    pktStop();
+ }
+ 
+ // ------------------------------------------------------------------ write-gather pipe
+@@ -1350,7 +2040,11 @@ uint32_t GXPC_PipeLen = 0, GXPC_PipeFast = 0;
  #define s_pipeBuf GXPC_PipeBuf
  #define s_pipeLen GXPC_PipeLen
  namespace gx {
@@ -3116,7 +3715,7 @@ index 2f9d083..ce8948c 100644
  
  // Writes through a redirected pipe go to memory directly (uncached on the
  // GameCube, so the game flushes nothing): stamp them when the redirect ends.
-@@ -1396,11 +1607,66 @@ static inline void pipePut(const uint8_t* bytes, uint32_t n) {
+@@ -1396,11 +2090,66 @@ static inline void pipePut(const uint8_t* bytes, uint32_t n) {
      if (s_pipeLen + n > s_pipeCap) pipeGrow(s_pipeLen + n);
      memcpy(s_pipeBuf + s_pipeLen, bytes, n);
      s_pipeLen += n;
@@ -3184,7 +3783,7 @@ index 2f9d083..ce8948c 100644
  }  // namespace gx
  
  // ------------------------------------------------------------------ C entry points
-@@ -1414,25 +1680,52 @@ void GXPC_SetMemoryWindow(void* base, uint32_t size) {
+@@ -1414,25 +2163,52 @@ void GXPC_SetMemoryWindow(void* base, uint32_t size) {
  }
  
  void GXPC_MemoryWritten(const void* p, uint32_t size) { memoryWritten(p, size); }
@@ -3237,7 +3836,7 @@ index 2f9d083..ce8948c 100644
      int slot;
      if (attr == 25) slot = 1;           // GX_VA_NBT shares the normal array
      else if (attr >= 9 && attr <= 24) slot = attr - 9;
-@@ -1441,6 +1734,10 @@ void GXPC_SetArrayBigEndian(int attr, int bigEndian) {
+@@ -1441,6 +2217,10 @@ void GXPC_SetArrayBigEndian(int attr, int bigEndian) {
      g_arrayGen++;
  }
  void GXPC_SetDefaultArrayBigEndian(int bigEndian) {
@@ -3377,7 +3976,7 @@ index 393b8f9..96571bd 100644
  }
  
 diff --git a/platform/gx/src/gx_internal.h b/platform/gx/src/gx_internal.h
-index 2c62b5e..918b0dc 100644
+index 2c62b5e..5928c0f 100644
 --- a/platform/gx/src/gx_internal.h
 +++ b/platform/gx/src/gx_internal.h
 @@ -108,8 +108,12 @@ uint32_t writeClock();
@@ -3394,7 +3993,7 @@ index 2c62b5e..918b0dc 100644
  extern uint32_t g_displayFrames;  // display copies so far
  extern double g_presentWaited, g_presentDrain;  // gx_render.cpp, GXPC_GetTimes
  extern bool g_defaultArrayBE;
-@@ -126,12 +130,51 @@ void resetState();
+@@ -126,12 +130,56 @@ void resetState();
  
  // Command-stream parsing.  Big-endian bytes.
  void runCommands(const uint8_t* data, uint32_t size);
@@ -3424,6 +4023,11 @@ index 2c62b5e..918b0dc 100644
 +                                     // (mayYield: other game threads run meanwhile, GXDrawDone)
 +bool dcOnRenderThread();
 +void dcHostOp(HostOpFn fn, const void* payload, uint32_t len);
++// gx_api.cpp: 1 a display-list call, 2 an operation a packet replay runs as it
++// is (arrays, texture images, TLUTs...), 0 any other
++int hostOpKind(HostOpFn fn);
++void pktBeginOp(const uint8_t* p, uint32_t len);  // gx_fifo.cpp: PACKET REPLAY's markers
++void pktEndOp(const uint8_t* p, uint32_t len);
 +// the same with the payload in two pieces (no copy to join them first)
 +void dcHostOp2(HostOpFn fn, const void* a, uint32_t na, const void* b, uint32_t nb);
 +void dcQueueInvalidate(const void* p, uint32_t n);  // texture memory rewritten (any game thread)
@@ -3447,7 +4051,7 @@ index 2c62b5e..918b0dc 100644
  // ---------------------------------------------------------------- vertices
  struct HostVertex {
      float pos[3];
-@@ -191,6 +234,9 @@ struct ArenaRef {
+@@ -191,6 +239,9 @@ struct ArenaRef {
      size_t iOff = 0;   // byte offset of its indices
  };
  bool arenaEnabled();
@@ -3457,9 +4061,28 @@ index 2c62b5e..918b0dc 100644
  uint32_t arenaGeneration();
  bool arenaUpload(const uint8_t* verts, uint32_t count, uint32_t stride, const uint32_t* idx, uint32_t nidx, ArenaRef& out);
  // Like appendDecoded, drawing a run stored by arenaUpload; `verts` is its CPU
-@@ -199,8 +245,11 @@ void appendArena(PrimClass cls, uint32_t fmt, uint32_t stride, const ArenaRef& r
+@@ -198,9 +249,30 @@ bool arenaUpload(const uint8_t* verts, uint32_t count, uint32_t stride, const ui
+ void appendArena(PrimClass cls, uint32_t fmt, uint32_t stride, const ArenaRef& ref, uint32_t count, uint32_t nidx,
                   const uint8_t* verts);
  bool batchUsesArena();
++// PACKET REPLAY (sms-vita's testing menu; gx_fifo.cpp): a J3D material
++// packet's commands, met again unchanged but for their matrices, draw the
++// batches they drew last time without running their display lists again.
++struct PktSeg {
++    size_t iOff;
++    int32_t base;
++    const uint8_t* verts;
++    uint32_t count, nverts;
++};
++struct PktBatch {
++    uint32_t fmt = 0, stride = 0, cls = 0, arenaVerts = 0, arenaIdx = 0, arenaGen = 0;
++    std::vector<PktSeg> segs;
++};
++bool pktTakeBatch(PktBatch& out);     // gx_render.cpp: the batch about to be drawn, if only arena runs
++void pktDrawBatch(const PktBatch& b);  // gx_render.cpp: draws such a batch again (flushBatch)
++extern bool g_pktCapturing;            // a packet's commands are being recorded
++void pktOnFlush();                     // flushBatch, while capturing: a draw of the packet
++void pktNoteBP(uint32_t reg);          // writeBP, while capturing
  void onStateChange();  // called before any register write that changes state
 +void onXfMemChange();  // the same for XF memory (matrices, lights): ends the batch, not a state change
 +extern uint32_t g_drawStateGen;  // bumped by every state change but XF memory (flushBatch's same-state path)
@@ -3470,7 +4093,7 @@ index 2c62b5e..918b0dc 100644
  uint32_t peekColor(int x, int y);  // A<<24|R<<16|G<<8|B
  uint32_t peekZ(int x, int y);      // 24-bit
  void pixMetricClear();
-@@ -268,17 +317,27 @@ const uint8_t* promptImage(int glyph, int* style);
+@@ -268,17 +340,27 @@ const uint8_t* promptImage(int glyph, int* style);
  // ---------------------------------------------------------------- shaders (gx_shader.cpp)
  // The uniform values a program was last given (uploadUniforms skips the ones
  // that did not change; `init` is false until the first upload).
@@ -3500,7 +4123,7 @@ index 2c62b5e..918b0dc 100644
      mutable UniformCache uc;
  };
  bool shaderHasEarlyFragmentTests();
-@@ -286,6 +345,12 @@ bool earlyZWritesRejected();
+@@ -286,6 +368,12 @@ bool earlyZWritesRejected();
  // `lines`: the program for a line batch, which draws each line as a quad
  // GXSetLineWidth wide (a geometry shader)
  const ShaderProgram* shaderForCurrentState(bool depthOnly = false, bool lines = false);
@@ -3513,7 +4136,7 @@ index 2c62b5e..918b0dc 100644
  void shaderPrepareStage(int stage);  // while a stage loads: its programs (the warm-up)
  
  // ---------------------------------------------------------------- overlay panels
-@@ -321,6 +386,62 @@ uint64_t hashBytes(const void* data, size_t n, uint64_t seed = 0);
+@@ -321,6 +409,63 @@ uint64_t hashBytes(const void* data, size_t n, uint64_t seed = 0);
  [[noreturn]] void fatal(const char* fmt, ...);
  void logmsg(const char* fmt, ...);
  
@@ -3530,6 +4153,7 @@ index 2c62b5e..918b0dc 100644
 +    ZONE_N_ARENA_KB, ZONE_N_ARENA_RESTART, ZONE_N_DECODED_APPEND, ZONE_N_DECODED_VERTS, ZONE_N_STREAM_KB,
 +    ZONE_N_DL_SKIP, ZONE_N_DL_REUSED_VERTS, ZONE_N_DL_STATE, ZONE_N_DL_TRUSTED, ZONE_N_SAME_STATE,
 +    ZONE_N_DL_HASH_BYTES, ZONE_N_TEX_HASH_BYTES, ZONE_N_TEX_FULL_BINDS, ZONE_N_TEX_EPOCH, ZONE_N_TEX_DXT, ZONE_N_BP_SKIPPED,
++    ZONE_N_PKT_REPLAYED, ZONE_N_PKT_CAPTURED, ZONE_N_PKT_FALLBACK, ZONE_N_PKT_BAD, ZONE_N_PKT_DRAWS,
 +    ZONE_COUNT
 +};
 +extern bool g_zonesOn;
@@ -3672,7 +4296,7 @@ index 86098b1..e47fd0d 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..074f762 100644
+index 0ec1bf2..5c602d6 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -50,10 +50,22 @@ static bool statsEnv() {
@@ -4507,10 +5131,41 @@ index 0ec1bf2..074f762 100644
      }
  }
  
-@@ -2021,21 +2448,172 @@ static void resetBatch() {
+@@ -2021,21 +2448,204 @@ static void resetBatch() {
      s_barenaVerts = s_barenaIdx = 0;
  }
  
++// PACKET REPLAY (gx_fifo.cpp): the batch about to be drawn, when it draws only
++// display-list runs stored in the arena (what a replay can draw again)
++bool pktTakeBatch(PktBatch& o) {
++    if (s_bidx.size || s_bcount || s_segs.empty()) return false;
++    o.fmt = s_bfmt;
++    o.stride = s_bstride;
++    o.cls = uint32_t(s_bclass);
++    o.arenaVerts = s_barenaVerts;
++    o.arenaIdx = s_barenaIdx;
++    o.arenaGen = arenaGeneration();
++    o.segs.clear();
++    for (const BatchSeg& sg : s_segs) {
++        if (!sg.arena) return false;
++        o.segs.push_back(PktSeg{sg.iOff, int32_t(sg.baseVertex), sg.verts, sg.count, sg.nverts});
++    }
++    return true;
++}
++// draws such a batch again, with the state now in `g`
++void pktDrawBatch(const PktBatch& b) {
++    if (s_bidx.size || s_barenaIdx) flushBatch();
++    resetBatch();
++    s_bclass = PrimClass(b.cls);
++    s_bfmt = b.fmt;
++    s_bstride = b.stride;
++    for (const PktSeg& sg : b.segs) s_segs.push_back(BatchSeg{true, 0, sg.count, sg.iOff, GLint(sg.base), sg.verts, sg.nverts});
++    s_barenaVerts = b.arenaVerts;
++    s_barenaIdx = b.arenaIdx;
++    s_stats.vertices += b.arenaVerts;
++    flushBatch();
++}
++
 +#ifdef __vita__
 +static inline float xfMemF(uint32_t w) {
 +    float f;
@@ -4619,6 +5274,7 @@ index 0ec1bf2..074f762 100644
          resetBatch();
          return;
      }
++    if (g_pktCapturing) pktOnFlush();  // PACKET REPLAY: a draw of the packet being recorded
 +#ifdef __vita__
 +    if (s_bfmt & VF_MTX) {
 +        vitaLogMtxIndices();
@@ -4683,7 +5339,7 @@ index 0ec1bf2..074f762 100644
      uint32_t gen = g.bp[BP_GENMODE];
      uint32_t nst = ((gen >> 10) & 15) + 1, nind = (gen >> 16) & 7;
      for (uint32_t s = 0; s < nst; s++) {
-@@ -2048,8 +2626,25 @@ void flushBatch() {
+@@ -2048,8 +2658,25 @@ void flushBatch() {
          GxTimer tt(&s_texSeconds);
          bindTextureMap(m, &texW[m], &texH[m]);
      }
@@ -4709,7 +5365,7 @@ index 0ec1bf2..074f762 100644
  
      uint32_t matA = g.xfReg[XFR_MATIDX_A], matB = g.xfReg[XFR_MATIDX_B];
      uint8_t defMtx[12] = {
-@@ -2057,6 +2652,9 @@ void flushBatch() {
+@@ -2057,6 +2684,9 @@ void flushBatch() {
          uint8_t((matA >> 24) & 63), uint8_t(matB & 63), uint8_t((matB >> 6) & 63), uint8_t((matB >> 12) & 63),
          uint8_t((matB >> 18) & 63), 0, 0, 0,
      };
@@ -4719,7 +5375,7 @@ index 0ec1bf2..074f762 100644
      if (!(s_bfmt & VF_MTX)) {  // the batch's default matrix indices, as a constant attribute
          static uint32_t cur[3] = {~0u, ~0u, ~0u};
          uint32_t m[3];
-@@ -2066,39 +2664,121 @@ void flushBatch() {
+@@ -2066,39 +2696,121 @@ void flushBatch() {
              glVertexAttribI4ui(14, m[0], m[1], m[2], 0);
          }
      }
@@ -4850,7 +5506,7 @@ index 0ec1bf2..074f762 100644
      // The batch's index ranges in order: (VAO, byte offset of the indices, count, base vertex).
      struct Range {
          GLuint vao;
-@@ -2174,6 +2854,7 @@ void flushBatch() {
+@@ -2174,6 +2886,7 @@ void flushBatch() {
              i = j;
          }
      }
@@ -4858,7 +5514,7 @@ index 0ec1bf2..074f762 100644
      s_stats.draws++;
      s_flushes++;
      s_drawGen++;
-@@ -2183,6 +2864,20 @@ void flushBatch() {
+@@ -2183,6 +2896,20 @@ void flushBatch() {
          hv.resize(s_bcount);
          for (uint32_t i = 0; i < s_bcount; i++) unpackVertex(s_bfmt, s_bdata.data + size_t(i) * s_bstride, defMtx, hv[i]);
          traceDraw(int(s_bclass), s_bcount, uint32_t(s_bidx.size), hv.data(), sp->id);
@@ -4879,7 +5535,7 @@ index 0ec1bf2..074f762 100644
      }
      resetBatch();
      if (traceFile()) {
-@@ -2247,6 +2942,23 @@ static void clearRect(int x0, int x1, int y, int h) {
+@@ -2247,6 +2974,23 @@ static void clearRect(int x0, int x1, int y, int h) {
      glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
  }
  
@@ -4903,7 +5559,7 @@ index 0ec1bf2..074f762 100644
  // GXCopyTex stores into main memory on the hardware, and the game reads some
  // copies back on the CPU: Delfino's goop is cleaned by drawing into the EFB
  // and copying into the pollution texture, whose bytes TPollutionLayer::
-@@ -2257,10 +2969,113 @@ static bool copyWriteBackEnabled() {
+@@ -2257,10 +3001,113 @@ static bool copyWriteBackEnabled() {
      static int on = -1;
      if (on < 0) {
          const char* e = getenv("SMS_GX_COPY_WRITEBACK");
@@ -5017,7 +5673,7 @@ index 0ec1bf2..074f762 100644
  
  // Stores a write-back's encoded bytes (n of them) at its destination.
  static void storeEncoded(const uint8_t* enc, const void* dest, uint32_t n) {
-@@ -2410,11 +3225,37 @@ static void resolveWriteBacks(bool all) {
+@@ -2410,11 +3257,37 @@ static void resolveWriteBacks(bool all) {
  
  // tw x th: the copy's size in texels as the game sees it.
  static void writeBackCopy(const void* dest, GLuint tex, int ow, int oh, int tw, int th, uint32_t layout) {
@@ -5056,7 +5712,7 @@ index 0ec1bf2..074f762 100644
      const int rows = encodeCopy(tex, ow, oh, tw, th, layout, bytes);
      const uint32_t readBytes = uint32_t(rows) * 1024;
      if (!asyncReads() || copyVerify()) {
-@@ -2490,6 +3331,8 @@ static void prefetchWriteBacks() {
+@@ -2490,6 +3363,8 @@ static void prefetchWriteBacks() {
  }
  
  static void prefetchPeeks();
@@ -5065,7 +5721,7 @@ index 0ec1bf2..074f762 100644
  static void copyEfb(uint32_t ctrl) {
      GxTimer timer;
      GxTimer tc(&s_copySeconds);
-@@ -2500,6 +3343,7 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2500,6 +3375,7 @@ static void copyEfb(uint32_t ctrl) {
      bool disp = (ctrl >> 14) & 1;
      bool clear = (ctrl >> 11) & 1;
      if (traceFile()) traceCopy(disp, x, y, w, h, dest, ctrl);
@@ -5073,7 +5729,7 @@ index 0ec1bf2..074f762 100644
      // widescreen: a full-width copy takes the whole EFB, others the centred 4:3 part
      int gw = w;
      bool stretched = false;
-@@ -2536,6 +3380,10 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2536,6 +3412,10 @@ static void copyEfb(uint32_t ctrl) {
      glDisable(GL_CLIP_DISTANCE0 + 1);
      glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
  
@@ -5084,7 +5740,7 @@ index 0ec1bf2..074f762 100644
      if (disp) {
          Xfb& xfb = s_xfbs[dest];
          const int y0 = scaled(y), sw = x1 - x0, sh = scaled(y + h) - y0;
-@@ -2548,10 +3396,30 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2548,10 +3428,30 @@ static void copyEfb(uint32_t ctrl) {
              xfb.w = sw;
              xfb.h = sh;
          }
@@ -5115,7 +5771,7 @@ index 0ec1bf2..074f762 100644
          s_lastXfb = dest;
          s_stats.efbCopies++;
      } else {
-@@ -2575,13 +3443,22 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2575,13 +3475,22 @@ static void copyEfb(uint32_t ctrl) {
              glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, ow, oh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
              glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
              glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
@@ -5138,7 +5794,7 @@ index 0ec1bf2..074f762 100644
          glViewport(0, 0, ow, oh);
          glUseProgram(s_copyProg);
          glActiveTexture(GL_TEXTURE1);
-@@ -2596,6 +3473,12 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2596,6 +3505,12 @@ static void copyEfb(uint32_t ctrl) {
          glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
          glBindVertexArray(s_vao);
          s_stats.efbCopies++;
@@ -5151,7 +5807,7 @@ index 0ec1bf2..074f762 100644
          writeBackCopy(dest, tex, ow, oh, tw, th, copyLayout(fmt, zcopy));
      }
      if (clear) clearRect(x0, x1, y, h);
-@@ -2614,9 +3497,45 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2614,9 +3529,45 @@ static void copyEfb(uint32_t ctrl) {
      }
  }
  
@@ -5197,7 +5853,7 @@ index 0ec1bf2..074f762 100644
      glcInvalidate();  // copies, clears and write-backs set GL state directly
      pixMetricPause();
      struct Resume { ~Resume() { pixMetricResume(); } } resume;
-@@ -2624,7 +3543,11 @@ void executeCopy(uint32_t ctrl) {
+@@ -2624,7 +3575,11 @@ void executeCopy(uint32_t ctrl) {
      bool disp = (ctrl >> 14) & 1;
      copyEfb(ctrl);
      // presenting (the hook) is timed apart from sms_gx: GXPC_GetTimes
@@ -5210,7 +5866,7 @@ index 0ec1bf2..074f762 100644
      if (disp && glt::active()) {  // the frame is shown: the GL thread reads its results (see gx_glthread.h)
          prefetchWriteBacks();
          prefetchPeeks();
-@@ -2651,6 +3574,7 @@ void GXPC_PrefetchResource(const void* data, uint32_t size, const char* name) {
+@@ -2651,6 +3606,7 @@ void GXPC_PrefetchResource(const void* data, uint32_t size, const char* name) {
  }
  
  void GXPC_PreloadTextures(void) {
@@ -5218,7 +5874,7 @@ index 0ec1bf2..074f762 100644
      if (!s_ready) return;
      flushBatch();
      glcInvalidate();
-@@ -2658,6 +3582,7 @@ void GXPC_PreloadTextures(void) {
+@@ -2658,6 +3614,7 @@ void GXPC_PreloadTextures(void) {
  }
  
  void GXPC_PrepareStage(int stage) {
@@ -5226,7 +5882,7 @@ index 0ec1bf2..074f762 100644
      if (!s_ready) return;
      flushBatch();
      glcInvalidate();
-@@ -2666,6 +3591,7 @@ void GXPC_PrepareStage(int stage) {
+@@ -2666,6 +3623,7 @@ void GXPC_PrepareStage(int stage) {
  }
  
  void GXPC_Shutdown(void) {
@@ -5234,7 +5890,7 @@ index 0ec1bf2..074f762 100644
      if (!s_ready) return;
      textureShutdown();
      shaderShutdown();
-@@ -2685,6 +3611,13 @@ void GXPC_Shutdown(void) {
+@@ -2685,6 +3643,13 @@ void GXPC_Shutdown(void) {
  
  void GXPC_InvalidateRange(const void* p, uint32_t size) {
      memoryWritten(p, size);
@@ -5248,7 +5904,7 @@ index 0ec1bf2..074f762 100644
      if (copyWriteBackEnabled()) textureCpuWrote(p, size);
      else textureInvalidateRange(p, size);
  }
-@@ -2797,6 +3730,20 @@ static GLuint peekSource(bool depth) {
+@@ -2797,6 +3762,20 @@ static GLuint peekSource(bool depth) {
  
  // Returns the raw texel: RGBA bytes packed little-endian, or the 32-bit depth.
  static uint32_t peekRaw(int x, int y, bool depth) {
@@ -5269,7 +5925,7 @@ index 0ec1bf2..074f762 100644
      if (s_efbW != EFB_W && x >= 0) x = int((float(x) + 0.5f) * s_wide);  // the game camera's coordinates: stretched
      flushBatch();
      glcInvalidate();
-@@ -2911,6 +3858,7 @@ void GXPC_EndPresent(void) {
+@@ -2911,6 +3890,7 @@ void GXPC_EndPresent(void) {
  }
  
  void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
@@ -5277,7 +5933,7 @@ index 0ec1bf2..074f762 100644
      flushBatch();
      glcInvalidate();
      *w = scaled(s_efbW);
-@@ -2922,6 +3870,7 @@ void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
+@@ -2922,6 +3902,7 @@ void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
  }
  
  int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
@@ -5285,7 +5941,7 @@ index 0ec1bf2..074f762 100644
      flushBatch();
      glcInvalidate();
      if (!xfb) xfb = s_lastXfb;
-@@ -2930,11 +3879,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
+@@ -2930,11 +3911,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
      *w = it->second.w;
      *h = it->second.h;
      if (!rgba) return 1;
@@ -5307,7 +5963,7 @@ index 0ec1bf2..074f762 100644
      return 1;
  }
  
-@@ -2944,7 +3903,22 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
+@@ -2944,7 +3935,22 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
      out->textureUploads = g_statTexUploads;
  }
  
@@ -5330,7 +5986,7 @@ index 0ec1bf2..074f762 100644
      if (!s_hudEdges || s_hud == (on != 0)) return;
      flushBatch();
      s_hud = on != 0;
-@@ -2968,24 +3942,29 @@ static void hudReanchor() {
+@@ -2968,24 +3974,29 @@ static void hudReanchor() {
  }
  
  void GXPC_HudPaneBegin(float x1, float x2) {
@@ -5360,7 +6016,7 @@ index 0ec1bf2..074f762 100644
      if (s_efbW == EFB_W || s_wide2D == (on != 0)) return;
      flushBatch();
      s_wide2D = on != 0;
-@@ -2997,6 +3976,9 @@ void GXPC_SetWidescreen(float widthOver43) {
+@@ -2997,6 +4008,9 @@ void GXPC_SetWidescreen(float widthOver43) {
  }
  float GXPC_GetWidescreen(void) { return s_wide; }
  
@@ -5370,7 +6026,7 @@ index 0ec1bf2..074f762 100644
  double GXPC_GxSeconds(void) { return s_gxSeconds + g_decodeSeconds; }
  
  void GXPC_GetTimes(GXPCTimes* out) {
-@@ -3020,11 +4002,46 @@ void GXPC_GetTimes(GXPCTimes* out) {
+@@ -3020,11 +4034,47 @@ void GXPC_GetTimes(GXPCTimes* out) {
  }
  
  void GXPC_SetDetailedTimers(int on) { g_gxStats = on || statsEnv(); }
@@ -5388,7 +6044,8 @@ index 0ec1bf2..074f762 100644
 +        "arena uploads", "arena KiB", "arena restarts", "decoded appends", "decoded verts", "stream KiB",
 +        "DL calls uncached", "DL reused verts", "DL state replays", "DL calls by address", "same-state draws",
 +        "DL hash bytes", "texture hash bytes", "full texture binds", "texture epoch bumps",
-+        "DXT1 uploads", "BP writes skipped"};
++        "DXT1 uploads", "BP writes skipped", "packets replayed", "packets captured", "packet fallbacks",
++        "packets uncacheable", "packet draws"};
 +    if (!gx::g_zonesOn) return 0;
 +    int n = std::min(max, int(gx::ZONE_COUNT));
 +    for (int i = 0; i < n; i++) {
@@ -5417,7 +6074,7 @@ index 0ec1bf2..074f762 100644
  
  }  // extern "C"
  
-@@ -3059,8 +4076,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
+@@ -3059,8 +4109,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
      }
  }
  
