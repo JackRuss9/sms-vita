@@ -2722,7 +2722,7 @@ index 0000000..c1156e9
 +    gx::dcGetTimes(busy, wait, megabytes, syncs);
 +}
 diff --git a/platform/gx/src/gx_fifo.cpp b/platform/gx/src/gx_fifo.cpp
-index 2f9d083..e2f578e 100644
+index 2f9d083..e62828d 100644
 --- a/platform/gx/src/gx_fifo.cpp
 +++ b/platform/gx/src/gx_fifo.cpp
 @@ -15,6 +15,12 @@
@@ -3271,7 +3271,7 @@ index 2f9d083..e2f578e 100644
      s_dlRec = nullptr;
      if (used < size) logmsg("display list ends inside a command (%u of %u bytes used)", used, size);
      if (s_dlRecFail || used < size) {  // not only draws: kept if it only sets state
-@@ -1333,6 +1592,455 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1333,6 +1592,493 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
      e.bytes += e.ops.size() * sizeof(StateOp) + e.words.size() * 4;
      s_dlCacheBytes += e.bytes;
      e.valid = true;
@@ -3313,7 +3313,7 @@ index 2f9d083..e2f578e 100644
 +};
 +struct Packet {
 +    bool valid = false;
-+    uint32_t clearGen = 0, misses = 0, skip = 0;
++    uint32_t clearGen = 0, misses = 0, skip = 0, backoff = 0;
 +    std::vector<uint8_t> bytes;
 +    std::vector<PktDl> dls;
 +    std::vector<PktDraw> draws;
@@ -3337,6 +3337,35 @@ index 2f9d083..e2f578e 100644
 +static const uint8_t* s_pkSaveTex[8];
 +
 +static int pktOpKind(HostOpFn fn) { return hostOpKind(fn); }
++// SMS_GX_ZONES=1: "packet replay" is a zone from a packet's start to its end,
++// so its time is what the packet's commands cost outside the other zones
++// (parsing, comparing, this file's work). Entered and left by hand: the
++// markers are two separate commands.
++static int s_pkZoneParent = -2;  // -2: not in the zone
++static void pktZoneEnter() {
++    if (!g_zonesOn || s_pkZoneParent != -2) return;
++    const double now = monoSeconds();
++    s_pkZoneParent = g_zoneCur;
++    if (g_zoneCur >= 0) {
++        g_zoneSec[g_zoneCur] += now - g_zoneSince;
++        if (g_j3dActive) g_zoneSecJ3D[g_zoneCur] += now - g_zoneSince;
++    }
++    g_zoneCur = ZONE_PKT;
++    g_zoneSince = now;
++}
++static void pktZoneLeave() {
++    if (s_pkZoneParent == -2) return;
++    if (g_zoneCur == ZONE_PKT) {  // (only when nothing left the zones unbalanced)
++        const double now = monoSeconds();
++        g_zoneSec[ZONE_PKT] += now - g_zoneSince;
++        if (g_j3dActive) g_zoneSecJ3D[ZONE_PKT] += now - g_zoneSince;
++        g_zoneN[ZONE_PKT]++;
++        if (g_j3dActive) g_zoneNJ3D[ZONE_PKT]++;
++        g_zoneCur = s_pkZoneParent;
++        g_zoneSince = now;
++    }
++    s_pkZoneParent = -2;
++}
 +// what differed from the recording (zone counts, SMS_GX_ZONES=1)
 +static void pktCountMiss(uint8_t op, int kind) {
 +    if (!g_zonesOn) return;
@@ -3479,6 +3508,7 @@ index 2f9d083..e2f578e 100644
 +// replaying: what went differently; the commands since the last draw replayed
 +// run again as usual and the packet is recorded again from there
 +static void pktFallback() {
++    ZoneTimer zf(ZONE_PKT_FALLBACK);
 +    Packet& k = *s_pkCur;
 +    zoneCount(ZONE_N_PKT_FALLBACK);
 +    memcpy(g.bp, s_pkSaveBp, sizeof s_pkSaveBp);
@@ -3612,6 +3642,7 @@ index 2f9d083..e2f578e 100644
 +    return true;
 +}
 +static bool pktTop(const uint8_t* p, uint32_t len) {
++    zoneCount(ZONE_N_PKT_CMDS);
 +    const uint8_t op = p[0];
 +    HostOpFn fn = nullptr;
 +    if (op == kHostOpcode) {
@@ -3644,7 +3675,9 @@ index 2f9d083..e2f578e 100644
 +}
 +void pktBeginOp(const uint8_t* p, uint32_t) {
 +    if (s_pk) pktCloseOpen();
++    pktZoneLeave();
 +    flushBatch();
++    pktZoneEnter();
 +    const void* key;
 +    memcpy(&key, p, sizeof key);
 +    if (s_packetMem > (size_t(24) << 20)) {  // bounded: start over
@@ -3654,6 +3687,13 @@ index 2f9d083..e2f578e 100644
 +    Packet& k = s_packets[key];
 +    if (k.skip) {
 +        k.skip--;
++        return;
++    }
++    if (k.misses >= 3) {  // fell back three times running: left to run as usual a while
++        k.skip = 8u << (k.backoff < 4 ? k.backoff : 4);
++        k.backoff++;
++        k.misses = 0;
++        zoneCount(ZONE_N_PKT_BAD);
 +        return;
 +    }
 +    bool replay = k.valid && k.clearGen == s_dlClearGen;
@@ -3669,12 +3709,6 @@ index 2f9d083..e2f578e 100644
 +        s_pk = 2;
 +        return;
 +    }
-+    if (k.misses >= 4) {  // keeps changing: left alone for a while
-+        k.skip = 16u << (k.misses - 4 < 6 ? k.misses - 4 : 6);
-+        k.misses = 3;
-+        s_pkCur = nullptr;
-+        return;
-+    }
 +    k.valid = false;
 +    k.clearGen = s_dlClearGen;
 +    k.bytes.clear();
@@ -3688,6 +3722,9 @@ index 2f9d083..e2f578e 100644
 +    zoneCount(ZONE_N_PKT_CAPTURED);
 +}
 +void pktEndOp(const uint8_t*, uint32_t) {
++    struct Leave {
++        ~Leave() { pktZoneLeave(); }
++    } leave;
 +    if (!s_pk || !s_pkCur) {
 +        pktStop();
 +        return;
@@ -3700,6 +3737,7 @@ index 2f9d083..e2f578e 100644
 +                pktApplyState(k, k.end0, k.endn);
 +                g.bpMask = 0xFFFFFF;
 +                k.misses = 0;
++                k.backoff = 0;
 +                zoneCount(ZONE_N_PKT_REPLAYED);
 +                pktStop();
 +                return;
@@ -3727,7 +3765,7 @@ index 2f9d083..e2f578e 100644
  }
  
  // ------------------------------------------------------------------ write-gather pipe
-@@ -1350,7 +2058,11 @@ uint32_t GXPC_PipeLen = 0, GXPC_PipeFast = 0;
+@@ -1350,7 +2096,11 @@ uint32_t GXPC_PipeLen = 0, GXPC_PipeFast = 0;
  #define s_pipeBuf GXPC_PipeBuf
  #define s_pipeLen GXPC_PipeLen
  namespace gx {
@@ -3740,7 +3778,7 @@ index 2f9d083..e2f578e 100644
  
  // Writes through a redirected pipe go to memory directly (uncached on the
  // GameCube, so the game flushes nothing): stamp them when the redirect ends.
-@@ -1396,11 +2108,66 @@ static inline void pipePut(const uint8_t* bytes, uint32_t n) {
+@@ -1396,11 +2146,66 @@ static inline void pipePut(const uint8_t* bytes, uint32_t n) {
      if (s_pipeLen + n > s_pipeCap) pipeGrow(s_pipeLen + n);
      memcpy(s_pipeBuf + s_pipeLen, bytes, n);
      s_pipeLen += n;
@@ -3808,7 +3846,7 @@ index 2f9d083..e2f578e 100644
  }  // namespace gx
  
  // ------------------------------------------------------------------ C entry points
-@@ -1414,25 +2181,52 @@ void GXPC_SetMemoryWindow(void* base, uint32_t size) {
+@@ -1414,25 +2219,52 @@ void GXPC_SetMemoryWindow(void* base, uint32_t size) {
  }
  
  void GXPC_MemoryWritten(const void* p, uint32_t size) { memoryWritten(p, size); }
@@ -3861,7 +3899,7 @@ index 2f9d083..e2f578e 100644
      int slot;
      if (attr == 25) slot = 1;           // GX_VA_NBT shares the normal array
      else if (attr >= 9 && attr <= 24) slot = attr - 9;
-@@ -1441,6 +2235,10 @@ void GXPC_SetArrayBigEndian(int attr, int bigEndian) {
+@@ -1441,6 +2273,10 @@ void GXPC_SetArrayBigEndian(int attr, int bigEndian) {
      g_arrayGen++;
  }
  void GXPC_SetDefaultArrayBigEndian(int bigEndian) {
@@ -4001,7 +4039,7 @@ index 393b8f9..96571bd 100644
  }
  
 diff --git a/platform/gx/src/gx_internal.h b/platform/gx/src/gx_internal.h
-index 2c62b5e..798bbba 100644
+index 2c62b5e..dc949c6 100644
 --- a/platform/gx/src/gx_internal.h
 +++ b/platform/gx/src/gx_internal.h
 @@ -108,8 +108,12 @@ uint32_t writeClock();
@@ -4173,7 +4211,7 @@ index 2c62b5e..798bbba 100644
 +enum Zone {
 +    ZONE_FLUSH, ZONE_FLUSH_PROGRAM, ZONE_FLUSH_STATE, ZONE_FLUSH_TEXTURES, ZONE_FLUSH_UNIFORMS,
 +    ZONE_FLUSH_STREAM, ZONE_FLUSH_DRAW, ZONE_DL_CHECK, ZONE_DL_RECORD, ZONE_DL_REPLAY, ZONE_DECODE,
-+    ZONE_COPY, ZONE_QUERY_WAIT, ZONE_PRESENT, ZONE_COUNT_TIMED,
++    ZONE_COPY, ZONE_QUERY_WAIT, ZONE_PRESENT, ZONE_PKT, ZONE_PKT_FALLBACK, ZONE_COUNT_TIMED,
 +    // counts only
 +    ZONE_N_BP = ZONE_COUNT_TIMED, ZONE_N_CP, ZONE_N_XF, ZONE_N_XFDIRTY, ZONE_N_DLCALL, ZONE_N_ARENA_UPLOAD,
 +    ZONE_N_ARENA_KB, ZONE_N_ARENA_RESTART, ZONE_N_DECODED_APPEND, ZONE_N_DECODED_VERTS, ZONE_N_STREAM_KB,
@@ -4181,7 +4219,7 @@ index 2c62b5e..798bbba 100644
 +    ZONE_N_DL_HASH_BYTES, ZONE_N_TEX_HASH_BYTES, ZONE_N_TEX_FULL_BINDS, ZONE_N_TEX_EPOCH, ZONE_N_TEX_DXT, ZONE_N_BP_SKIPPED,
 +    ZONE_N_PKT_REPLAYED, ZONE_N_PKT_CAPTURED, ZONE_N_PKT_FALLBACK, ZONE_N_PKT_BAD, ZONE_N_PKT_DRAWS,
 +    ZONE_N_PKT_MISS_BP, ZONE_N_PKT_MISS_CP, ZONE_N_PKT_MISS_XF, ZONE_N_PKT_MISS_LIST, ZONE_N_PKT_MISS_OP,
-+    ZONE_N_PKT_MISS_ENTRY, ZONE_N_PKT_MISS_END,
++    ZONE_N_PKT_MISS_ENTRY, ZONE_N_PKT_MISS_END, ZONE_N_PKT_CMDS,
 +    ZONE_COUNT
 +};
 +extern bool g_zonesOn;
@@ -4324,7 +4362,7 @@ index 86098b1..e47fd0d 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..1835ba3 100644
+index 0ec1bf2..0e16386 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -50,10 +50,22 @@ static bool statsEnv() {
@@ -6068,13 +6106,13 @@ index 0ec1bf2..1835ba3 100644
 +extern "C" int GXPC_GetZones(const char** names, double* seconds, unsigned* calls, int max) {
 +    static const char* const kNames[gx::ZONE_COUNT] = {
 +        "flush", "program", "glstate", "textures", "uniforms", "stream", "draw", "dl check", "dl record",
-+        "dl replay", "decode", "copy", "query wait", "present", "BP writes", "CP writes", "XF words", "XF dirty", "DL calls",
++        "dl replay", "decode", "copy", "query wait", "present", "packet replay", "packet fallback", "BP writes", "CP writes", "XF words", "XF dirty", "DL calls",
 +        "arena uploads", "arena KiB", "arena restarts", "decoded appends", "decoded verts", "stream KiB",
 +        "DL calls uncached", "DL reused verts", "DL state replays", "DL calls by address", "same-state draws",
 +        "DL hash bytes", "texture hash bytes", "full texture binds", "texture epoch bumps",
 +        "DXT1 uploads", "BP writes skipped", "packets replayed", "packets captured", "packet fallbacks",
 +        "packets uncacheable", "packet draws", "packet misses: BP", "CP", "XF", "list calls", "other ops",
-+        "list entries", "end"};
++        "list entries", "end", "packet commands"};
 +    if (!gx::g_zonesOn) return 0;
 +    int n = std::min(max, int(gx::ZONE_COUNT));
 +    for (int i = 0; i < n; i++) {

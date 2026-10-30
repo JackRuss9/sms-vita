@@ -958,3 +958,16 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   noted there too. Also a konst-colour write (TEV_REG with bit 23) marked
   the TEV colour register as set: now only the konst slot; pktNoteBP takes
   the value after the mask.
+- 98f5ac6 (no crash, nothing out of place): packets replay (statue ~173
+  a frame with ~540 batches drawn from recordings; Gelato ~420), list
+  checks and state replays inside J3D fell from ~15 to ~3 ms; but J3D on
+  the render thread rose 52 -> 59 ms (statue), 56 -> 68 (Gelato): the
+  time outside the zones inside J3D went from ~12 to ~31-38 ms, ~60 us
+  per replayed packet. Unexplained yet. ~42 packets a frame fell back
+  every frame (list calls 28, BP 9, end 4) and were recorded again each
+  time.
+- Now: a packet that falls back three times running is left to run as
+  usual for 8, 16 ... 128 packets' turns (backoff); "packet replay" zone
+  covers each packet from its start to its end marker (so its time is the
+  packet's cost outside the other zones), "packet fallback" times the
+  fallbacks, "packet commands" counts the commands inside packets.
