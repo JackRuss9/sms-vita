@@ -54,7 +54,7 @@ extern "C" int sms_vita_gpu_buffers = 1;  // GXM ring/parameter buffers x1, x2, 
 extern "C" int sms_vita_bilinear_mips = 0;  // trilinear textures read one mip level (next start)
 extern "C" int sms_vita_cmpr_dxt = 1;    // CMPR textures uploaded as DXT1 (next start)
 extern "C" int sms_vita_gpu_test = 0;    // a diagnostic: 1 flat pixels, 2 no texture reads, 3 no alpha-test discard, 4 no texture copies (next start)
-extern "C" int sms_vita_lean_depth = 0;  // copies, the screen and post passes keep no depth between scenes (next start)
+extern "C" int sms_vita_lean_depth = 1;  // copies, the screen and post passes keep no depth between scenes (next start)
 extern "C" int sms_vita_gpu_scenes = 8;   // scenes per frame per texture render target (next start)
 extern "C" int sms_vita_sound_waits = 1;
 extern "C" int sms_vita_preempt_gap = 0;  // GX calls check for interrupts at most once per this many microseconds
@@ -128,7 +128,7 @@ const Item kTesting[] = {
 	{"gpu_scenes", "GPU SCENES (NEXT START)", &sms_vita_gpu_scenes, kGpuScenes, 3, NUMBER, nullptr},
 	{"bilinear_mips", "BILINEAR MIPS (NEXT START)", &sms_vita_bilinear_mips, kOnOff, 2, ON_OFF, nullptr},
 	{"cmpr_dxt", "CMPR AS DXT1 (NEXT START)", &sms_vita_cmpr_dxt, kOnFirst, 2, ON_OFF, nullptr},
-	{"lean_depth", "LEAN DEPTH (NEXT START)", &sms_vita_lean_depth, kOnOff, 2, ON_OFF, nullptr},
+	{"lean_depth", "LEAN DEPTH (NEXT START)", &sms_vita_lean_depth, kOnFirst, 2, ON_OFF, nullptr},
 	{"gpu_test", "GPU TEST (NEXT START)", &sms_vita_gpu_test, kGpuTest, 5, NUMBER, nullptr},
 	{"heat_haze", "HEAT SHIMMER (NEXT START)", &sms_vita_heat_haze, kOnOff, 2, ON_OFF, nullptr},
 	{"dual_core", "DUAL CORE (NEXT START)", &sms_vita_dualcore, kOnFirst, 2, ON_OFF, nullptr},

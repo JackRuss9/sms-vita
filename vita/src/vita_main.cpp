@@ -215,7 +215,7 @@ static void set_cheats()
 	    sms_vita_preempt_gap != 2000)
 		sms_vita_preempt_gap = 0;
 	sms_vita_cmpr_dxt = env_int("SMS_VITA_CMPR_DXT", 1) != 0;
-	sms_vita_lean_depth = env_int("SMS_VITA_LEAN_DEPTH", 0) != 0;
+	sms_vita_lean_depth = env_int("SMS_VITA_LEAN_DEPTH", 1) != 0;
 	sms_vita_bilinear_mips = env_int("SMS_VITA_BILINEAR_MIPS", 0) != 0;
 	sms_vita_gpu_test = env_int("SMS_VITA_GPU_TEST", 0);
 	if (sms_vita_gpu_test < 0 || sms_vita_gpu_test > 4)

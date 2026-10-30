@@ -894,3 +894,14 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   targets, the screen and the post/FSR framebuffers.
 - GPU TEST 4: texture copies (not the screen's, not clearing ones) are
   skipped, to measure what the scene splits cost (effects go stale).
+- LEAN DEPTH results (5731c95, zones on, 100% 16:9): statue GPU 62.0-63.5
+  ms off, 60.7-61.9 on; the sea 48.2-49.1 off, 46.8-47.4 on (~1.5-2 ms,
+  ~3%); nothing looked wrong (statue, sea, Bianco's goop). Now on by
+  default. GPU TEST 4 (copies skipped, the sea goes black): statue ~59.5,
+  sea ~45.7: all the scene splits together cost only ~3 ms of GPU, so they
+  are not where the GPU time goes (shading and texturing ~27 ms, per-pixel
+  fixed work ~20, geometry ~15).
+- With zones on the render thread (80-87 ms at the statue and Gelato) is
+  the limit; with zones off the statue's render thread and GPU are ~60 ms
+  each. The rewrite's ceiling at 100% is then the GPU's ~16 fps in heavy
+  views; more needs GPU savings (shaders) or a lower/dynamic resolution.
