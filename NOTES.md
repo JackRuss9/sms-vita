@@ -1253,3 +1253,10 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   for real and compares the bytes and every shadow word with the
   prediction (a difference: cache off, logged). g_dcSubmits (gx_dualcore)
   tells a recording that the stream was handed over meanwhile.
+- GX REINIT CACHE, learnt version (736dc51): every call copied (~29.5 a
+  frame, nothing re-learnt, checks all equal, nothing drawn wrong):
+  (GX reinit) 2.5 -> 0.9-1.0 ms, (set light) 2.9 -> 1.9-2.0. fps unchanged
+  (statue ~17.4-18.0 either way, Gelato ~17.8-18.4 on, 17.4-18.6 off): the
+  render thread is now ~100% busy (54-58 ms a frame) and the game's thread
+  waits 4-7 ms a frame for it. Next limit: the render thread (GX parse,
+  display list checks/replays, flush); then the game's thread again.
