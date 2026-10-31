@@ -998,6 +998,82 @@ index 0000000..2581e23
 + }
 + 
 + static void ReInitGenMode()
+diff --git a/decomp-patches/zzzzzzzz-vita-9E-cheats-air-coins-timer.patch b/decomp-patches/zzzzzzzz-vita-9E-cheats-air-coins-timer.patch
+new file mode 100644
+index 0000000..a48c4b8
+--- /dev/null
++++ b/decomp-patches/zzzzzzzz-vita-9E-cheats-air-coins-timer.patch
+@@ -0,0 +1,70 @@
++Reason: sms-vita cheats (the Vita's cheat menu): INFINITE AIR keeps Mario's air full, 99 COINS brings the gold coin count up to 99 (the 100th coin then gives its shine as usual), FREEZE TIMERS keeps the director's stopwatch (the timed levels' countdown and stopwatch) stopped; all off by default (platform/misc/port_cheats.cpp).
++--- a/src/Player/MarioMove.cpp	2026-10-31 15:28:19.132475791 +0100
+++++ b/src/Player/MarioMove.cpp	2026-10-31 15:28:19.183769075 +0100
++@@ -2291,6 +2291,10 @@
++ 		offFlag(MARIO_FLAG_NPC_TALKING);
++ }
++ 
+++#ifdef TARGET_PC
+++extern "C" int port_cheat_infinite_air;  // sms-vita: Mario's air never runs out
+++#endif
+++
++ void TMario::thinkWaterSurface()
++ {
++ 	if (MarioMoveStatusType(this, MARIO_STATUS_FLAG_UNK10000))
++@@ -2446,6 +2450,11 @@
++ 		}
++ 	}
++ 
+++#ifdef TARGET_PC
+++	if (port_cheat_infinite_air && isMario()) {
+++		mAir = mMaxAir;
+++	} else
+++#endif
++ 	if (isUnderWater() || checkFlag(MARIO_FLAG_HELMET_FLW_CAMERA)) {
++ 		f32 prevAir = mAir;
++ 		if (isWearingHelm()) {
++@@ -2488,6 +2497,29 @@
++ extern "C" int port_cheat_god_mode;
++ extern "C" int port_cheat_infinite_fludd;
++ extern "C" int port_cheat_moon_jump;
+++extern "C" int port_cheat_coins_99;     // sms-vita: gold coins kept at 99 at least
+++extern "C" int port_cheat_freeze_timer; // sms-vita: the level timer stands still
+++#include <System/FlagManager.hpp>
+++// FREEZE TIMERS: the director's stopwatch (the HUD's countdown and stopwatch,
+++// and the scripts' time limits all read it) is kept stopped while the cheat
+++// is on; started again when the cheat goes off if it was running then.
+++static bool s_portTimerHeld = false;
+++static void portCheatTimers()
+++{
+++	TMarDirector* director = gpMarDirector;
+++	if (director == nullptr)
+++		return;
+++	if (port_cheat_freeze_timer) {
+++		if (director->unkE8.running) {
+++			OSStopStopwatch(&director->unkE8);
+++			s_portTimerHeld = true;
+++		}
+++	} else if (s_portTimerHeld) {
+++		s_portTimerHeld = false;
+++		if (!director->unkE8.running)
+++			OSStartStopwatch(&director->unkE8);
+++	}
+++}
++ #endif
++ 
++ void TMario::thinkParams()
++@@ -2502,6 +2534,13 @@
++ 		if (port_cheat_infinite_fludd && isMario() && mWaterGun != nullptr
++ 		    && mWaterGun->getCurrentWater() < mWaterGun->getMaxWater())
++ 			mWaterGun->resetWaterToFull();
+++		// 99 coins: the gold coin count is brought up to 99 (one more coin
+++		// then gives the 100-coin shine as usual)
+++		if (port_cheat_coins_99 && isMario() && TFlagManager::smInstance != nullptr
+++		    && TFlagManager::smInstance->getFlag(0x40002) < 99)
+++			TFlagManager::smInstance->setFlag(0x40002, 99);
+++		if (isMario())
+++			portCheatTimers();
++ 		// Moon jump: A held in the air keeps Mario rising
++ 		if (port_cheat_moon_jump && isMario() && mGamePad != nullptr
++ 		    && (mGamePad->getButton() & PAD_BUTTON_A)
 diff --git a/ext/multiplayer/net/mp_socket.cpp b/ext/multiplayer/net/mp_socket.cpp
 index 92fc44f..24d98c5 100644
 --- a/ext/multiplayer/net/mp_socket.cpp
@@ -2845,10 +2921,10 @@ index 0568a7f..865360b 100644
  GXVerifyCallback GXSetVerifyCallback(GXVerifyCallback cb) { return cb; }
 diff --git a/platform/gx/src/gx_dualcore.cpp b/platform/gx/src/gx_dualcore.cpp
 new file mode 100644
-index 0000000..5259e3d
+index 0000000..6c09d7c
 --- /dev/null
 +++ b/platform/gx/src/gx_dualcore.cpp
-@@ -0,0 +1,383 @@
+@@ -0,0 +1,387 @@
 +// Dual core: the game's thread records GX, a render thread runs it.
 +//
 +// Without it the game's thread does everything: the game, then decoding its
@@ -2942,7 +3018,10 @@ index 0000000..5259e3d
 +const uint32_t kChunkBytes = 256u << 10;  // a part of a frame handed over early
 +const uint32_t kInitialCap = 1u << 20;
 +
-+bool onRenderThread() { return s_haveThread && pthread_equal(pthread_self(), s_thread); }
++// (by the kernel's thread id: pthread_equal(pthread_self(), s_thread) never
++// matched on the Vita)
++std::atomic<int> s_renderTid{-1};
++bool onRenderThread() { return s_haveThread && sceKernelGetThreadId() == s_renderTid.load(std::memory_order_relaxed); }
 +
 +void applyInvalidations() {  // render thread, s_mtx held
 +    for (const Range& r : s_invalidate) textureInvalidateRange(r.p, r.n);
@@ -2954,6 +3033,7 @@ index 0000000..5259e3d
 +const int kCoreMask0 = 0x10000, kCoreMask1 = 0x20000, kCoreMask2 = 0x40000;
 +
 +void* renderMain(void*) {
++    s_renderTid.store(sceKernelGetThreadId(), std::memory_order_relaxed);
 +    // cores 1 and 2: the sound mixer and the game's helper threads run there
 +    // too, and the render thread should not wait behind them on one core
 +    // (with the GL thread, which takes core 2: core 1 alone)
@@ -5135,7 +5215,7 @@ index 86098b1..e47fd0d 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..9dc4b8a 100644
+index 0ec1bf2..6f7c81a 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -50,10 +50,22 @@ static bool statsEnv() {
@@ -6196,7 +6276,7 @@ index 0ec1bf2..9dc4b8a 100644
  static void pixReleasePending() {
      for (auto& q : s_pixPending)
          if (q.second) s_queryPool.push_back(q.first);
-@@ -1812,12 +2236,42 @@ static void pixReleasePending() {
+@@ -1812,12 +2236,55 @@ static void pixReleasePending() {
  }
  static uint64_t queryResult(GLuint q) {
      GxTimer tw(&s_waitSeconds);
@@ -6227,9 +6307,22 @@ index 0ec1bf2..9dc4b8a 100644
 +    return q;
 +}
  
++// DRAW THREAD wrappers called from a thread other than the render thread
++// (the game's: save state pictures, peeks, stage loading): the render thread
++// first finishes what it was given (it owns the batch and the state these
++// send), then the call goes to the GL thread. On the GL thread itself the
++// bodies below do not wait for the render thread (it may be waiting for the
++// GL thread: that was a hang).
++static void splitFrontEnter() {
++    if (!dcOnRenderThread()) dcSync();
++}
++static void dcSyncHere() {
++    if (!g_split || !glt::onGlThread()) dcSync();
++}
 +static bool s_pixFresh = false;  // cleared since pixMetricForToken last read
  void pixMetricClear() {
 +    if (g_split && !glt::onGlThread()) {  // DRAW THREAD: there, in order
++        splitFrontEnter();
 +        flushBatch();
 +        splitSync();
 +        glt::post([=] { pixMetricClear(); });
@@ -6239,7 +6332,7 @@ index 0ec1bf2..9dc4b8a 100644
      flushBatch();
      if (!s_ready) return;
      if (s_pixActive) {
-@@ -1843,11 +2297,18 @@ void pixMetricClear() {
+@@ -1843,11 +2310,19 @@ void pixMetricClear() {
      s_pixSamples = 0;
      s_pixTris = 0;
      s_pixTaint = !asyncReads() || s_mqSlot >= kMetricSlots;
@@ -6251,6 +6344,7 @@ index 0ec1bf2..9dc4b8a 100644
  
  uint32_t pixMetricRead() {
 +    if (g_split && !glt::onGlThread()) {  // DRAW THREAD: there, after what is queued
++        splitFrontEnter();
 +        flushBatch();
 +        splitSync();
 +        uint32_t v = 0;
@@ -6260,7 +6354,7 @@ index 0ec1bf2..9dc4b8a 100644
      flushBatch();
      if (!s_ready || !s_pixActive) return 0;
      glEndQuery(GL_SAMPLES_PASSED);
-@@ -1877,11 +2338,34 @@ uint32_t pixMetricRead() {
+@@ -1877,11 +2352,35 @@ uint32_t pixMetricRead() {
      s_pixTaint = true;
      s_pixCur = poolQuery();
      s_pixCurPooled = true;
@@ -6277,6 +6371,7 @@ index 0ec1bf2..9dc4b8a 100644
 +static std::atomic<uint32_t> s_pixTokenLast{0};
 +uint32_t pixMetricForToken() {
 +    if (g_split && !glt::onGlThread()) {
++        splitFrontEnter();
 +        // DRAW THREAD: computed there in order; the render thread does not
 +        // wait for it and hands on the one before (the counts are a frame
 +        // old already: prefetchMetrics)
@@ -6296,7 +6391,7 @@ index 0ec1bf2..9dc4b8a 100644
  static void prefetchMetrics() {
      const uint32_t frame = s_frameNo - 1;
      const int par = int(frame & 1);
-@@ -1906,41 +2390,47 @@ static void pixMetricPause() {
+@@ -1906,41 +2405,47 @@ static void pixMetricPause() {
          glEndQuery(GL_SAMPLES_PASSED);
          s_pixPending.emplace_back(s_pixCur, s_pixCurPooled);
          s_pixTaint = true;  // this count now spans several queries
@@ -6356,7 +6451,7 @@ index 0ec1bf2..9dc4b8a 100644
          float x = m[0] * pos[0] + m[1] * pos[1] + m[2] * pos[2] + m[3];
          float X;
          if (ortho) {
-@@ -1959,13 +2449,14 @@ static void screenExtent(float sx, float cx, float* outLo, float* outHi) {
+@@ -1959,13 +2464,14 @@ static void screenExtent(float sx, float cx, float* outLo, float* outHi) {
  
  // How the current batch's game coordinates map into the widened EFB.
  static XMap drawXMap() {
@@ -6373,7 +6468,7 @@ index 0ec1bf2..9dc4b8a 100644
          m.b = float(s_ox);
          return m;
      }
-@@ -1975,7 +2466,7 @@ static XMap drawXMap() {
+@@ -1975,7 +2481,7 @@ static XMap drawXMap() {
          m.b = centredOffset(cx);
          return m;
      }
@@ -6382,7 +6477,7 @@ index 0ec1bf2..9dc4b8a 100644
          if (s_hud) {  // a 3D part of the HUD (the water tank): moved like the rest
              float lo, hi;
              screenExtent(sx, cx, &lo, &hi);
-@@ -1993,15 +2484,15 @@ static XMap drawXMap() {
+@@ -1993,15 +2499,15 @@ static XMap drawXMap() {
      // (untextured, a tiny utility texture, alpha only, or drawing screen
      // copies back) are stretched
      bool artwork = false;
@@ -6403,7 +6498,7 @@ index 0ec1bf2..9dc4b8a 100644
          uint32_t tw = (img0 & 0x3FF) + 1, th = ((img0 >> 10) & 0x3FF) + 1;
          int cw, ch;
          if (ptr && tw >= 32 && th >= 32 && !efbCopyLookup(ptr, &cw, &ch)) artwork = true;
-@@ -2014,50 +2505,261 @@ static XMap drawXMap() {
+@@ -2014,50 +2520,261 @@ static XMap drawXMap() {
      return m;
  }
  
@@ -6681,7 +6776,7 @@ index 0ec1bf2..9dc4b8a 100644
          static uint32_t cur[3] = {~0u, ~0u, ~0u};
          uint32_t m[3];
          memcpy(m, defMtx, 12);  // the shader unpacks the bytes little-endian
-@@ -2066,39 +2768,121 @@ void flushBatch() {
+@@ -2066,39 +2783,121 @@ void flushBatch() {
              glVertexAttribI4ui(14, m[0], m[1], m[2], 0);
          }
      }
@@ -6821,7 +6916,7 @@ index 0ec1bf2..9dc4b8a 100644
      // The batch's index ranges in order: (VAO, byte offset of the indices, count, base vertex).
      struct Range {
          GLuint vao;
-@@ -2108,21 +2892,21 @@ void flushBatch() {
+@@ -2108,21 +2907,21 @@ void flushBatch() {
      };
      static std::vector<Range> ranges;
      ranges.clear();
@@ -6850,7 +6945,7 @@ index 0ec1bf2..9dc4b8a 100644
          // Preserve primitive order and the original comparison (including LESS
          // and NOTEQUAL): colour tests the old depth, then an unconditional
          // fragment shader writes depth even where the alpha test discarded.
-@@ -2174,23 +2958,391 @@ void flushBatch() {
+@@ -2174,23 +2973,391 @@ void flushBatch() {
              i = j;
          }
      }
@@ -7247,7 +7342,7 @@ index 0ec1bf2..9dc4b8a 100644
  // ------------------------------------------------------------------ EFB copies
  // The framebuffer whose attachments hold the EFB's current pixels, and whose
  // colour and depth are s_efbColor/s_efbDepth: with MSAA, the multisampled EFB
-@@ -2229,24 +3381,42 @@ static GLuint efbReadFbo(int x0 = 0, int y0 = 0, int x1 = INT32_MAX, int y1 = IN
+@@ -2229,24 +3396,42 @@ static GLuint efbReadFbo(int x0 = 0, int y0 = 0, int x1 = INT32_MAX, int y1 = IN
  
  // x0 and x1: the scaled EFB's columns, as copyEfb works them out.
  static void clearRect(int x0, int x1, int y, int h) {
@@ -7295,7 +7390,7 @@ index 0ec1bf2..9dc4b8a 100644
  // GXCopyTex stores into main memory on the hardware, and the game reads some
  // copies back on the CPU: Delfino's goop is cleaned by drawing into the EFB
  // and copying into the pollution texture, whose bytes TPollutionLayer::
-@@ -2257,10 +3427,113 @@ static bool copyWriteBackEnabled() {
+@@ -2257,10 +3442,113 @@ static bool copyWriteBackEnabled() {
      static int on = -1;
      if (on < 0) {
          const char* e = getenv("SMS_GX_COPY_WRITEBACK");
@@ -7409,7 +7504,7 @@ index 0ec1bf2..9dc4b8a 100644
  
  // Stores a write-back's encoded bytes (n of them) at its destination.
  static void storeEncoded(const uint8_t* enc, const void* dest, uint32_t n) {
-@@ -2410,11 +3683,37 @@ static void resolveWriteBacks(bool all) {
+@@ -2410,11 +3698,37 @@ static void resolveWriteBacks(bool all) {
  
  // tw x th: the copy's size in texels as the game sees it.
  static void writeBackCopy(const void* dest, GLuint tex, int ow, int oh, int tw, int th, uint32_t layout) {
@@ -7448,7 +7543,7 @@ index 0ec1bf2..9dc4b8a 100644
      const int rows = encodeCopy(tex, ow, oh, tw, th, layout, bytes);
      const uint32_t readBytes = uint32_t(rows) * 1024;
      if (!asyncReads() || copyVerify()) {
-@@ -2490,16 +3789,20 @@ static void prefetchWriteBacks() {
+@@ -2490,16 +3804,20 @@ static void prefetchWriteBacks() {
  }
  
  static void prefetchPeeks();
@@ -7471,7 +7566,7 @@ index 0ec1bf2..9dc4b8a 100644
      // widescreen: a full-width copy takes the whole EFB, others the centred 4:3 part
      int gw = w;
      bool stretched = false;
-@@ -2536,6 +3839,10 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2536,6 +3854,10 @@ static void copyEfb(uint32_t ctrl) {
      glDisable(GL_CLIP_DISTANCE0 + 1);
      glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
  
@@ -7482,7 +7577,7 @@ index 0ec1bf2..9dc4b8a 100644
      if (disp) {
          Xfb& xfb = s_xfbs[dest];
          const int y0 = scaled(y), sw = x1 - x0, sh = scaled(y + h) - y0;
-@@ -2548,16 +3855,36 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2548,16 +3870,36 @@ static void copyEfb(uint32_t ctrl) {
              xfb.w = sw;
              xfb.h = sh;
          }
@@ -7520,7 +7615,7 @@ index 0ec1bf2..9dc4b8a 100644
          bool half = (ctrl >> 9) & 1;
          int ow = x1 - x0, oh = scaled(y + h) - scaled(y);
          if (half) {
-@@ -2575,13 +3902,22 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2575,13 +3917,22 @@ static void copyEfb(uint32_t ctrl) {
              glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, ow, oh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
              glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
              glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
@@ -7543,7 +7638,7 @@ index 0ec1bf2..9dc4b8a 100644
          glViewport(0, 0, ow, oh);
          glUseProgram(s_copyProg);
          glActiveTexture(GL_TEXTURE1);
-@@ -2591,11 +3927,17 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2591,11 +3942,17 @@ static void copyEfb(uint32_t ctrl) {
          float rect[4] = {fx / float(s_efbW), float(y) / EFB_H, fw / float(s_efbW), float(h) / EFB_H};
          glUniform4fv(s_copyURect, 1, rect);
          glUniform1i(s_copyUMode, GLint(mode));
@@ -7562,7 +7657,7 @@ index 0ec1bf2..9dc4b8a 100644
          writeBackCopy(dest, tex, ow, oh, tw, th, copyLayout(fmt, zcopy));
      }
      if (clear) clearRect(x0, x1, y, h);
-@@ -2614,17 +3956,78 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2614,17 +3971,79 @@ static void copyEfb(uint32_t ctrl) {
      }
  }
  
@@ -7603,6 +7698,7 @@ index 0ec1bf2..9dc4b8a 100644
 +
  void executeCopy(uint32_t ctrl) {
 +    if (g_split && !glt::onGlThread()) {  // DRAW THREAD: after the batch and the state, there
++        splitFrontEnter();
 +        flushBatch();
 +        splitSync();
 +        glt::post([ctrl] { executeCopy(ctrl); });
@@ -7643,7 +7739,7 @@ index 0ec1bf2..9dc4b8a 100644
      if (disp && glt::active()) {  // the frame is shown: the GL thread reads its results (see gx_glthread.h)
          prefetchWriteBacks();
          prefetchPeeks();
-@@ -2651,6 +4054,14 @@ void GXPC_PrefetchResource(const void* data, uint32_t size, const char* name) {
+@@ -2651,6 +4070,14 @@ void GXPC_PrefetchResource(const void* data, uint32_t size, const char* name) {
  }
  
  void GXPC_PreloadTextures(void) {
@@ -7654,11 +7750,11 @@ index 0ec1bf2..9dc4b8a 100644
 +        glt::sync([&] { GXPC_PreloadTextures(); });
 +        return;
 +    }
-+    dcSync();
++    dcSyncHere();
      if (!s_ready) return;
      flushBatch();
      glcInvalidate();
-@@ -2658,6 +4069,14 @@ void GXPC_PreloadTextures(void) {
+@@ -2658,6 +4085,14 @@ void GXPC_PreloadTextures(void) {
  }
  
  void GXPC_PrepareStage(int stage) {
@@ -7669,11 +7765,11 @@ index 0ec1bf2..9dc4b8a 100644
 +        glt::sync([&] { GXPC_PrepareStage(stage); });
 +        return;
 +    }
-+    dcSync();
++    dcSyncHere();
      if (!s_ready) return;
      flushBatch();
      glcInvalidate();
-@@ -2666,6 +4085,7 @@ void GXPC_PrepareStage(int stage) {
+@@ -2666,6 +4101,7 @@ void GXPC_PrepareStage(int stage) {
  }
  
  void GXPC_Shutdown(void) {
@@ -7681,7 +7777,7 @@ index 0ec1bf2..9dc4b8a 100644
      if (!s_ready) return;
      textureShutdown();
      shaderShutdown();
-@@ -2685,6 +4105,13 @@ void GXPC_Shutdown(void) {
+@@ -2685,6 +4121,13 @@ void GXPC_Shutdown(void) {
  
  void GXPC_InvalidateRange(const void* p, uint32_t size) {
      memoryWritten(p, size);
@@ -7695,7 +7791,7 @@ index 0ec1bf2..9dc4b8a 100644
      if (copyWriteBackEnabled()) textureCpuWrote(p, size);
      else textureInvalidateRange(p, size);
  }
-@@ -2797,6 +4224,20 @@ static GLuint peekSource(bool depth) {
+@@ -2797,6 +4240,20 @@ static GLuint peekSource(bool depth) {
  
  // Returns the raw texel: RGBA bytes packed little-endian, or the 32-bit depth.
  static uint32_t peekRaw(int x, int y, bool depth) {
@@ -7716,11 +7812,12 @@ index 0ec1bf2..9dc4b8a 100644
      if (s_efbW != EFB_W && x >= 0) x = int((float(x) + 0.5f) * s_wide);  // the game camera's coordinates: stretched
      flushBatch();
      glcInvalidate();
-@@ -2853,12 +4294,26 @@ static uint32_t peekRaw(int x, int y, bool depth) {
+@@ -2853,12 +4310,28 @@ static uint32_t peekRaw(int x, int y, bool depth) {
  }
  
  uint32_t peekColor(int x, int y) {
 +    if (g_split && !glt::onGlThread()) {  // DRAW THREAD: there, after what is queued
++        splitFrontEnter();
 +        flushBatch();
 +        splitSync();
 +        uint32_t v = 0;
@@ -7734,6 +7831,7 @@ index 0ec1bf2..9dc4b8a 100644
  }
  uint32_t peekZ(int x, int y) {
 +    if (g_split && !glt::onGlThread()) {  // DRAW THREAD: there, after what is queued
++        splitFrontEnter();
 +        flushBatch();
 +        splitSync();
 +        uint32_t v = 0;
@@ -7743,36 +7841,38 @@ index 0ec1bf2..9dc4b8a 100644
      uint32_t v = peekRaw(x, y, true);
      if (FILE* f = traceFile()) fprintf(f, "  GXPeekZ(%d,%d) = %06X\n", x, y, v >> 8);
      return v >> 8;
-@@ -2911,6 +4366,13 @@ void GXPC_EndPresent(void) {
+@@ -2911,6 +4384,14 @@ void GXPC_EndPresent(void) {
  }
  
  void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
 +    if (g_split && !glt::onGlThread()) {  // DRAW THREAD: there, after what is queued
++        splitFrontEnter();
 +        flushBatch();
 +        splitSync();
 +        glt::sync([&] { GXPC_ReadEFB(rgba, w, h); });
 +        return;
 +    }
-+    dcSync();
++    dcSyncHere();
      flushBatch();
      glcInvalidate();
      *w = scaled(s_efbW);
-@@ -2922,6 +4384,14 @@ void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
+@@ -2922,6 +4403,15 @@ void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
  }
  
  int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
 +    if (g_split && !glt::onGlThread()) {  // DRAW THREAD: there, after what is queued
++        splitFrontEnter();
 +        flushBatch();
 +        splitSync();
 +        int r = 0;
 +        glt::sync([&] { r = GXPC_ReadXFB(xfb, rgba, w, h); });
 +        return r;
 +    }
-+    dcSync();
++    dcSyncHere();
      flushBatch();
      glcInvalidate();
      if (!xfb) xfb = s_lastXfb;
-@@ -2930,11 +4400,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
+@@ -2930,11 +4420,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
      *w = it->second.w;
      *h = it->second.h;
      if (!rgba) return 1;
@@ -7794,7 +7894,7 @@ index 0ec1bf2..9dc4b8a 100644
      return 1;
  }
  
-@@ -2944,7 +4424,28 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
+@@ -2944,7 +4444,28 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
      out->textureUploads = g_statTexUploads;
  }
  
@@ -7823,7 +7923,7 @@ index 0ec1bf2..9dc4b8a 100644
      if (!s_hudEdges || s_hud == (on != 0)) return;
      flushBatch();
      s_hud = on != 0;
-@@ -2968,24 +4469,49 @@ static void hudReanchor() {
+@@ -2968,24 +4489,49 @@ static void hudReanchor() {
  }
  
  void GXPC_HudPaneBegin(float x1, float x2) {
@@ -7873,7 +7973,7 @@ index 0ec1bf2..9dc4b8a 100644
      if (s_efbW == EFB_W || s_wide2D == (on != 0)) return;
      flushBatch();
      s_wide2D = on != 0;
-@@ -2997,6 +4523,9 @@ void GXPC_SetWidescreen(float widthOver43) {
+@@ -2997,6 +4543,9 @@ void GXPC_SetWidescreen(float widthOver43) {
  }
  float GXPC_GetWidescreen(void) { return s_wide; }
  
@@ -7883,7 +7983,7 @@ index 0ec1bf2..9dc4b8a 100644
  double GXPC_GxSeconds(void) { return s_gxSeconds + g_decodeSeconds; }
  
  void GXPC_GetTimes(GXPCTimes* out) {
-@@ -3020,11 +4549,48 @@ void GXPC_GetTimes(GXPCTimes* out) {
+@@ -3020,11 +4569,48 @@ void GXPC_GetTimes(GXPCTimes* out) {
  }
  
  void GXPC_SetDetailedTimers(int on) { g_gxStats = on || statsEnv(); }
@@ -7932,7 +8032,7 @@ index 0ec1bf2..9dc4b8a 100644
  
  }  // extern "C"
  
-@@ -3059,8 +4625,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
+@@ -3059,8 +4645,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
      }
  }
  
@@ -9586,14 +9686,17 @@ index c52d1de..707e55a 100644
  #define FMAS(a, c, b) fmaf(a, c, b)
  #endif
 diff --git a/platform/misc/port_cheats.cpp b/platform/misc/port_cheats.cpp
-index 00bde32..ec5a650 100644
+index 00bde32..e168e46 100644
 --- a/platform/misc/port_cheats.cpp
 +++ b/platform/misc/port_cheats.cpp
-@@ -7,4 +7,5 @@ int port_cheat_jump_height = 1;
+@@ -7,4 +7,8 @@ int port_cheat_jump_height = 1;
  int port_cheat_infinite_lives = 0;
  int port_cheat_infinite_fludd = 0;
  int port_cheat_coin_multiplier = 1;
-+int port_cheat_moon_jump = 0;  // sms-vita: A held in the air keeps Mario rising (decomp-patches/zzzzzzzz-vita-91)
++int port_cheat_moon_jump = 0;
++int port_cheat_infinite_air = 0;   // sms-vita: Mario's air stays full (decomp-patches/zzzzzzzz-vita-9E)
++int port_cheat_coins_99 = 0;       // sms-vita: gold coins brought up to 99 (the same)
++int port_cheat_freeze_timer = 0;   // sms-vita: the timed levels' timer stands still (the same)  // sms-vita: A held in the air keeps Mario rising (decomp-patches/zzzzzzzz-vita-91)
  }
 diff --git a/platform/mods/modhooks.cpp b/platform/mods/modhooks.cpp
 index 2dbb913..d19c47c 100644

@@ -17,7 +17,7 @@
 #include <psp2/ctrl.h>
 
 extern "C" int port_cheat_god_mode, port_cheat_infinite_fludd, port_cheat_infinite_lives, port_cheat_moon_jump,
-	port_cheat_jump_height;
+	port_cheat_jump_height, port_cheat_infinite_air, port_cheat_coins_99, port_cheat_freeze_timer;
 extern "C" int sms_vita_show_fps;
 extern "C" void GXPC_SetScale(float scale);  // sms-port gx_render.cpp
 extern "C" void GXPC_SetFrameOverlap(int on);  // sms-port gx_dualcore.cpp
@@ -116,6 +116,9 @@ const Item kCheats[] = {
 	{"health", "INFINITE HEALTH", &port_cheat_god_mode, kOnOff, 2, ON_OFF, nullptr},
 	{"water", "INFINITE WATER", &port_cheat_infinite_fludd, kOnOff, 2, ON_OFF, nullptr},
 	{"lives", "INFINITE LIVES", &port_cheat_infinite_lives, kOnOff, 2, ON_OFF, nullptr},
+	{"air", "INFINITE AIR", &port_cheat_infinite_air, kOnOff, 2, ON_OFF, nullptr},
+	{"coins_99", "99 COINS", &port_cheat_coins_99, kOnOff, 2, ON_OFF, nullptr},
+	{"freeze_timer", "FREEZE TIMERS", &port_cheat_freeze_timer, kOnOff, 2, ON_OFF, nullptr},
 	{"moon_jump", "MOON JUMP (HOLD CROSS)", &port_cheat_moon_jump, kOnOff, 2, ON_OFF, nullptr},
 	{"jump_height", "JUMP HEIGHT", &port_cheat_jump_height, kHeights, 4, TIMES, nullptr},
 };

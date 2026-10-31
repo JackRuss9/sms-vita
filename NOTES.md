@@ -1275,3 +1275,32 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   postData were ~23% of the render thread's busy time.
 - DRAW THREAD is now on by default (fresh installs; the saved menu choice
   still wins).
+- LEAN DRAW RECORDS test (39ab548): no change (statue ~17.6-18.0 either
+  way, render thread 55-57 ms both): the profile's share for the record
+  building was inflated. Kept on (same results). The game's thread spends
+  ~11.6 ms a frame in "(swap)" (vglSwapBuffers, waiting for the GPU or the
+  drawing thread) and ~6-8 ms waiting for the render thread; no CPU thread
+  is at 100% (Main ~88%, others 30-66%): the GPU at 100% resolution may be
+  the limit now. Next test: 75% against 100%.
+- Save state hang (user, 736dc51 + DRAW THREAD: the Vita froze, home button
+  music but no picture, log lost). Cause found: with DRAW THREAD, the game's
+  thread took save state pictures (GXPC_ReadXFB) by calling flushBatch and
+  splitSync itself, while the render thread was running (they are the
+  render thread's), and the forwarded call on the GL thread ran dcSync,
+  waiting for the render thread, which can be waiting for the GL thread (one
+  frame ahead): a deadlock. Now every DRAW THREAD wrapper called from
+  another thread than the render thread runs dcSync first (splitFrontEnter),
+  and the bodies run on the GL thread skip dcSync (dcSyncHere). And
+  onRenderThread() (gx_dualcore) compares sceKernelGetThreadId with the
+  render thread's id: pthread_equal never matched on the Vita, so dcSync
+  never returned early there, and render-thread host ops that call
+  recordLayoutOp (the HUD's layout setters) or GXPC_InvalidateRange took
+  the game thread's path (recorded the call into the game's stream again).
+  With the fix the HUD layout ops take effect on the render thread.
+- Cheats (cheat menu, off by default; decomp patch zzzzzzzz-vita-9E):
+  INFINITE AIR (mAir kept at mMaxAir, in thinkWaterSurface), 99 COINS (gold
+  coin flag 0x40002 brought up to 99 each frame while on; the 100th coin
+  gives the shine as usual), FREEZE TIMERS (the director's stopwatch unkE8,
+  which the HUD's countdown/stopwatch and the scripts' getRestTime read, is
+  kept stopped while on; started again when the cheat goes off if the
+  cheat stopped it).

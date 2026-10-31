@@ -143,7 +143,7 @@ extern "C" long sms_vita_utc_offset(time_t t)
 // The PC port's cheats (sms-port platform/misc/port_cheats.cpp, used by its
 // decomp patches), turned on from env.txt: its F9 menu needs a keyboard.
 extern "C" int port_cheat_god_mode, port_cheat_infinite_fludd, port_cheat_infinite_lives, port_cheat_moon_jump,
-	port_cheat_jump_height;
+	port_cheat_jump_height, port_cheat_infinite_air, port_cheat_coins_99, port_cheat_freeze_timer;
 
 extern "C" int sms_vita_show_fps;          // vita_gl.cpp
 extern "C" int sms_vita_scale_pct, sms_vita_dualcore, sms_vita_glthread, sms_vita_fastshade,
@@ -318,10 +318,10 @@ static void set_cheats()
 	        sms_vita_overlap ? "on" : "off", sms_vita_lean_irq ? "on" : "off",
 	        sms_vita_goop ? "on" : "off", sms_mtx_neon ? "on" : "off", sms_vita_memo ? "on" : "off", sms_vita_lean_rec ? "on" : "off", sms_vita_zones ? "on" : "off", sms_vita_show_fps);
 	if (port_cheat_god_mode || port_cheat_infinite_fludd || port_cheat_infinite_lives || port_cheat_moon_jump ||
-	    port_cheat_jump_height != 1)
-		fprintf(stderr, "[vita] cheats: health %d, water %d, lives %d, moon jump %d, jump height x%d\n",
+	    port_cheat_jump_height != 1 || port_cheat_infinite_air || port_cheat_coins_99 || port_cheat_freeze_timer)
+		fprintf(stderr, "[vita] cheats: health %d, water %d, lives %d, moon jump %d, jump height x%d, air %d, 99 coins %d, freeze timers %d\n",
 		        port_cheat_god_mode, port_cheat_infinite_fludd, port_cheat_infinite_lives, port_cheat_moon_jump,
-		        port_cheat_jump_height);
+		        port_cheat_jump_height, port_cheat_infinite_air, port_cheat_coins_99, port_cheat_freeze_timer);
 }
 
 // Before the game's constructors and main(): the log, the clocks, env.txt and
