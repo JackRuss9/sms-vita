@@ -477,10 +477,9 @@ extern "C" int sms_vita_gl_init(void)
 	vglSetupRenderTargetScenesNum(1, (uint8_t)sms_vita_gpu_scenes);
 	fprintf(stderr, "[vita] GL: %d scenes per frame per texture render target\n", sms_vita_gpu_scenes);
 	// SMS_GX_ZONES=1 (measurement runs): the GPU's busy time per frame too
-	// (vita/vitagl-patches/0009, a thread polling the scenes' fences)
-	// the GPU's busy time: for SMS_GX_ZONES=1's report and RESOLUTION AUTO (vita_perf.cpp)
-	const bool gpuTimer = (getenv("SMS_GX_ZONES") && getenv("SMS_GX_ZONES")[0] == '1') ||
-	                      (getenv("SMS_VITA_AUTO_RES") && getenv("SMS_VITA_AUTO_RES")[0] == '1');
+	// (vita/vitagl-patches/0009, a thread polling the scenes' fences).
+	// RESOLUTION AUTO no longer needs it (it reads the swap's wait).
+	const bool gpuTimer = getenv("SMS_GX_ZONES") && getenv("SMS_GX_ZONES")[0] == '1';
 	if (vglInitExtended(0, 960, 544, 32 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE))
 		fprintf(stderr, "[vita] GL: vitaGL lowered the screen resolution\n");
 	// No waiting for the screen's refresh: the game paces itself.

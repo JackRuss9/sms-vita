@@ -1304,3 +1304,20 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   which the HUD's countdown/stopwatch and the scripts' getRestTime read, is
   kept stopped while on; started again when the cheat goes off if the
   cheat stopped it).
+- Resolution test (d83dd83; save states saved and loaded fine, INFINITE AIR
+  and 99 COINS work): statue 100% ~17.7 fps with ~11.5 ms a frame waiting
+  in the swap (the GPU), render thread 55 ms; 75% 20.4-20.9, 50% 19.8-20.5,
+  swap ~0.2, game's thread 99% busy (~48 ms of stages). Gelato: 100%, 75%,
+  50% all ~17.2-18.4, swap ~0.2 even at 100%, render thread ~75-80%: the
+  game's thread (~55 ms of stages) is the limit there.
+- Gelato's objects (zones run 9a121955): TMarioParticleManager 7.2 ms (3.2
+  at the statue), TLightWithDBSetManager 6.8, TDrawBufObj 6.5, TMario 4.2,
+  TBaseNPC 2.8 (x107), TSandBomb 2.5 (x40), TMapWireManager 2.4,
+  TItemManager 2.2, TBossHanachan 2.0, TMapObjWave 2.0, TMirrorActor 1.6,
+  TIdxGroupObj 1.5, TCoin 1.4 (x739).
+- RESOLUTION AUTO rewritten (vita_perf.cpp autores_thread): it reads the
+  frames' wait in the swap (g_swapTotal, stage 12) instead of the GPU timer
+  (which no longer runs for it): down a step (100/87/75) when over 4 ms a
+  frame in two 2 s readings, up when under 1 ms for a cooldown (8 s,
+  doubled up to 64 s when a step up came back down within 6 s, reset when
+  one held 30 s).

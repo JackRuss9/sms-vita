@@ -147,7 +147,8 @@ const char* const kStages[] = {"hits",   "move",   "unk30", "movement", "anim", 
 constexpr int kSwapStage = 12;
 constexpr int kStageCount = sizeof kStages / sizeof kStages[0];
 std::atomic<uint64_t> g_stage[kStageCount];
-std::atomic<uint64_t> g_irqTotal{0};  // all of "(irq turns)" so far, for the object timers
+std::atomic<uint64_t> g_irqTotal{0};
+std::atomic<uint64_t> g_swapTotal{0};  // all of "(swap)" so far (us), for AUTO  // all of "(irq turns)" so far, for the object timers
 struct ObjStat {
 	const void* vt;
 	uint64_t self, irq;
@@ -515,6 +516,8 @@ extern "C" void sms_vita_prof_add(int stage, unsigned long long since)
 		g_stageCalls[stage].fetch_add(1, std::memory_order_relaxed);
 		if (stage == 19)
 			g_irqTotal.fetch_add(d, std::memory_order_relaxed);
+		if (stage == kSwapStage)
+			g_swapTotal.fetch_add(d, std::memory_order_relaxed);
 	}
 }
 
@@ -646,77 +649,85 @@ extern "C" int __wrap_pthread_create(pthread_t* th, const pthread_attr_t* attr, 
 // with the pixel count) would still leave it shorter than the render thread
 // or the frame, four times running. At most one step per 2 s; the change is
 // applied between frames (gx_render.cpp's applyScaleRequest).
+// RESOLUTION AUTO: 100, 87 or 75%, by how long the frames wait in the swap
+// for the GPU ("(swap)": vglSwapBuffers; ~0 when the CPU threads are the
+// limit, ~11 ms at Delfino's statue at 100% where the GPU is). Down a step
+// when the wait is over 4 ms a frame in two readings of 2 s; up again when it
+// stayed under 1 ms long enough: 8 s at first, doubled (up to 64 s) each time
+// a step up had to come back down within 6 s, back to 8 s once a step up has
+// held 30 s. A lower resolution never helped where the game's thread is the
+// limit (Gelato: 75 and 50% as slow as 100%).
 int autores_thread(SceSize, void*)
 {
 	static const int kSteps[] = {100, 87, 75};
 	const int nSteps = 3;
-	int step = 0, down = 0, up = 0;
-	bool was = false, timer = false;
-	uint64_t lastT = 0, lastChange = 0, lastGpu = 0;
-	uint32_t lastFrames = 0, lastScenes = 0;
-	double lastBusy = 0;
+	int step = 0, down = 0, slices = 0;
+	bool was = false;
+	uint64_t lastChange = 0, lastUp = 0, quietSince = 0, cooldown = 8000000;
+	uint64_t winSwap = 0, lastSwap = 0;
+	uint32_t winFrames = 0, lastFrames = 0;
 	for (;;) {
 		sceKernelDelayThread(500 * 1000);
 		const bool on = sms_vita_autores != 0;
-		if (on && !timer && sms_vita_gl_ready()) {
-			vglSmsGpuTimer(1);  // (once; it may already run)
-			timer = true;
-		}
 		const uint64_t now = sceKernelGetProcessTimeWide();
 		const uint32_t frames = GXPC_FrameCount();
-		double busy = 0, wait = 0, mb = 0;
-		uint32_t syncs = 0;
-		GXPC_GetDualCoreTimes(&busy, &wait, &mb, &syncs);
-		uint64_t gpu = 0;
-		uint32_t scenes = 0;
-		gpuPoll(&gpu, &scenes, nullptr);
-		const uint32_t nf = frames - lastFrames;
-		const double dt = (now - lastT) / 1000.0, gpuMs = nf ? (gpu - lastGpu) / 1000.0 / nf : 0,
-		             renderMs = nf ? 1000.0 * (busy - lastBusy) / nf : 0, frameMs = nf ? dt / nf : 0;
-		const bool fresh = was && scenes != lastScenes && nf >= 4;
-		lastT = now;
+		const uint64_t swap = g_swapTotal.load(std::memory_order_relaxed);
+		winSwap += swap - lastSwap;
+		winFrames += frames - lastFrames;
+		lastSwap = swap;
 		lastFrames = frames;
-		lastGpu = gpu;
-		lastScenes = scenes;
-		lastBusy = busy;
 		if (!on) {
 			was = false;
 			step = 0;
+			winSwap = winFrames = 0;
+			slices = 0;
 			continue;
 		}
 		if (!was) {  // just turned on: 100%
 			was = true;
 			step = 0;
-			down = up = 0;
+			down = 0;
+			cooldown = 8000000;
+			quietSince = now;
+			winSwap = winFrames = 0;
+			slices = 0;
 			continue;
 		}
-		if (!fresh)  // loading, paused: no reading
+		if (++slices < 4)  // a reading every 2 s
 			continue;
-		const bool gpuBound = step + 1 < nSteps && gpuMs > renderMs + 4.0 && gpuMs > 0.85 * frameMs && frameMs > 35.0;
-		bool roomUp = false;
-		if (step > 0) {
-			const double r = double(kSteps[step - 1]) / kSteps[step];
-			const double pred = gpuMs * (0.25 + 0.75 * r * r);
-			const double other = renderMs > 0.9 * frameMs ? renderMs : 0.9 * frameMs;
-			roomUp = pred + 3.0 < other || pred < 30.0;
+		slices = 0;
+		const uint32_t nf = winFrames;
+		const double swapMs = nf ? winSwap / 1000.0 / nf : 0;
+		winSwap = winFrames = 0;
+		if (nf < 8) {  // loading, paused: no reading
+			quietSince = now;
+			continue;
 		}
-		down = gpuBound ? down + 1 : 0;
-		up = roomUp ? up + 1 : 0;
-		if (now - lastChange < 2000000)
-			continue;
+		if (swapMs >= 1.0)
+			quietSince = now;
+		down = swapMs > 4.0 ? down + 1 : 0;
+		if (lastUp && now - lastUp > 30000000) {
+			cooldown = 8000000;  // the last step up held
+			lastUp = 0;
+		}
 		int to = step;
-		if (down >= 2)
+		if (down >= 2 && step + 1 < nSteps)
 			to = step + 1;
-		else if (up >= 4)
+		else if (step > 0 && now - quietSince >= cooldown && now - lastChange >= cooldown)
 			to = step - 1;
 		if (to == step)
 			continue;
+		if (to > step && lastUp && now - lastUp < 6000000 && cooldown < 64000000)
+			cooldown *= 2;  // the step up did not hold
+		if (to < step)
+			lastUp = now;
 		step = to;
-		down = up = 0;
+		down = 0;
 		lastChange = now;
+		quietSince = now;
 		GXPC_SetScale(kSteps[step] / 100.0f);
-		fprintf(stderr, "[vita] auto resolution: %d%% (per frame: GPU %.1f ms, render thread %.1f ms, frame %.1f ms)\n",
-		        kSteps[step], gpuMs, renderMs, frameMs);
+		fprintf(stderr, "[vita] auto resolution: %d%% (waits in the swap %.1f ms a frame; next step up after %.0f s quiet)\n",
+		        kSteps[step], swapMs, cooldown / 1e6);
 	}
 	return 0;
 }
