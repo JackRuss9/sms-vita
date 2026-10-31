@@ -1213,3 +1213,26 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
 - PERF ZONES (testing menu, next start, off): sets SMS_GX_ZONES=1 for the
   run (the detailed timers), so env.txt needs no edit; the menu's saved
   choice wins over env.txt, as for the other items.
+- Zones run (133a7ef, PERF ZONES on, statue ~15 fps with zones): objects
+  per frame (own time, sound turns inside): TLightWithDBSetManager 6.7 (x6),
+  JDrama::TDrawBufObj 6.5 (x45, J3D packet drawing), TMario 4.2,
+  TGCConsole2 3.4 (the HUD), TBaseNPC 3.3 (x237), TItemManager 3.3,
+  TMarioParticleManager 3.2, TMBindShadowManager 2.2, TMapObjWave 2.0,
+  TMapObjManager 1.8, TAnimalBird 1.6 (x119), TCoin 1.5 (x879),
+  TLightCommon 1.5, TMirrorActor 1.3, TIdxGroupObj 1.2, TResetFruit 1.1
+  (x279), TMapObjTree 0.9 (x160), TSMSDrawInit 0.5 (x6, ~83 us each).
+  (GX reinit) 2.6 ms (x30) and (set light) 3.2 ms (x18) without the sound's
+  turns: ReInitializeGX really costs ~85 us a call. Render side: BP writes
+  ~28000, CP ~27400, XF words ~48000 a frame. scratchpad tool: objres.py
+  names the classes from the symbols file.
+- GX REINIT CACHE (testing menu, live, on; SMS_GX_MEMO; GXPC_MemoRun in
+  gx_api.cpp, decomp patch zzzzzzzz-vita-9D): in dual core, ReInitializeGX
+  is recorded (the bytes it appends to the stream, the shadow words it
+  writes or changes, with their values before and after); a later call
+  whose shadow holds the same values in those words (XF memory aside: the
+  API writes it, never reads it) appends the bytes and writes the words
+  instead of running ~140 calls. Up to 8 recordings; every 64th hit runs it
+  for real and compares (a difference turns the cache off, logged). Perf
+  line "GX reinit cache per frame": copied / recorded / checked. Words that
+  depend on the state before (GXSetCurrentMtx keeps the texture matrix
+  indices of MATIDX_A) can make it miss; the line shows how often.

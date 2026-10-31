@@ -82,6 +82,7 @@ extern "C" void vglSmsGxmWaits(uint64_t* us, uint32_t* n);
 extern "C" int sms_vita_direct_draw;
 // sms-port gx_fifo.cpp: the render thread's time and vertices for J3D's drawing
 extern "C" void GXPC_GetJ3DRender(double* seconds, uint64_t* j3dVerts, uint64_t* allVerts);
+extern "C" void GXPC_GetMemoStats(unsigned* hits, unsigned* records, unsigned* checks, int* broken);
 extern "C" int GXPC_GetZones(const char** names, double* seconds, unsigned* calls, int max);
 extern "C" void GXPC_GetZonesJ3D(double* seconds);  // the next GXPC_GetZones fills it: J3D's part
 extern "C" void GXPC_GetZonesJ3DCalls(unsigned* calls);  // and the calls and counts
@@ -314,6 +315,20 @@ int report_thread(SceSize, void*)
 			uint64_t setupUs = 0, gxmUs = 0;
 			uint32_t draws = 0;
 			vglSmsDrawTimes(&setupUs, &gxmUs, &draws);
+			{
+				// GX REINIT CACHE (sms-port gx_api.cpp)
+				static unsigned lastHits = 0, lastRecords = 0, lastChecks = 0;
+				unsigned hits = 0, records = 0, checks = 0;
+				int broken = 0;
+				GXPC_GetMemoStats(&hits, &records, &checks, &broken);
+				if (hits != lastHits || records != lastRecords || broken)
+					fprintf(stderr, "[vita] GX reinit cache per frame: copied x%.1f, recorded x%.1f, checked x%.2f%s\n",
+					        double(hits - lastHits) / nf, double(records - lastRecords) / nf, double(checks - lastChecks) / nf,
+					        broken ? " (OFF: a check differed)" : "");
+				lastHits = hits;
+				lastRecords = records;
+				lastChecks = checks;
+			}
 			{
 				double j3dSec = 0;
 				uint64_t j3dV = 0, allV = 0;

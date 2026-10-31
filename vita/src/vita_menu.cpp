@@ -30,6 +30,7 @@ extern "C" void GXPC_SetMatDlKeep(int on);      // sms-port gx_api.cpp
 extern "C" void port_audio_set_lean_irq(int on);  // sms-port audio/ai.cpp
 extern "C" void GXPC_SetGoopReadback(int on);     // sms-port gx_render.cpp
 extern "C" void GXPC_SetUniformCache(int on);   // sms-port gx_render.cpp
+extern "C" void GXPC_SetMemo(int on);           // sms-port gx_api.cpp
 extern "C" void GXPC_SetSameStateSkip(int on);  // sms-port gx_render.cpp
 // Settings the menu also changes (vita_main.cpp reads them at start-up)
 extern "C" int sms_vita_scale_pct = 100;  // internal resolution, percent
@@ -51,6 +52,7 @@ extern "C" int sms_vita_mat_dl = 1;        // J3D material lists rebuilt the sam
 extern "C" int sms_vita_uniform_cache = 1;  // uniform uploads with the same inputs skipped
 extern "C" int sms_vita_same_state = 1;     // draws with the state of the one before skip its set-up
 extern "C" int sms_mtx_neon;  // sms-port mtx.cpp: NEON matrix routines (live)
+extern "C" int sms_vita_memo = 1;  // GX REINIT CACHE: ReInitializeGX's recorded results reused (live)
 extern "C" int sms_vita_zones = 0;  // PERF ZONES: SMS_GX_ZONES=1, the detailed timers (next start)
 extern "C" int sms_vita_direct_draw = 1;  // vitaGL's bigger program caches, no index scans (vita_gl.cpp)
 extern "C" int sms_vita_gpu_buffers = 1;  // GXM ring/parameter buffers x1, x2, x4 (next start)
@@ -94,6 +96,7 @@ void matDlChanged(int on) { GXPC_SetMatDlKeep(on); }
 void leanIrqChanged(int on) { port_audio_set_lean_irq(on); }
 void goopChanged(int on) { GXPC_SetGoopReadback(on); }
 void uniformCacheChanged(int on) { GXPC_SetUniformCache(on); }
+void memoChanged(int on) { GXPC_SetMemo(on); }
 void sameStateChanged(int on) { GXPC_SetSameStateSkip(on); }
 const int kOnOff[] = {0, 1};
 const int kHeights[] = {1, 2, 4, 6};
@@ -134,6 +137,7 @@ const Item kTesting[] = {
 	{"uniform_cache", "UNIFORM CACHE", &sms_vita_uniform_cache, kOnFirst, 2, ON_OFF, uniformCacheChanged},
 	{"same_state", "SAME-STATE DRAWS", &sms_vita_same_state, kOnFirst, 2, ON_OFF, sameStateChanged},
 	{"neon_mtx", "NEON MATRICES", &sms_mtx_neon, kOnFirst, 2, ON_OFF, nullptr},
+	{"gx_memo", "GX REINIT CACHE", &sms_vita_memo, kOnFirst, 2, ON_OFF, memoChanged},
 	{"pkt_replay", "PACKET REPLAY (NEXT START)", &sms_vita_pkt_replay, kOnOff, 2, ON_OFF, nullptr},
 	{"gpu_buffers", "GPU BUFFERS (NEXT START)", &sms_vita_gpu_buffers, kGpuBuffers, 3, TIMES, nullptr},
 	{"gpu_scenes", "GPU SCENES (NEXT START)", &sms_vita_gpu_scenes, kGpuScenes, 3, NUMBER, nullptr},
