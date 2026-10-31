@@ -1064,3 +1064,4 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   -flinker-output=nolto-rel), which replaces the archive's members before
   the rename. The save-state ranges still come from libsms_game.a's member,
   so save states should keep working in this build.
+- The game's partial LTO link hit a GCC internal compiler error in partitioning (add_symbol_to_partition_1): now -flto-partition=one.

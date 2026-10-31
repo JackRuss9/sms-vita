@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 862550c..51c44f2 100644
+index 862550c..58be459 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -30,6 +30,9 @@ set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O2 -g" CACHE STRING "" FORCE)
@@ -38,7 +38,7 @@ index 862550c..51c44f2 100644
  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|i.86)$" OR CMAKE_OSX_ARCHITECTURES MATCHES "x86_64")
    # Closer to Gekko single/double results than x87 extended precision
    # (measured on the play5 lockstep trace).
-@@ -305,10 +316,35 @@ elseif(WIN32)
+@@ -305,10 +316,36 @@ elseif(WIN32)
    set(SMS_OBJCOPY objcopy)
  else()
    set(_object_prefix "")
@@ -59,12 +59,13 @@ index 862550c..51c44f2 100644
 +# inside LTO bytecode (the first such build crashed at start, a std::string
 +# in the Vita's start-up taken by the game's operator new before any heap
 +# existed), and the save-state ranges still come from a member of this
-+# archive.
++# archive. One partition: GCC's partitioning hit an internal compiler error
++# (add_symbol_to_partition_1) on the game's code.
 +if(SMS_VITA_LTO STREQUAL "ALL")
 +  separate_arguments(_sms_cxx_flags UNIX_COMMAND "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
 +  add_custom_command(TARGET sms_game POST_BUILD
 +    COMMAND ${CMAKE_COMMAND} -E rm -f ${CMAKE_BINARY_DIR}/sms_game_lto.o
-+    COMMAND ${CMAKE_CXX_COMPILER} ${_sms_cxx_flags} -O2 -flto=auto -flinker-output=nolto-rel -r -nostdlib
++    COMMAND ${CMAKE_CXX_COMPILER} ${_sms_cxx_flags} -O2 -flto -flto-partition=one -flinker-output=nolto-rel -r -nostdlib
 +            -o ${CMAKE_BINARY_DIR}/sms_game_lto.o
 +            -Wl,--whole-archive $<TARGET_FILE:sms_game> -Wl,--no-whole-archive
 +    COMMAND ${CMAKE_COMMAND} -E rm -f $<TARGET_FILE:sms_game>
@@ -75,7 +76,7 @@ index 862550c..51c44f2 100644
  add_custom_command(TARGET sms_game POST_BUILD
    COMMAND ${SMS_OBJCOPY} --redefine-syms=${CMAKE_BINARY_DIR}/game_new_syms.txt $<TARGET_FILE:sms_game>
    COMMENT "Renaming the game's global operator new/delete")
-@@ -324,7 +360,7 @@ list(FILTER SMS_PLATFORM_SOURCES EXCLUDE REGEX "/platform/gx/")
+@@ -324,7 +361,7 @@ list(FILTER SMS_PLATFORM_SOURCES EXCLUDE REGEX "/platform/gx/")
  # platform/mods/eclipse is built by cmake/eclipse.cmake, and only with SMS_ECLIPSE.
  list(FILTER SMS_PLATFORM_SOURCES EXCLUDE REGEX "/platform/mods/eclipse/")
  list(FILTER SMS_PLATFORM_SOURCES EXCLUDE REGEX "/tests/")
@@ -84,7 +85,7 @@ index 862550c..51c44f2 100644
    list(FILTER SMS_PLATFORM_SOURCES EXCLUDE REGEX "/platform/trace/trace\\.cpp$")
  endif()
  add_executable(sms ${SMS_PORT_SRC}/port_main.cpp ${SMS_PLATFORM_SOURCES})
-@@ -376,8 +412,9 @@ if(WIN32)
+@@ -376,8 +413,9 @@ if(WIN32)
      # data. Keep the image below 4 GiB, as on the Linux non-PIE build.
      target_link_options(sms PRIVATE -Wl,--image-base,0x400000 -Wl,--disable-dynamicbase -Wl,--disable-high-entropy-va)
    endif()
@@ -95,7 +96,7 @@ index 862550c..51c44f2 100644
    target_sources(sms PRIVATE ${SMS_PORT_SRC}/lbl_80004600_darwin.c)
  else()
    target_link_options(sms PRIVATE -Wl,--defsym=lbl_80004600=0x80004600)
-@@ -432,8 +469,23 @@ if(SMS_GX_BUILD_TESTS AND NOT WIN32)
+@@ -432,8 +470,23 @@ if(SMS_GX_BUILD_TESTS AND NOT WIN32)
    # gnu++11, as the game's platform code builds (the decomp headers use `register`).
    set_target_properties(sms_thread_cancel_test PROPERTIES CXX_STANDARD 11 CXX_EXTENSIONS ON)
    target_link_libraries(sms_thread_cancel_test PRIVATE Threads::Threads)
