@@ -1072,3 +1072,18 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   and with the constructor inlined across files it merged the field stores
   into 8-byte ones. Decomp patch zzzzzzzz-vita-9B: with SMS_VITA_NEW_ALIGN8
   (defined only for SMS_VITA_LTO=2) operator new/new[] ask JKRHeap for 8.
+- SMS_VITA_LTO=2 runs (92947d0, the user loaded a save state fine): game
+  stages 48.5 ms at the statue (54.5 plain), 49.4 at Gelato (59.1): the
+  game's thread 11-16% faster, waiting ~15 ms a frame for the render thread
+  (~8 before); fps unchanged (~15.5 / ~15.0): render-bound (62-67 ms).
+  The LTO-all build is the main build from now on.
+
+## Render thread split (the Galaxy port's front/back end), step 1
+- The GL thread (GL THREAD, gx_glthread) already sends vitaGL calls and the
+  stream's copies to another thread in order; tested slower long ago. It was
+  never pinned: the render thread ran on cores 1-2 and the GL thread
+  anywhere, so they could share a core. Now the GL thread pins itself to
+  core 2 (the sound mixer uses ~30-40% of it) and the render thread to core
+  1 when SMS_GX_GL_THREAD=1. Next steps if it pays: move the draws' CPU work
+  (uniform packing, texture binding, the stream) to the GL thread with the
+  GX state it needs.

@@ -2403,10 +2403,10 @@ index 0568a7f..3d685d0 100644
  GXVerifyCallback GXSetVerifyCallback(GXVerifyCallback cb) { return cb; }
 diff --git a/platform/gx/src/gx_dualcore.cpp b/platform/gx/src/gx_dualcore.cpp
 new file mode 100644
-index 0000000..c1156e9
+index 0000000..5801fc1
 --- /dev/null
 +++ b/platform/gx/src/gx_dualcore.cpp
-@@ -0,0 +1,377 @@
+@@ -0,0 +1,381 @@
 +// Dual core: the game's thread records GX, a render thread runs it.
 +//
 +// Without it the game's thread does everything: the game, then decoding its
@@ -2513,8 +2513,12 @@ index 0000000..c1156e9
 +void* renderMain(void*) {
 +    // cores 1 and 2: the sound mixer and the game's helper threads run there
 +    // too, and the render thread should not wait behind them on one core
-+    const int pin = sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), kCoreMask1 | kCoreMask2);
-+    logmsg("render thread started (dual core)%s", pin < 0 ? ", not pinned to cores" : " on cores 1-2");
++    // (with the GL thread, which takes core 2: core 1 alone)
++    const char* glt = getenv("SMS_GX_GL_THREAD");
++    const bool withGl = glt && glt[0] == '1';
++    const int pin = sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(),
++                                                         withGl ? kCoreMask1 : kCoreMask1 | kCoreMask2);
++    logmsg("render thread started (dual core)%s", pin < 0 ? ", not pinned to cores" : withGl ? " on core 1" : " on cores 1-2");
 +    pthread_mutex_lock(&s_mtx);
 +    for (;;) {
 +        while (s_queueHead == s_queue.size()) pthread_cond_wait(&s_workCv, &s_mtx);
@@ -4158,10 +4162,20 @@ index 2f9d083..0d0500c 100644
      for (int i = 0; i < 16; i++) g.arrayBigEndian[i] = s_defaultArrayBE;
      g_arrayGen++;
 diff --git a/platform/gx/src/gx_glthread.cpp b/platform/gx/src/gx_glthread.cpp
-index 393b8f9..96571bd 100644
+index 393b8f9..c7d9671 100644
 --- a/platform/gx/src/gx_glthread.cpp
 +++ b/platform/gx/src/gx_glthread.cpp
-@@ -36,7 +36,34 @@ std::atomic<uint64_t> s_tail{0};       // consumer: bytes done (the space before
+@@ -3,6 +3,9 @@
+ #include "gx_internal.h"
+ 
+ #include <stdlib.h>
++#ifdef __vita__
++#include <psp2/kernel/threadmgr.h>
++#endif
+ #include <chrono>
+ #include <condition_variable>
+ #include <mutex>
+@@ -36,7 +39,34 @@ std::atomic<uint64_t> s_tail{0};       // consumer: bytes done (the space before
  std::atomic<bool> s_running{false};
  std::atomic<bool> s_quit{false};
  thread_local bool t_onGl = false;
@@ -4196,7 +4210,7 @@ index 393b8f9..96571bd 100644
  
  // Sleeping: the GL thread sleeps as soon as it runs out of commands, and the
  // game's thread wakes it once commands worth kWakeBytes have collected, or at
-@@ -44,8 +71,8 @@ std::thread* s_thread = nullptr;
+@@ -44,8 +74,8 @@ std::thread* s_thread = nullptr;
  // keeping it spinning. The game's thread spins for a moment before it blocks.
  const uint64_t kWakeBytes = 32u << 10;
  uint64_t s_wokenAt = 0;  // producer: s_head when the GL thread was last woken
@@ -4207,7 +4221,7 @@ index 393b8f9..96571bd 100644
  std::atomic<bool> s_glSleeping{false}, s_mainSleeping{false};
  
  inline void relax() {
-@@ -59,14 +86,14 @@ inline void relax() {
+@@ -59,14 +89,14 @@ inline void relax() {
  void wakeGl() {
      s_wokenAt = s_head;
      if (s_glSleeping.load()) {
@@ -4224,7 +4238,7 @@ index 393b8f9..96571bd 100644
          s_mainCv.notify_all();
      }
  }
-@@ -94,7 +121,7 @@ template <class C> void mainWait(const C& cond) {
+@@ -94,7 +124,7 @@ template <class C> void mainWait(const C& cond) {
          return;
      }
  #endif
@@ -4233,7 +4247,21 @@ index 393b8f9..96571bd 100644
      s_mainSleeping.store(true);
      while (!cond()) s_mainCv.wait_for(l, std::chrono::milliseconds(1));
      s_mainSleeping.store(false);
-@@ -115,7 +142,7 @@ void threadMain(void (*bind)(void*), void* arg, std::atomic<int>* ready) {
+@@ -102,6 +132,13 @@ template <class C> void mainWait(const C& cond) {
+ 
+ void threadMain(void (*bind)(void*), void* arg, std::atomic<int>* ready) {
+     t_onGl = true;
++#ifdef __vita__
++    // sms-vita: core 2 for vitaGL (with the sound mixer, which uses a third of
++    // it); the render thread keeps core 1 (gx_dualcore.cpp). Unpinned, the two
++    // could share a core and the GL thread gained nothing.
++    const int pin = sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), 0x40000);
++    logmsg("GL thread started%s", pin < 0 ? ", not pinned" : " on core 2");
++#endif
+     bind(arg);
+     signalFlag(*ready);
+     uint64_t tail = s_tail.load();
+@@ -115,7 +152,7 @@ void threadMain(void (*bind)(void*), void* arg, std::atomic<int>* ready) {
                  more = s_published.load(std::memory_order_acquire) != tail;
              }
              if (!more) {
@@ -4242,7 +4270,7 @@ index 393b8f9..96571bd 100644
                  s_glSleeping.store(true);
                  while (s_published.load(std::memory_order_acquire) == tail && !s_quit.load())
                      s_glCv.wait_for(l, std::chrono::milliseconds(2));
-@@ -202,7 +229,27 @@ bool start(void (*bind)(void*), void* arg) {
+@@ -202,7 +239,27 @@ bool start(void (*bind)(void*), void* arg) {
      }
      s_quit.store(false);
      std::atomic<int> ready(0);
@@ -4270,7 +4298,7 @@ index 393b8f9..96571bd 100644
      // until the GL thread runs, this thread still counts as the GL thread (the
      // wait runs macOS's main run loop: SDL may make the GL thread's
      // MakeCurrent call into it)
-@@ -224,9 +271,14 @@ void stop() {
+@@ -224,9 +281,14 @@ void stop() {
      finish();
      s_quit.store(true);
      wakeGl();
