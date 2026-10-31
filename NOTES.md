@@ -1321,3 +1321,8 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   frame in two 2 s readings, up when under 1 ms for a cooldown (8 s,
   doubled up to 64 s when a step up came back down within 6 s, reset when
   one held 30 s).
+- AUTO test (84e5b8f): it stepped up and down every 10-40 s (the cooldown
+  went back to 8 s 30 s after any step up, even one that came back down).
+  Statue at 75% ~20 fps. Now: a step up that comes back down within 12 s
+  doubles the wait (15 s at first, up to 128 s) and only a step up that
+  holds 30 s resets it; up only after the wait stayed under 0.5 ms.

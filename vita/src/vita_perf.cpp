@@ -653,9 +653,9 @@ extern "C" int __wrap_pthread_create(pthread_t* th, const pthread_attr_t* attr, 
 // for the GPU ("(swap)": vglSwapBuffers; ~0 when the CPU threads are the
 // limit, ~11 ms at Delfino's statue at 100% where the GPU is). Down a step
 // when the wait is over 4 ms a frame in two readings of 2 s; up again when it
-// stayed under 1 ms long enough: 8 s at first, doubled (up to 64 s) each time
-// a step up had to come back down within 6 s, back to 8 s once a step up has
-// held 30 s. A lower resolution never helped where the game's thread is the
+// stayed under 0.5 ms long enough: 15 s at first, doubled (up to 128 s) each
+// time a step up had to come back down within 12 s, back to 15 s once a step
+// up has held 30 s. A lower resolution never helped where the game's thread is the
 // limit (Gelato: 75 and 50% as slow as 100%).
 int autores_thread(SceSize, void*)
 {
@@ -663,7 +663,7 @@ int autores_thread(SceSize, void*)
 	const int nSteps = 3;
 	int step = 0, down = 0, slices = 0;
 	bool was = false;
-	uint64_t lastChange = 0, lastUp = 0, quietSince = 0, cooldown = 8000000;
+	uint64_t lastChange = 0, lastUp = 0, quietSince = 0, cooldown = 15000000;
 	uint64_t winSwap = 0, lastSwap = 0;
 	uint32_t winFrames = 0, lastFrames = 0;
 	for (;;) {
@@ -687,7 +687,7 @@ int autores_thread(SceSize, void*)
 			was = true;
 			step = 0;
 			down = 0;
-			cooldown = 8000000;
+			cooldown = 15000000;
 			quietSince = now;
 			winSwap = winFrames = 0;
 			slices = 0;
@@ -703,11 +703,11 @@ int autores_thread(SceSize, void*)
 			quietSince = now;
 			continue;
 		}
-		if (swapMs >= 1.0)
+		if (swapMs >= 0.5)
 			quietSince = now;
 		down = swapMs > 4.0 ? down + 1 : 0;
 		if (lastUp && now - lastUp > 30000000) {
-			cooldown = 8000000;  // the last step up held
+			cooldown = 15000000;  // the last step up held
 			lastUp = 0;
 		}
 		int to = step;
@@ -717,8 +717,11 @@ int autores_thread(SceSize, void*)
 			to = step - 1;
 		if (to == step)
 			continue;
-		if (to > step && lastUp && now - lastUp < 6000000 && cooldown < 64000000)
-			cooldown *= 2;  // the step up did not hold
+		if (to > step && lastUp) {
+			if (now - lastUp < 12000000 && cooldown < 128000000)
+				cooldown *= 2;  // the step up did not hold
+			lastUp = 0;         // (only a step up that holds resets the wait)
+		}
 		if (to < step)
 			lastUp = now;
 		step = to;
