@@ -1154,3 +1154,16 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   splitMaybeStart's !onGlThread() was never true. Now on the Vita the GL
   thread's id (sceKernelGetThreadId) is kept and compared. GL THREAD's old
   results (no gain) were of a GL thread that did nothing.
+- DRAW THREAD's first real run (3b55eae; nothing out of place, goop ok):
+  GL thread 70-80% busy, render thread 80-85%; statue 15.3-17 fps, Bianco
+  ~20-23, Gelato 13.4-14.5 (15.4 without). The game's thread became the
+  limit: every stage 15-25% slower (stages ~58 ms against ~49): the three
+  cores now all busy share the memory. The record resent all of XF memory's
+  position section (4 KiB) for most draws, and the BP block (1 KiB) when any
+  register moved. Input lag in the file select and 41 fps at the level
+  select: the render thread could run several frames ahead of the drawing
+  thread.
+- Now: XF memory sent in the 16-word blocks written (writeXF ->
+  splitNoteXfRange), BP registers in the 16-register blocks that differ;
+  and at each frame's end (display copy) the render thread waits until the
+  drawing thread has finished the frame before (at most one frame ahead).
