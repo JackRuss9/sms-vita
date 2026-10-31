@@ -1167,3 +1167,37 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   splitNoteXfRange), BP registers in the 16-register blocks that differ;
   and at each frame's end (display copy) the render thread waits until the
   drawing thread has finished the frame before (at most one frame ahead).
+- DRAW THREAD with block deltas and the one-frame limit (28f3e1a, LTO-all,
+  100%, zones off): statue ~17.2-18.1 fps (15.9 without), Gelato ~17.0
+  (15.4), Delfino 18-23; no lag in the file select, nothing out of place.
+  The game's thread is now the limit (Main ~93% busy, stages ~52-55 ms);
+  AUTO stepping down to 87/75% gains nothing.
+
+## Game thread budget (phase 1 of the 20-25 fps plan)
+- Normal build (AUTO 75%, statue): main thread ~46-49 ms a frame, the sound
+  thread's turns another 5-6.6 ms (x24): move 11, anim 6.6-7.2, last tick
+  5-6, hits 1.7, gx list 9.4-12.4, gx post 12.7-14.4; inside them J3D draw
+  8.8-11.6 (x40-43), J3D calc ~3, J3D view ~2, mat DL ~1.9.
+- Profile (28f3e1a profiling build, DRAW THREAD on, 100%, statue; fibers
+  off, so the 24% in switch_to is the sound thread's turns, JASystem's
+  sequencer and DSP channel updates): GX API encoding ~14% of the samples
+  (Put32/PutF32/Put8, apiBP/XF/CP, setField, pipeAppend, the shadows,
+  maybeSubmit, __GDWrite), the paired-single matrix routines ~8.6%
+  (inflated: the profiling build instruments inlined helpers), and
+  inclusive: J3DDrawBuffer::draw 13.5%, TObjHitCheck::checkActorsHit 7.5%,
+  TLightCommon::setLight 7.1% and ReInitializeGX 6.6% (setLight calls
+  ReInitializeGX, ~140 GX calls, and SMS_DrawInit every time; also
+  instrumentation-heavy), J3DModel::calc 6.9%, J3DModel::entry 6.5%.
+- Candidates, largest first: the sound thread on another core (5-6 ms a
+  frame; needs the emulated OS to run two threads at once: a big change),
+  a cheaper GX hand-over (the encoding), ReInitializeGX/setLight (timed
+  now), NEON matrices (below).
+- NEON MATRICES (testing menu, live, on; SMS_VITA_NEON_MTX; mtx_neon.inc):
+  PSMTXConcat, PSMTXCopy, PSMTXMultVec, J3D's indexed and array concats,
+  J3DPSMulMtxVec and the weight envelope mix in NEON quad registers. The
+  same products and sums in the same order (NEON's VMLA rounds the product,
+  as the Vita's FMA = a * c + b), the implicit last row's "+ 0 * x" kept per
+  lane: bit-identical to the scalar routines on 200000 random cases
+  (scalar NEON model on x86; denormals aside, which NEON flushes).
+- New perf stages "(GX reinit)" and "(set light)" (decomp patch
+  zzzzzzzz-vita-9C): their time and calls per frame.

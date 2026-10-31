@@ -50,6 +50,7 @@ extern "C" int sms_vita_dl_reuse = 1;      // unchanged display lists sent by ad
 extern "C" int sms_vita_mat_dl = 1;        // J3D material lists rebuilt the same: the last one kept (needs DL REUSE; on by default)
 extern "C" int sms_vita_uniform_cache = 1;  // uniform uploads with the same inputs skipped
 extern "C" int sms_vita_same_state = 1;     // draws with the state of the one before skip its set-up
+extern "C" int sms_mtx_neon;  // sms-port mtx.cpp: NEON matrix routines (live)
 extern "C" int sms_vita_direct_draw = 1;  // vitaGL's bigger program caches, no index scans (vita_gl.cpp)
 extern "C" int sms_vita_gpu_buffers = 1;  // GXM ring/parameter buffers x1, x2, x4 (next start)
 extern "C" int sms_vita_bilinear_mips = 0;  // trilinear textures read one mip level (next start)
@@ -131,6 +132,7 @@ const Item kTesting[] = {
 	{"mat_dl_reuse", "MAT DL REUSE", &sms_vita_mat_dl, kOnFirst, 2, ON_OFF, matDlChanged},
 	{"uniform_cache", "UNIFORM CACHE", &sms_vita_uniform_cache, kOnFirst, 2, ON_OFF, uniformCacheChanged},
 	{"same_state", "SAME-STATE DRAWS", &sms_vita_same_state, kOnFirst, 2, ON_OFF, sameStateChanged},
+	{"neon_mtx", "NEON MATRICES", &sms_mtx_neon, kOnFirst, 2, ON_OFF, nullptr},
 	{"pkt_replay", "PACKET REPLAY (NEXT START)", &sms_vita_pkt_replay, kOnOff, 2, ON_OFF, nullptr},
 	{"gpu_buffers", "GPU BUFFERS (NEXT START)", &sms_vita_gpu_buffers, kGpuBuffers, 3, TIMES, nullptr},
 	{"gpu_scenes", "GPU SCENES (NEXT START)", &sms_vita_gpu_scenes, kGpuScenes, 3, NUMBER, nullptr},

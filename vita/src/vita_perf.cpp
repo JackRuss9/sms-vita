@@ -138,7 +138,10 @@ const char* const kStages[] = {"hits",   "move",   "unk30", "movement", "anim", 
                                // woke (the game's sound code) run at GX calls, inside the stages above
                                "(irq turns)",
                                // the part of "(irq turns)" inside "(J3D draw)"
-                               "(irq in J3D draw)"};
+                               "(irq in J3D draw)",
+                               // ReInitializeGX and TLightCommon::setLight (decomp-patches
+                               // zzzzzzzz-vita-9C; the second holds a call of the first)
+                               "(GX reinit)", "(set light)"};
 constexpr int kSwapStage = 12;
 constexpr int kStageCount = sizeof kStages / sizeof kStages[0];
 std::atomic<uint64_t> g_stage[kStageCount];
