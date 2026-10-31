@@ -2722,7 +2722,7 @@ index 0000000..c1156e9
 +    gx::dcGetTimes(busy, wait, megabytes, syncs);
 +}
 diff --git a/platform/gx/src/gx_fifo.cpp b/platform/gx/src/gx_fifo.cpp
-index 2f9d083..4f1d7c4 100644
+index 2f9d083..5a2fa7c 100644
 --- a/platform/gx/src/gx_fifo.cpp
 +++ b/platform/gx/src/gx_fifo.cpp
 @@ -15,6 +15,12 @@
@@ -3274,7 +3274,7 @@ index 2f9d083..4f1d7c4 100644
      s_dlRec = nullptr;
      if (used < size) logmsg("display list ends inside a command (%u of %u bytes used)", used, size);
      if (s_dlRecFail || used < size) {  // not only draws: kept if it only sets state
-@@ -1333,6 +1595,656 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1333,6 +1595,661 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
      e.bytes += e.ops.size() * sizeof(StateOp) + e.words.size() * 4;
      s_dlCacheBytes += e.bytes;
      e.valid = true;
@@ -3757,7 +3757,11 @@ index 2f9d083..4f1d7c4 100644
 +    Packet& k = *s_pkCur;
 +    const uint32_t L = uint32_t(k.bytes.size());
 +    const uint32_t endLen = 1 + 4 + sizeof(HostOpFn);
-+    if (!k.compiled || avail < L + endLen || p[L] != kHostOpcode) return 0;
++    if (!k.compiled) return 0;
++    if (avail < L + endLen || p[L] != kHostOpcode) {
++        zoneCount(ZONE_N_PKT_SPLIT);
++        return 0;
++    }
 +    {
 +        uint32_t plen;
 +        HostOpFn fn;
@@ -3833,6 +3837,7 @@ index 2f9d083..4f1d7c4 100644
 +    k.misses = 0;
 +    k.backoff = 0;
 +    zoneCount(ZONE_N_PKT_REPLAYED);
++    zoneCount(ZONE_N_PKT_WHOLE);
 +    pktStop();
 +    pktZoneLeave();
 +    return L + endLen;
@@ -3931,7 +3936,7 @@ index 2f9d083..4f1d7c4 100644
  }
  
  // ------------------------------------------------------------------ write-gather pipe
-@@ -1350,7 +2262,11 @@ uint32_t GXPC_PipeLen = 0, GXPC_PipeFast = 0;
+@@ -1350,7 +2267,11 @@ uint32_t GXPC_PipeLen = 0, GXPC_PipeFast = 0;
  #define s_pipeBuf GXPC_PipeBuf
  #define s_pipeLen GXPC_PipeLen
  namespace gx {
@@ -3944,7 +3949,7 @@ index 2f9d083..4f1d7c4 100644
  
  // Writes through a redirected pipe go to memory directly (uncached on the
  // GameCube, so the game flushes nothing): stamp them when the redirect ends.
-@@ -1396,11 +2312,66 @@ static inline void pipePut(const uint8_t* bytes, uint32_t n) {
+@@ -1396,11 +2317,66 @@ static inline void pipePut(const uint8_t* bytes, uint32_t n) {
      if (s_pipeLen + n > s_pipeCap) pipeGrow(s_pipeLen + n);
      memcpy(s_pipeBuf + s_pipeLen, bytes, n);
      s_pipeLen += n;
@@ -4012,7 +4017,7 @@ index 2f9d083..4f1d7c4 100644
  }  // namespace gx
  
  // ------------------------------------------------------------------ C entry points
-@@ -1414,25 +2385,52 @@ void GXPC_SetMemoryWindow(void* base, uint32_t size) {
+@@ -1414,25 +2390,52 @@ void GXPC_SetMemoryWindow(void* base, uint32_t size) {
  }
  
  void GXPC_MemoryWritten(const void* p, uint32_t size) { memoryWritten(p, size); }
@@ -4065,7 +4070,7 @@ index 2f9d083..4f1d7c4 100644
      int slot;
      if (attr == 25) slot = 1;           // GX_VA_NBT shares the normal array
      else if (attr >= 9 && attr <= 24) slot = attr - 9;
-@@ -1441,6 +2439,10 @@ void GXPC_SetArrayBigEndian(int attr, int bigEndian) {
+@@ -1441,6 +2444,10 @@ void GXPC_SetArrayBigEndian(int attr, int bigEndian) {
      g_arrayGen++;
  }
  void GXPC_SetDefaultArrayBigEndian(int bigEndian) {
@@ -4205,7 +4210,7 @@ index 393b8f9..96571bd 100644
  }
  
 diff --git a/platform/gx/src/gx_internal.h b/platform/gx/src/gx_internal.h
-index 2c62b5e..dc949c6 100644
+index 2c62b5e..f36f1c7 100644
 --- a/platform/gx/src/gx_internal.h
 +++ b/platform/gx/src/gx_internal.h
 @@ -108,8 +108,12 @@ uint32_t writeClock();
@@ -4385,7 +4390,7 @@ index 2c62b5e..dc949c6 100644
 +    ZONE_N_DL_HASH_BYTES, ZONE_N_TEX_HASH_BYTES, ZONE_N_TEX_FULL_BINDS, ZONE_N_TEX_EPOCH, ZONE_N_TEX_DXT, ZONE_N_BP_SKIPPED,
 +    ZONE_N_PKT_REPLAYED, ZONE_N_PKT_CAPTURED, ZONE_N_PKT_FALLBACK, ZONE_N_PKT_BAD, ZONE_N_PKT_DRAWS,
 +    ZONE_N_PKT_MISS_BP, ZONE_N_PKT_MISS_CP, ZONE_N_PKT_MISS_XF, ZONE_N_PKT_MISS_LIST, ZONE_N_PKT_MISS_OP,
-+    ZONE_N_PKT_MISS_ENTRY, ZONE_N_PKT_MISS_END, ZONE_N_PKT_CMDS,
++    ZONE_N_PKT_MISS_ENTRY, ZONE_N_PKT_MISS_END, ZONE_N_PKT_CMDS, ZONE_N_PKT_WHOLE, ZONE_N_PKT_SPLIT,
 +    ZONE_COUNT
 +};
 +extern bool g_zonesOn;
@@ -4528,7 +4533,7 @@ index 86098b1..e47fd0d 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..0e16386 100644
+index 0ec1bf2..af458ea 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -50,10 +50,22 @@ static bool statsEnv() {
@@ -6278,7 +6283,7 @@ index 0ec1bf2..0e16386 100644
 +        "DL hash bytes", "texture hash bytes", "full texture binds", "texture epoch bumps",
 +        "DXT1 uploads", "BP writes skipped", "packets replayed", "packets captured", "packet fallbacks",
 +        "packets uncacheable", "packet draws", "packet misses: BP", "CP", "XF", "list calls", "other ops",
-+        "list entries", "end", "packet commands"};
++        "list entries", "end", "packet commands", "packets replayed whole", "packets not whole in the buffer"};
 +    if (!gx::g_zonesOn) return 0;
 +    int n = std::min(max, int(gx::ZONE_COUNT));
 +    for (int i = 0; i < n; i++) {

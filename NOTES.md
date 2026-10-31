@@ -988,3 +988,10 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   then the end state; a list entry gone stale falls back there as before
   and recording goes on from that command. Otherwise (a packet split across
   chunks) it still replays command by command.
+- 6952e46 (nothing out of place): statue render 85-87 ms ON against 82-84
+  OFF, Gelato 92-95 against 84-87; J3D on the render thread +4 ms statue,
+  +8 Gelato. "packet replay" zone still 26 ms (statue, 234 packets) and
+  32 ms (Gelato, 470 packets): about +17 us per packet over the normal
+  path at both places. Not explained by the zones; counters added for the
+  whole-packet path ("packets replayed whole", "packets not whole in the
+  buffer") and a profiling-build comparison (OFF/ON at Gelato) asked for.
