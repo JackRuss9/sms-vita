@@ -113,8 +113,13 @@ if(SMS_VITA_PROFILE)
     # Without exception tables: with them, the instrumented functions'
     # cleanup code was entered with no exception in flight while a stage
     # loaded (std::terminate). Nothing in the port catches an exception.
+    # The small helpers called per word, byte or vertex are left out too
+    # (-exclude-function-list matches names): instrumented, each call cost
+    # more than its work and the profile showed them (be32, zoneCount...)
+    # far above what they cost in the normal build.
     target_compile_options(${t} PRIVATE -finstrument-functions
       "$<$<CXX_COMPILER_ID:GNU>:-finstrument-functions-exclude-file-list=include/c++,/bits/>"
+      "$<$<CXX_COMPILER_ID:GNU>:-finstrument-functions-exclude-function-list=be16,be32,zoneCount,ZoneTimer,hostArg,sext11,xff,xfMemF,loadComp,readVec,readClr,readIdx,fetch,physToPtr,hashRotl,countVerts,bpPlain,bpTexReg,layoutFor,glcCap,primitiveIndices,primitiveEnd,arrayElem,writeCP,markXfMemDirty,onXfMemChange,monoSeconds>"
       $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>)
   endforeach()
   target_sources(sms PRIVATE ${SMS_VITA_DIR}/src/vita_prof.cpp)

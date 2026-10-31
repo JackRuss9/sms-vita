@@ -1087,3 +1087,12 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   1 when SMS_GX_GL_THREAD=1. Next steps if it pays: move the draws' CPU work
   (uniform packing, texture binding, the stream) to the GL thread with the
   GX state it needs.
+- GL THREAD pinned (5dd2c97, LTO-all): the GL thread is ~5% busy (vitaGL
+  ~3 ms a frame); render thread unchanged (statue ~63-66 ms, Gelato ~67):
+  statue ~15.5-15.8 either way, Gelato 14.8 on vs 15.1 off. The render
+  thread's time is the GX translation, not GL: a split must move GX work
+  with a copy of its state. GL THREAD stays off.
+- MAT DL REUSE now on by default (no fps change alone; on in every run since).
+- Profiling build: the per-word/byte/vertex helpers are no longer
+  instrumented (-finstrument-functions-exclude-function-list), so their
+  share is no longer inflated, to plan the split from a truer profile.

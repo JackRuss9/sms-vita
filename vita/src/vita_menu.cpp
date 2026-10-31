@@ -47,7 +47,7 @@ extern "C" int sms_vita_obj_irq = 1;  // an interrupt check after each object's 
 extern "C" int sms_vita_goop = 1;  // 8-bit EFB copies written back to RAM (the goop's pollution maps)
 extern "C" int sms_vita_lean_irq = 1;  // the AI layer waits for the mixer's kick instead of re-polling (on since fibers and the faster mixer)
 extern "C" int sms_vita_dl_reuse = 1;      // unchanged display lists sent by address
-extern "C" int sms_vita_mat_dl = 0;        // J3D material lists rebuilt the same: the last one kept (needs DL REUSE; no gain: off)
+extern "C" int sms_vita_mat_dl = 1;        // J3D material lists rebuilt the same: the last one kept (needs DL REUSE; on by default)
 extern "C" int sms_vita_uniform_cache = 1;  // uniform uploads with the same inputs skipped
 extern "C" int sms_vita_same_state = 1;     // draws with the state of the one before skip its set-up
 extern "C" int sms_vita_direct_draw = 1;  // vitaGL's bigger program caches, no index scans (vita_gl.cpp)
@@ -127,7 +127,7 @@ const Item kTesting[] = {
 	{"goop_readback", "GOOP READBACK", &sms_vita_goop, kOnFirst, 2, ON_OFF, goopChanged},
 	{"direct_draw", "DIRECT DRAW", &sms_vita_direct_draw, kOnFirst, 2, ON_OFF, nullptr},
 	{"dl_reuse", "DL REUSE", &sms_vita_dl_reuse, kOnFirst, 2, ON_OFF, dlReuseChanged},
-	{"mat_dl_reuse", "MAT DL REUSE", &sms_vita_mat_dl, kOnOff, 2, ON_OFF, matDlChanged},
+	{"mat_dl_reuse", "MAT DL REUSE", &sms_vita_mat_dl, kOnFirst, 2, ON_OFF, matDlChanged},
 	{"uniform_cache", "UNIFORM CACHE", &sms_vita_uniform_cache, kOnFirst, 2, ON_OFF, uniformCacheChanged},
 	{"same_state", "SAME-STATE DRAWS", &sms_vita_same_state, kOnFirst, 2, ON_OFF, sameStateChanged},
 	{"pkt_replay", "PACKET REPLAY (NEXT START)", &sms_vita_pkt_replay, kOnOff, 2, ON_OFF, nullptr},
