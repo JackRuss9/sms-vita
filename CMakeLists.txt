@@ -65,6 +65,7 @@ if(SMS_VITA_LTO STREQUAL "GX")
 elseif(SMS_VITA_LTO STREQUAL "ALL")
   target_link_options(sms PRIVATE -flto=auto -O2)
   string(APPEND SMS_VITA_BUILD_TAG ", LTO all")
+  # (the game's code: sms-port/CMakeLists.txt, before its operator new rename)
 endif()
 # vita-elf-create cannot convert position-independent code (its GOT
 # relocations, R_ARM_BASE_PREL), which sms_gx asks for on desktop hosts.

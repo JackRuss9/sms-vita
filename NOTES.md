@@ -1055,3 +1055,12 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   default size and FAST THREAD SWITCH's fiber stacks (bottom 8 MiB of it)
   landed outside. Now it and _newlib_heap_size_user are used +
   externally_visible (SMS_VITA_KEEP).
+- SMS_VITA_LTO=2, second crash (6c8b2d3): vita_start's std::string (the
+  disc image search) went to the game's operator new (JKRHeap::alloc, no
+  heap yet: null). sms-port renames the game's operator new/delete with
+  objcopy after building sms_game, and objcopy cannot rename inside LTO
+  bytecode. Now (sms-port/CMakeLists.txt, ALL only) sms_game's members are
+  link-time optimised together into one plain object (gcc -r -flto
+  -flinker-output=nolto-rel), which replaces the archive's members before
+  the rename. The save-state ranges still come from libsms_game.a's member,
+  so save states should keep working in this build.
