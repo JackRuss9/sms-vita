@@ -1499,7 +1499,7 @@ index 437933e..bc07c06 100644
  void GXPC_OverlayToggle(void);
  void GXPC_OverlayDraw(int winW, int winH);
 diff --git a/platform/gx/src/gx_api.cpp b/platform/gx/src/gx_api.cpp
-index 0568a7f..ca67ce6 100644
+index 0568a7f..865360b 100644
 --- a/platform/gx/src/gx_api.cpp
 +++ b/platform/gx/src/gx_api.cpp
 @@ -7,8 +7,13 @@
@@ -2491,7 +2491,7 @@ index 0568a7f..ca67ce6 100644
      GXClearVtxDesc();
      GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
      GXSetVtxDesc(GX_VA_NRM, GX_DIRECT);
-@@ -1583,6 +1985,226 @@ u32 GXGenNormalTable(u8, f32*) { return 0; }
+@@ -1583,6 +1985,351 @@ u32 GXGenNormalTable(u8, f32*) { return 0; }
  
  }  // extern "C"
  
@@ -2524,147 +2524,244 @@ index 0568a7f..ca67ce6 100644
 +
 +// ------------------------------------------------------------------ GX block cache
 +// GX REINIT CACHE (sms-vita's testing menu, live, on; SMS_GX_MEMO=0 turns it
-+// off): a block of GX calls that depends on nothing but the API's shadow
-+// state (ReInitializeGX: ~140 calls, ~30 times a frame, 80-90 us each on the
-+// Vita) runs once while it is recorded, in dual core: the bytes it appended to
-+// the command stream, and the shadow words it wrote, with their values before
-+// and after. A later run whose shadow holds the same values in every one of
-+// those words (but XF memory's, which the API never reads) gives the same
-+// bytes and the same writes, so they are copied
-+// instead (a hit). Up to 8 recordings per block, the most recent first.
-+// Every 64th hit runs the block again and compares: a difference turns the
-+// cache off for good (logged). Not while a display list is being recorded,
-+// nor before dual core starts.
++// off): a block of GX calls whose only input is the API's shadow state
++// (ReInitializeGX: ~140 calls, ~30 times a frame, 80-90 us each on the Vita).
++// In dual core the block is learnt once: it runs for real, then once more on
++// a copy of the shadow state with every register word inverted (its stream
++// output thrown away). A bit of an output (a command's value, or a shadow
++// word afterwards) that is the same in both runs is a constant; one that
++// differs must be the same bit of the word it lands in, as it was before the
++// block (the API's read-modify-writes: GXSetCurrentMtx keeps MATIDX_A's
++// texture matrix indices), checked in both runs. Then each call appends the
++// recorded bytes with those bits filled in from the current state and writes
++// the shadow words the same way, instead of running the calls. Anything the
++// model cannot describe (a different stream from the two runs, a bit that
++// does not pass through) leaves the block uncached. Every 64th call runs it
++// for real and compares with the prediction: a difference turns the cache
++// off for good (logged). Not while a display list is being recorded.
 +namespace {
-+constexpr uint32_t kMemoA = offsetof(State, tlutMem) / 4;  // words before the TLUT memory
-+constexpr uint32_t kMemoB = offsetof(State, tcManual) / 4; // first word after it
++constexpr uint32_t kMemoA = offsetof(State, tlutMem) / 4;   // words before the TLUT memory
++constexpr uint32_t kMemoB = offsetof(State, tcManual) / 4;  // first word after it
 +constexpr uint32_t kMemoEnd = sizeof(State) / 4;
 +static_assert(offsetof(State, tlutMem) % 4 == 0 && offsetof(State, tcManual) % 4 == 0 && sizeof(State) % 4 == 0,
 +              "State words");
-+struct MemoRec {
-+    std::vector<uint32_t> idx, pre, post;  // shadow words written or changed
-+    std::vector<uint32_t> kidx, kval;      // the ones compared (XF memory is only written by the API, never read)
-+    std::vector<uint8_t> bytes;            // what the block appended to the stream
-+    bool used = false;
++struct MemoPatch {  // a command value with bits from the state before the block
++    uint32_t off;   // in the bytes: the value's first byte
++    uint8_t size;   // 3 (BP data) or 4 (CP, XF)
++    uint32_t word, dep, cst;
++};
++struct MemoWord {  // a shadow word the block writes: (before & dep) | cst
++    uint32_t word, dep, cst;
 +};
 +struct Memo {
-+    MemoRec rec[8];
-+    uint32_t next = 0, hitsSinceCheck = 0;
++    int state = 0;  // 0 not learnt yet, 1 learnt, 2 uncached
++    std::vector<uint8_t> bytes;
++    std::vector<MemoPatch> patches;
++    std::vector<MemoWord> words;
++    uint32_t calls = 0;
 +};
 +Memo s_memos[4];
 +int s_memoOn = -1;
 +bool s_memoBroken = false;
 +uint32_t s_memoHits = 0, s_memoRecords = 0, s_memoChecks = 0;
-+inline const uint32_t* stateWords() { return reinterpret_cast<const uint32_t*>(&G_); }
-+inline uint32_t* stateWordsW() { return reinterpret_cast<uint32_t*>(&G_); }
-+template <typename T> inline uint32_t wordOf(const T& field) {
-+    return uint32_t(reinterpret_cast<const uint8_t*>(&field) - reinterpret_cast<const uint8_t*>(&G_)) / 4;
++State* s_memoScratch = nullptr;
++
++inline uint32_t* stateWordsOf(State& s) { return reinterpret_cast<uint32_t*>(&s); }
++template <typename T> inline uint32_t wordAt(const T& field, const State& s) {
++    return uint32_t(reinterpret_cast<const uint8_t*>(&field) - reinterpret_cast<const uint8_t*>(&s)) / 4;
 +}
-+// The shadow words the stream's register writes land in (as shadowBP/CP/XF);
-+// false for a command it cannot follow.
-+bool memoWrittenWords(const std::vector<uint8_t>& b, std::vector<uint32_t>& out) {
-+    State& S = G_;
-+    size_t i = 0;
-+    auto be32 = [&](size_t at) {
-+        return uint32_t(b[at]) << 24 | uint32_t(b[at + 1]) << 16 | uint32_t(b[at + 2]) << 8 | uint32_t(b[at + 3]);
++inline uint32_t be32(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }
++inline uint32_t be24(const uint8_t* p) { return uint32_t(p[0]) << 16 | uint32_t(p[1]) << 8 | p[2]; }
++
++// The words a dry run starts inverted: the register files, XF memory and the
++// fields the API sets directly (not bpMask: a one-shot the API never leaves set).
++void memoPerturbedWords(const State& S, std::vector<uint32_t>& out) {
++    auto range = [&](const void* p, size_t bytes) {
++        const uint32_t w0 = uint32_t(static_cast<const uint8_t*>(p) - reinterpret_cast<const uint8_t*>(&S)) / 4;
++        for (uint32_t k = 0; k < bytes / 4; k++) out.push_back(w0 + k);
 +    };
-+    while (i < b.size()) {
-+        const uint8_t op = b[i];
++    range(S.bp, sizeof S.bp);
++    range(S.kreg, sizeof S.kreg);
++    range(&S.cpMatA, 4 * 4);  // cpMatA, cpMatB, cpVcdLo, cpVcdHi
++    range(S.cpVatA, sizeof S.cpVatA);
++    range(S.cpVatB, sizeof S.cpVatB);
++    range(S.cpVatC, sizeof S.cpVatC);
++    range(S.xfReg, sizeof S.xfReg);
++    range(S.xfMem, sizeof S.xfMem);
++    range(S.tcManual, sizeof S.tcManual);
++    out.push_back(wordAt(S.cullMode, S));
++    out.push_back(wordAt(S.lineWidth, S));  // with pointSize and drawSyncToken
++}
++// The shadow word a BP/CP/XF write lands in (as shadowBP/CP/XF), or ~0u.
++uint32_t memoTargetBP(const State& S, uint32_t reg, uint32_t data, bool& bad) {
++    if (reg == BP_MASK) {
++        bad = true;
++        return ~0u;
++    }
++    if (reg >= BP_TEV_REG && reg < BP_TEV_REG + 8 && (data & 0x800000)) return wordAt(S.kreg[reg & 7], S);
++    if (reg == BP_PE_TOKEN || reg == BP_PE_TOKEN_INT) bad = true;  // (writes drawSyncToken too)
++    return wordAt(S.bp[reg], S);
++}
++uint32_t memoTargetCP(const State& S, uint8_t reg) {
++    switch (reg & 0xF0) {
++    case CP_MATIDX_A: return wordAt(S.cpMatA, S);
++    case CP_MATIDX_B: return wordAt(S.cpMatB, S);
++    case CP_VCD_LO: return wordAt(S.cpVcdLo, S);
++    case CP_VCD_HI: return wordAt(S.cpVcdHi, S);
++    case CP_VAT_A: return wordAt(S.cpVatA[reg & 7], S);
++    case CP_VAT_B: return wordAt(S.cpVatB[reg & 7], S);
++    case CP_VAT_C: return wordAt(S.cpVatC[reg & 7], S);
++    default: return ~0u;
++    }
++}
++uint32_t memoTargetXF(const State& S, uint32_t addr) {
++    if (addr < XF_MEM_WORDS) return wordAt(S.xfMem[addr], S);
++    if (addr >= XF_REG_BASE && addr < XF_REG_BASE + XF_REG_COUNT) return wordAt(S.xfReg[addr - XF_REG_BASE], S);
++    return ~0u;
++}
++// One value of the stream: constant bits, and the ones that came from the
++// word it lands in, as it was before (checked in both runs).
++bool memoValue(Memo& m, uint32_t off, uint8_t size, uint32_t e1, uint32_t e2, uint32_t word, const uint32_t* pre1,
++               const uint32_t* pre2) {
++    const uint32_t d = e1 ^ e2;
++    if (!d) return true;
++    if (word == ~0u) return false;
++    const uint32_t lim = size == 3 ? 0xFFFFFFu : ~0u;
++    if ((e1 & d) != (pre1[word] & d & lim) || (e2 & d) != (pre2[word] & d & lim)) return false;
++    m.patches.push_back(MemoPatch{off, size, word, d, e1 & ~d});
++    return true;
++}
++// Compares the two runs' streams command by command; false if the model
++// cannot describe them.
++bool memoStream(Memo& m, const State& S, const std::vector<uint8_t>& b1, const std::vector<uint8_t>& b2,
++                const uint32_t* pre1, const uint32_t* pre2) {
++    if (b1.size() != b2.size()) return false;
++    size_t i = 0;
++    while (i < b1.size()) {
++        const uint8_t op = b1[i];
++        if (b2[i] != op) return false;
 +        if (op == 0x61) {
-+            if (i + 5 > b.size()) return false;
-+            const uint32_t reg = b[i + 1];
-+            out.push_back(wordOf(S.bp[reg]));
-+            if (reg == BP_MASK) out.push_back(wordOf(S.bpMask));
-+            if (reg >= BP_TEV_REG && reg < BP_TEV_REG + 8) out.push_back(wordOf(S.kreg[reg & 7]));
-+            if (reg == BP_PE_TOKEN || reg == BP_PE_TOKEN_INT) out.push_back(wordOf(S.drawSyncToken));
++            if (i + 5 > b1.size() || b1[i + 1] != b2[i + 1]) return false;
++            bool bad = false;
++            const uint32_t e1 = be24(&b1[i + 2]), e2 = be24(&b2[i + 2]);
++            const uint32_t w1 = memoTargetBP(S, b1[i + 1], e1, bad), w2 = memoTargetBP(S, b1[i + 1], e2, bad);
++            if (bad || w1 != w2 || !memoValue(m, uint32_t(i + 2), 3, e1, e2, w1, pre1, pre2)) return false;
 +            i += 5;
 +        } else if (op == 0x08) {
-+            if (i + 6 > b.size()) return false;
-+            const uint8_t reg = b[i + 1];
-+            switch (reg & 0xF0) {
-+            case CP_MATIDX_A: out.push_back(wordOf(S.cpMatA)); break;
-+            case CP_MATIDX_B: out.push_back(wordOf(S.cpMatB)); break;
-+            case CP_VCD_LO: out.push_back(wordOf(S.cpVcdLo)); break;
-+            case CP_VCD_HI: out.push_back(wordOf(S.cpVcdHi)); break;
-+            case CP_VAT_A: out.push_back(wordOf(S.cpVatA[reg & 7])); break;
-+            case CP_VAT_B: out.push_back(wordOf(S.cpVatB[reg & 7])); break;
-+            case CP_VAT_C: out.push_back(wordOf(S.cpVatC[reg & 7])); break;
-+            default: break;
-+            }
++            if (i + 6 > b1.size() || b1[i + 1] != b2[i + 1]) return false;
++            if (!memoValue(m, uint32_t(i + 2), 4, be32(&b1[i + 2]), be32(&b2[i + 2]), memoTargetCP(S, b1[i + 1]), pre1, pre2))
++                return false;
 +            i += 6;
 +        } else if (op == 0x10) {
-+            if (i + 5 > b.size()) return false;
-+            const uint32_t h = be32(i + 1), n = (h >> 16) + 1;
-+            uint32_t addr = h & 0xFFFF;
-+            if (i + 5 + 4 * size_t(n) > b.size()) return false;
-+            for (uint32_t k = 0; k < n; k++, addr++) {
-+                if (addr < XF_MEM_WORDS) out.push_back(wordOf(S.xfMem[addr]));
-+                else if (addr >= XF_REG_BASE && addr < XF_REG_BASE + XF_REG_COUNT) out.push_back(wordOf(S.xfReg[addr - XF_REG_BASE]));
++            if (i + 5 > b1.size() || memcmp(&b1[i + 1], &b2[i + 1], 4) != 0) return false;
++            const uint32_t h = be32(&b1[i + 1]), n = (h >> 16) + 1;
++            if (i + 5 + 4 * size_t(n) > b1.size()) return false;
++            for (uint32_t k = 0; k < n; k++) {
++                const size_t at = i + 5 + 4 * k;
++                if (!memoValue(m, uint32_t(at), 4, be32(&b1[at]), be32(&b2[at]), memoTargetXF(S, (h & 0xFFFF) + k), pre1, pre2))
++                    return false;
 +            }
 +            i += 5 + 4 * size_t(n);
 +        } else if (op == kHostOpcode) {
 +            uint32_t len;
-+            if (i + 1 + 4 + sizeof(HostOpFn) > b.size()) return false;
-+            memcpy(&len, &b[i + 1], 4);
-+            i += 1 + 4 + sizeof(HostOpFn) + len;
++            if (i + 1 + 4 + sizeof(HostOpFn) > b1.size()) return false;
++            memcpy(&len, &b1[i + 1], 4);
++            const size_t n = 1 + 4 + sizeof(HostOpFn) + len;
++            if (i + n > b1.size() || memcmp(&b1[i], &b2[i], n) != 0) return false;  // the same payload
++            i += n;
 +        } else {
 +            return false;
 +        }
 +    }
-+    return i == b.size();
++    return true;
 +}
-+// Runs `body` and records it into `out`; false when it could not be recorded
-+// (the stream was handed over meanwhile, or a command it cannot follow).
-+bool memoRecord(void (*body)(void), MemoRec& out) {
-+    static std::vector<uint32_t> pre;
-+    pre.resize(kMemoEnd);  // (the TLUT memory is neither copied nor read)
-+    memcpy(pre.data(), stateWords(), kMemoA * 4);
-+    memcpy(pre.data() + kMemoB, stateWords() + kMemoB, (kMemoEnd - kMemoB) * 4);
-+    const uint8_t* buf0 = GXPC_PipeBuf;
-+    const uint32_t len0 = GXPC_PipeLen;
++// Copies the State's words but the TLUT memory.
++void memoCopyWords(uint32_t* dst, const uint32_t* src) {
++    memcpy(dst, src, kMemoA * 4);
++    memcpy(dst + kMemoB, src + kMemoB, (kMemoEnd - kMemoB) * 4);
++}
++// Runs `body` for real and learns it (see above).
++void memoLearn(Memo& m, void (*body)(void)) {
++    static std::vector<uint32_t> pre1, post1, pre2, post2, pert;
++    pre1.resize(kMemoEnd);
++    post1.resize(kMemoEnd);
++    pre2.resize(kMemoEnd);
++    post2.resize(kMemoEnd);
++    State& S = G_;
++    memoCopyWords(pre1.data(), stateWordsOf(S));
 +    const int preempt = s_preemptPoints;
-+    s_preemptPoints = 0;  // no other game thread in the middle of the recording
++    s_preemptPoints = 0;  // no other game thread in the middle
++    const uint32_t len0 = GXPC_PipeLen, sub0 = g_dcSubmits;
 +    body();
++    const uint32_t len1 = GXPC_PipeLen;
++    memoCopyWords(post1.data(), stateWordsOf(S));
++    if (g_dcSubmits != sub0 || len1 < len0 || len1 - len0 > (64u << 10) || len1 + (64u << 10) >= (256u << 10)) {
++        s_preemptPoints = preempt;
++        return;  // handed over meanwhile, or too close to it for the dry run: next time
++    }
++    std::vector<uint8_t> b1(GXPC_PipeBuf + len0, GXPC_PipeBuf + len1);
++    // the dry run: on a copy with the register words inverted; its stream is cut off after
++    if (!s_memoScratch) s_memoScratch = new State();
++    State& D = *s_memoScratch;
++    memoCopyWords(stateWordsOf(D), pre1.data());
++    pert.clear();
++    memoPerturbedWords(D, pert);
++    for (uint32_t w : pert) stateWordsOf(D)[w] = ~stateWordsOf(D)[w];
++    memoCopyWords(pre2.data(), stateWordsOf(D));
++    State* const api = s_apiState;
++    s_apiState = &D;
++    body();
++    s_apiState = api;
 +    s_preemptPoints = preempt;
-+    if (GXPC_PipeBuf != buf0 || GXPC_PipeLen < len0) return false;
-+    out.bytes.assign(GXPC_PipeBuf + len0, GXPC_PipeBuf + GXPC_PipeLen);
-+    std::vector<uint32_t> words;
-+    if (!memoWrittenWords(out.bytes, words)) return false;
-+    // the words that changed (outside the register files too), and the
-+    // fields the API sets directly
-+    const uint32_t* now = stateWords();
++    const uint32_t len2 = GXPC_PipeLen;
++    std::vector<uint8_t> b2;
++    if (g_dcSubmits != sub0) fatal("GX block cache: the dry run's commands were handed over");
++    if (len2 >= len1) b2.assign(GXPC_PipeBuf + len1, GXPC_PipeBuf + len2);
++    GXPC_PipeLen = len1;  // (the dry run's commands never leave)
++    memoCopyWords(post2.data(), stateWordsOf(D));
++    s_memoRecords++;
++    m.bytes.clear();
++    m.patches.clear();
++    m.words.clear();
++    m.state = 2;
++    if (len2 < len1 || !memoStream(m, S, b1, b2, pre1.data(), pre2.data())) {
++        logmsg("GX block cache: a block's stream cannot be predicted; it runs as it is");
++        return;
++    }
++    // the shadow words afterwards
++    std::vector<uint8_t> isPert(kMemoEnd, 0);
++    for (uint32_t w : pert) isPert[w] = 1;
 +    for (uint32_t w = 0; w < kMemoEnd; w++) {
 +        if (w == kMemoA) w = kMemoB;
-+        if (now[w] != pre[w]) words.push_back(w);
++        const uint32_t a1 = pre1[w], a2 = pre2[w], p1 = post1[w], p2 = post2[w];
++        if (p1 == a1 && p2 == a2) continue;  // not written (or written with what it held, in both runs)
++        const uint32_t dep = p1 ^ p2;
++        if (!isPert[w] && dep) {
++            logmsg("GX block cache: a block's state word %u differs between the runs; it runs as it is", w);
++            return;
++        }
++        if ((p1 & dep) != (a1 & dep) || (p2 & dep) != (a2 & dep)) {
++            logmsg("GX block cache: a block's state word %u does not keep its bits; it runs as it is", w);
++            return;
++        }
++        m.words.push_back(MemoWord{w, dep, p1 & ~dep});
 +    }
-+    State& S = G_;
-+    for (int k = 0; k < 8; k += 4) words.push_back(wordOf(S.tcManual[k]));
-+    words.push_back(wordOf(S.cullMode));
-+    words.push_back(wordOf(S.lineWidth));
-+    std::sort(words.begin(), words.end());
-+    words.erase(std::unique(words.begin(), words.end()), words.end());
-+    out.idx = words;
-+    out.pre.resize(words.size());
-+    out.post.resize(words.size());
-+    out.kidx.clear();
-+    out.kval.clear();
-+    const uint32_t xf0 = wordOf(S.xfMem[0]), xf1 = xf0 + XF_MEM_WORDS;
-+    for (size_t k = 0; k < words.size(); k++) {
-+        out.pre[k] = pre[words[k]];
-+        out.post[k] = now[words[k]];
-+        if (words[k] < xf0 || words[k] >= xf1) {
-+            out.kidx.push_back(words[k]);
-+            out.kval.push_back(pre[words[k]]);
++    m.bytes = std::move(b1);
++    m.state = 1;
++}
++// The block's bytes and words from the current state (the words not written).
++void memoPredict(const Memo& m, uint8_t* out) {
++    const uint32_t* w = stateWordsOf(G_);
++    memcpy(out, m.bytes.data(), m.bytes.size());
++    for (const MemoPatch& p : m.patches) {
++        const uint32_t v = (w[p.word] & p.dep) | p.cst;
++        uint8_t* q = out + p.off;
++        if (p.size == 3) {
++            q[0] = uint8_t(v >> 16), q[1] = uint8_t(v >> 8), q[2] = uint8_t(v);
++        } else {
++            q[0] = uint8_t(v >> 24), q[1] = uint8_t(v >> 16), q[2] = uint8_t(v >> 8), q[3] = uint8_t(v);
 +        }
 +    }
-+    out.used = true;
-+    return true;
-+}
-+bool memoMatches(const MemoRec& r) {
-+    const uint32_t* w = stateWords();
-+    for (size_t k = 0; k < r.kidx.size(); k++)
-+        if (w[r.kidx[k]] != r.kval[k]) return false;
-+    return true;
 +}
 +}  // namespace
 +
@@ -2675,43 +2772,71 @@ index 0568a7f..ca67ce6 100644
 +    *checks = s_memoChecks;
 +    *broken = s_memoBroken ? 1 : 0;
 +}
-+// Runs a block of GX calls (id 0-3), or copies what it did the last times.
++// Runs a block of GX calls (id 0-3), or writes what it would.
 +extern "C" void GXPC_MemoRun(int id, void (*body)(void)) {
 +    if (s_memoOn < 0) {
 +        const char* e = getenv("SMS_GX_MEMO");
 +        s_memoOn = !(e && e[0] == '0');
 +    }
-+    if (!s_memoOn || s_memoBroken || id < 0 || id >= 4 || !g_dcRec || s_recording || !GXPC_PipeBuf) {
++    if (!s_memoOn || s_memoBroken || id < 0 || id >= 4 || !g_dcRec || s_recording || !GXPC_PipeBuf ||
++        s_apiState != &s_front) {
 +        body();
 +        return;
 +    }
 +    Memo& m = s_memos[id];
-+    for (MemoRec& r : m.rec) {
-+        if (!r.used || !memoMatches(r)) continue;
-+        if (++m.hitsSinceCheck >= 64) {
-+            // run it for real now and then, and compare
-+            m.hitsSinceCheck = 0;
-+            s_memoChecks++;
-+            MemoRec fresh;
-+            if (memoRecord(body, fresh) && (fresh.bytes != r.bytes || fresh.idx != r.idx || fresh.post != r.post)) {
-+                s_memoBroken = true;
-+                logmsg("GX block cache: block %d gave different results from the same state; cache off", id);
-+            }
-+            return;
-+        }
-+        pipeAppend(r.bytes.data(), uint32_t(r.bytes.size()));
-+        uint32_t* w = stateWordsW();
-+        for (size_t k = 0; k < r.idx.size(); k++) w[r.idx[k]] = r.post[k];
-+        s_memoHits++;
++    if (m.state == 0) {
++        memoLearn(m, body);
 +        maybeSubmit();
 +        return;
 +    }
-+    MemoRec& slot = m.rec[m.next];
-+    slot.used = false;
-+    if (memoRecord(body, slot)) {
-+        s_memoRecords++;
-+        m.next = (m.next + 1) % 8;
++    if (m.state != 1) {
++        body();
++        return;
 +    }
++    if (++m.calls % 64 == 0) {
++        // now and then for real, compared with the prediction
++        s_memoChecks++;
++        static std::vector<uint8_t> want;
++        static std::vector<uint32_t> wantWords;
++        want.resize(m.bytes.size());
++        memoPredict(m, want.data());
++        const uint32_t* w = stateWordsOf(G_);
++        wantWords.resize(m.words.size());
++        for (size_t k = 0; k < m.words.size(); k++) wantWords[k] = (w[m.words[k].word] & m.words[k].dep) | m.words[k].cst;
++        static std::vector<uint32_t> before;
++        before.resize(kMemoEnd);
++        memoCopyWords(before.data(), w);
++        const uint32_t len0 = GXPC_PipeLen, sub0 = g_dcSubmits;
++        const int preempt = s_preemptPoints;
++        s_preemptPoints = 0;
++        body();
++        s_preemptPoints = preempt;
++        const uint32_t len1 = GXPC_PipeLen;
++        if (g_dcSubmits != sub0 || len1 < len0) return;  // handed over meanwhile: no comparison
++        bool same = len1 - len0 == want.size() && memcmp(GXPC_PipeBuf + len0, want.data(), want.size()) == 0;
++        size_t k = 0;
++        for (uint32_t i = 0; same && i < kMemoEnd; i++) {
++            if (i == kMemoA) i = kMemoB;
++            if (k < m.words.size() && m.words[k].word == i) {
++                same = w[i] == wantWords[k];
++                k++;
++            } else {
++                same = w[i] == before[i];
++            }
++        }
++        if (!same) {
++            s_memoBroken = true;
++            logmsg("GX block cache: block %d gave other results than predicted; cache off", id);
++        }
++        maybeSubmit();
++        return;
++    }
++    const uint32_t at = GXPC_PipeLen;
++    pipeAppend(m.bytes.data(), uint32_t(m.bytes.size()));  // (room for the prediction)
++    memoPredict(m, GXPC_PipeBuf + at);
++    uint32_t* w = stateWordsOf(G_);
++    for (const MemoWord& x : m.words) w[x.word] = (w[x.word] & x.dep) | x.cst;
++    s_memoHits++;
 +    maybeSubmit();
 +}
 +
@@ -2720,10 +2845,10 @@ index 0568a7f..ca67ce6 100644
  GXVerifyCallback GXSetVerifyCallback(GXVerifyCallback cb) { return cb; }
 diff --git a/platform/gx/src/gx_dualcore.cpp b/platform/gx/src/gx_dualcore.cpp
 new file mode 100644
-index 0000000..5801fc1
+index 0000000..5259e3d
 --- /dev/null
 +++ b/platform/gx/src/gx_dualcore.cpp
-@@ -0,0 +1,381 @@
+@@ -0,0 +1,383 @@
 +// Dual core: the game's thread records GX, a render thread runs it.
 +//
 +// Without it the game's thread does everything: the game, then decoding its
@@ -2770,6 +2895,7 @@ index 0000000..5801fc1
 +namespace gx {
 +
 +bool g_dcRec = false;  // game thread: GX is recorded for the render thread
++uint32_t g_dcSubmits = 0;
 +bool g_dcOn = false;   // the render thread runs the commands
 +
 +#ifdef __vita__
@@ -2878,6 +3004,7 @@ index 0000000..5801fc1
 +// Hands the pipe's bytes to the render thread and gives the pipe an empty
 +// buffer. Game thread.
 +void submit(bool frameEnd) {
++    g_dcSubmits++;
 +    Chunk c;
 +    c.data = pipeTake(&c.len, &c.cap);
 +    c.frameEnd = frameEnd;
@@ -4664,7 +4791,7 @@ index 393b8f9..d484dc9 100644
  }
  
 diff --git a/platform/gx/src/gx_internal.h b/platform/gx/src/gx_internal.h
-index 2c62b5e..0f65a91 100644
+index 2c62b5e..c99ebf2 100644
 --- a/platform/gx/src/gx_internal.h
 +++ b/platform/gx/src/gx_internal.h
 @@ -95,6 +95,19 @@ struct State {
@@ -4701,7 +4828,7 @@ index 2c62b5e..0f65a91 100644
  extern uint32_t g_displayFrames;  // display copies so far
  extern double g_presentWaited, g_presentDrain;  // gx_render.cpp, GXPC_GetTimes
  extern bool g_defaultArrayBE;
-@@ -126,12 +143,57 @@ void resetState();
+@@ -126,12 +143,58 @@ void resetState();
  
  // Command-stream parsing.  Big-endian bytes.
  void runCommands(const uint8_t* data, uint32_t size);
@@ -4717,6 +4844,7 @@ index 2c62b5e..0f65a91 100644
  
 +// ---------------------------------------------------------------- dual core (gx_dualcore.cpp)
 +// The game's thread records GX into the pipe's buffer; a render thread runs it.
++extern uint32_t g_dcSubmits;  // game thread: command buffers handed over so far (GX block cache)
 +extern bool g_dcRec;  // game thread: recording (the register file `g` belongs to the render thread)
 +extern bool g_dcOn;   // the render thread exists and runs the commands
 +// A host operation in the command stream: opcode kHostOpcode, the payload's
@@ -4760,7 +4888,7 @@ index 2c62b5e..0f65a91 100644
  // ---------------------------------------------------------------- vertices
  struct HostVertex {
      float pos[3];
-@@ -191,6 +253,9 @@ struct ArenaRef {
+@@ -191,6 +254,9 @@ struct ArenaRef {
      size_t iOff = 0;   // byte offset of its indices
  };
  bool arenaEnabled();
@@ -4770,7 +4898,7 @@ index 2c62b5e..0f65a91 100644
  uint32_t arenaGeneration();
  bool arenaUpload(const uint8_t* verts, uint32_t count, uint32_t stride, const uint32_t* idx, uint32_t nidx, ArenaRef& out);
  // Like appendDecoded, drawing a run stored by arenaUpload; `verts` is its CPU
-@@ -198,9 +263,30 @@ bool arenaUpload(const uint8_t* verts, uint32_t count, uint32_t stride, const ui
+@@ -198,9 +264,30 @@ bool arenaUpload(const uint8_t* verts, uint32_t count, uint32_t stride, const ui
  void appendArena(PrimClass cls, uint32_t fmt, uint32_t stride, const ArenaRef& ref, uint32_t count, uint32_t nidx,
                   const uint8_t* verts);
  bool batchUsesArena();
@@ -4802,7 +4930,7 @@ index 2c62b5e..0f65a91 100644
  uint32_t peekColor(int x, int y);  // A<<24|R<<16|G<<8|B
  uint32_t peekZ(int x, int y);      // 24-bit
  void pixMetricClear();
-@@ -268,17 +354,27 @@ const uint8_t* promptImage(int glyph, int* style);
+@@ -268,17 +355,27 @@ const uint8_t* promptImage(int glyph, int* style);
  // ---------------------------------------------------------------- shaders (gx_shader.cpp)
  // The uniform values a program was last given (uploadUniforms skips the ones
  // that did not change; `init` is false until the first upload).
@@ -4832,7 +4960,7 @@ index 2c62b5e..0f65a91 100644
      mutable UniformCache uc;
  };
  bool shaderHasEarlyFragmentTests();
-@@ -286,6 +382,12 @@ bool earlyZWritesRejected();
+@@ -286,6 +383,12 @@ bool earlyZWritesRejected();
  // `lines`: the program for a line batch, which draws each line as a quad
  // GXSetLineWidth wide (a geometry shader)
  const ShaderProgram* shaderForCurrentState(bool depthOnly = false, bool lines = false);
@@ -4845,7 +4973,7 @@ index 2c62b5e..0f65a91 100644
  void shaderPrepareStage(int stage);  // while a stage loads: its programs (the warm-up)
  
  // ---------------------------------------------------------------- overlay panels
-@@ -321,6 +423,65 @@ uint64_t hashBytes(const void* data, size_t n, uint64_t seed = 0);
+@@ -321,6 +424,65 @@ uint64_t hashBytes(const void* data, size_t n, uint64_t seed = 0);
  [[noreturn]] void fatal(const char* fmt, ...);
  void logmsg(const char* fmt, ...);
  

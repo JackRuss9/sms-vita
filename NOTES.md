@@ -1236,3 +1236,20 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   line "GX reinit cache per frame": copied / recorded / checked. Words that
   depend on the state before (GXSetCurrentMtx keeps the texture matrix
   indices of MATIDX_A) can make it miss; the line shows how often.
+- First GX REINIT CACHE test (fe60c3d): worse. Only ~1/3 of the calls
+  matched one of the 8 recordings (copied x9.8, recorded x20 a frame: the
+  state left by the draws before differs every time), and each recording
+  (a 9 KiB snapshot and diff) cost more than the calls: (GX reinit) 7.9 ms
+  on, 2.5 off; statue 17.6 on / 17.9 off, Gelato 16.8 on / 17.7 off.
+- Now (learnt once, no key): the block runs for real, then a dry run on a
+  copy of the shadow with the register words, XF memory and the directly
+  set fields inverted (its commands cut off the stream after). Bits equal in
+  both runs are constants; bits that differ must equal the same bits of the
+  word before the block (checked in both runs), as the API's
+  read-modify-writes do. Each call then appends the bytes with those bits
+  filled from the current shadow and writes the shadow words the same way
+  (~3 KiB copied, a handful of patched values). A stream or word the model
+  cannot describe leaves the block uncached (logged); every 64th call runs
+  for real and compares the bytes and every shadow word with the
+  prediction (a difference: cache off, logged). g_dcSubmits (gx_dualcore)
+  tells a recording that the stream was handed over meanwhile.
