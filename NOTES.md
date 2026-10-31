@@ -1210,3 +1210,6 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   2.8-3.0 ms in ~18 calls (it holds 18 of the 30 reinits): ~5% of the
   game's thread, sound turns inside them included. Now both are timed
   without the sound's turns when those are timed (SMS_GX_ZONES=1).
+- PERF ZONES (testing menu, next start, off): sets SMS_GX_ZONES=1 for the
+  run (the detailed timers), so env.txt needs no edit; the menu's saved
+  choice wins over env.txt, as for the other items.

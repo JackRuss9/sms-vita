@@ -51,6 +51,7 @@ extern "C" int sms_vita_mat_dl = 1;        // J3D material lists rebuilt the sam
 extern "C" int sms_vita_uniform_cache = 1;  // uniform uploads with the same inputs skipped
 extern "C" int sms_vita_same_state = 1;     // draws with the state of the one before skip its set-up
 extern "C" int sms_mtx_neon;  // sms-port mtx.cpp: NEON matrix routines (live)
+extern "C" int sms_vita_zones = 0;  // PERF ZONES: SMS_GX_ZONES=1, the detailed timers (next start)
 extern "C" int sms_vita_direct_draw = 1;  // vitaGL's bigger program caches, no index scans (vita_gl.cpp)
 extern "C" int sms_vita_gpu_buffers = 1;  // GXM ring/parameter buffers x1, x2, x4 (next start)
 extern "C" int sms_vita_bilinear_mips = 0;  // trilinear textures read one mip level (next start)
@@ -145,6 +146,7 @@ const Item kTesting[] = {
 	{"overlap", "FRAME OVERLAP", &sms_vita_overlap, kOnFirst, 2, ON_OFF, overlapChanged},
 	{"gl_thread", "GL THREAD (NEXT START)", &sms_vita_glthread, kOnOff, 2, ON_OFF, nullptr},
 	{"draw_thread", "DRAW THREAD (NEXT START)", &sms_vita_draw_thread, kOnOff, 2, ON_OFF, nullptr},
+	{"perf_zones", "PERF ZONES (NEXT START)", &sms_vita_zones, kOnOff, 2, ON_OFF, nullptr},
 };
 struct Menu {
 	const char* title;
