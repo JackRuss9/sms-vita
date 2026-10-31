@@ -1346,3 +1346,18 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   "(particle calc)" and "(particle draw)" (JPAEmitterManager::calcBase and
   drawBase, without the sound's turns) and counts "(emitters drawn)",
   "(particles drawn)" (sms_vita_prof_count).
+- Particle timers (c82650e, AUTO): statue: calc ~0.9, draw ~1.0 ms, ~18
+  emitters, ~145 particles; Gelato: calc ~2.7-3.2, draw ~3.0-3.7 ms, ~120-160
+  emitters drawn for only ~230-310 particles: most of the cost is per
+  emitter (~20 us of GX set-up each), many have no particle.
+- SKIP EMPTY EMITTERS (testing menu, live, on; SMS_VITA_SKIP_EMPTY_EMITTERS;
+  decomp patch 9F): JPAEmitterManager::drawBase skips emitters with no
+  particle (getParticleNumber counts children too). Their draw only set GX
+  state and ran the emitter draw callback (the game's are empty).
+- Goop gone in Bianco Hills (user; 5fbaf2c and c82650e, both with
+  RESOLUTION AUTO, which changed the scale several times in the level).
+  Suspect: the scale changes (texture copies made again at the new size,
+  the EFB made again). Copies made again are now logged ("texture copy ...
+  made again"); test: Bianco at a fixed 100% against AUTO.
+- SHOW FPS smaller (2 px units) with "FPS" after the number; SHOW
+  RESOLUTION (testing menu, on) shows the internal resolution top right.

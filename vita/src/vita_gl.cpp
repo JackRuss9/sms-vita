@@ -545,15 +545,89 @@ static void drawDebugMark(int n)
 		glBindFramebuffer(GL_FRAMEBUFFER, fb);
 }
 
-// Frames shown per second in the top-left corner (SMS_VITA_SHOW_FPS=0 in
-// env.txt hides it): seven-segment digits drawn as a few dozen scissored
-// clears into the screen, right before the swap (well under 0.1 ms).
-extern "C" int sms_vita_show_fps = 1;  // vita_main.cpp (env.txt), the cheat menu
+// Frames shown per second in the top-left corner ("17.8 FPS"; SMS_VITA_SHOW_FPS=0
+// in env.txt hides it) and the internal resolution in the top-right one
+// ("87%", SHOW RESOLUTION): seven-segment characters drawn as a few dozen
+// scissored clears into the screen, right before the swap (well under 0.1 ms).
+extern "C" int sms_vita_show_fps = 1;  // vita_main.cpp (env.txt), the testing menu
+extern "C" int sms_vita_show_res = 1;  // the testing menu
 extern "C" void sms_vita_menu_draw(void);  // vita_menu.cpp
+extern "C" float GXPC_GetScale(void);      // sms-port gx_render.cpp
+
+namespace {
+const int kU = 2;                      // the unit, in screen pixels
+const int kDW = 4 * kU, kDH = 7 * kU;  // a character's size
+const int kGap = 2 * kU;
+// segments a-g: a top, b top right, c bottom right, d bottom, e bottom left,
+// f top left, g middle
+unsigned char segOf(char c)
+{
+	static const unsigned char kDigit[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
+	if (c >= '0' && c <= '9')
+		return kDigit[c - '0'];
+	if (c == 'F')
+		return 0x71;
+	if (c == 'P')
+		return 0x73;
+	if (c == 'S')
+		return 0x6D;
+	return 0;
+}
+int cellW(char c)
+{
+	if (c == '.')
+		return kU + kGap;
+	if (c == ' ')
+		return 2 * kU;
+	return kDW + kGap;
+}
+int textW(const char* t)
+{
+	int w = 0;
+	for (; *t; t++)
+		w += cellW(*t);
+	return w - kGap;
+}
+void rect(int x, int y, int w, int h)  // y from the top
+{
+	glScissor(x, 544 - y - h, w, h);
+	glClear(GL_COLOR_BUFFER_BIT);
+}
+// The text on a black box, its top-left corner at (x0, top).
+void drawText(int x0, int top, const char* t)
+{
+	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+	rect(x0 - kGap, top - kGap, textW(t) + 2 * kGap, kDH + 2 * kGap);
+	glClearColor(1.0f, 1.0f, 0.2f, 1.0f);
+	for (int x = x0; *t; x += cellW(*t), t++) {
+		const char c = *t;
+		const int y = top, mid = y + 3 * kU;
+		if (c == '.') {
+			rect(x, top + kDH - kU, kU, kU);
+			continue;
+		}
+		if (c == '%') {  // two dots and a stepped slash
+			rect(x, y, kU, kU);
+			rect(x + kDW - kU, y + kDH - kU, kU, kU);
+			for (int i = 0; i < 7; i++)
+				rect(x + (kDW - kU) * (6 - i) / 6, y + i * kU, kU, kU);
+			continue;
+		}
+		const unsigned m = segOf(c);
+		if (m & 0x01) rect(x, y, kDW, kU);
+		if (m & 0x02) rect(x + kDW - kU, y, kU, 4 * kU);
+		if (m & 0x04) rect(x + kDW - kU, mid, kU, 4 * kU);
+		if (m & 0x08) rect(x, y + kDH - kU, kDW, kU);
+		if (m & 0x10) rect(x, mid, kU, 4 * kU);
+		if (m & 0x20) rect(x, y, kU, 4 * kU);
+		if (m & 0x40) rect(x, mid, kDW, kU);
+	}
+}
+}  // namespace
 
 static void drawFps()
 {
-	if (!sms_vita_show_fps)
+	if (!sms_vita_show_fps && !sms_vita_show_res)
 		return;
 	static unsigned long long since = 0;
 	static unsigned frames = 0, shown = 0;
@@ -566,15 +640,6 @@ static void drawFps()
 		frames = 0;
 		since = now;
 	}
-	// segments a-g of each digit: a top, b top right, c bottom right, d bottom,
-	// e bottom left, f top left, g middle
-	static const unsigned char kSeg[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
-	char digits[8];
-	const unsigned t = shown > 9999 ? 9999 : shown;
-	const int n = snprintf(digits, sizeof digits, "%u.%u", t / 10, t % 10);
-	const int u = 3, dw = 4 * u, dh = 7 * u, gap = 2 * u;  // unit, digit size
-	const int dotW = u + gap;  // the decimal point's cell
-	const int x0 = 8, top = 8, boxW = (n - 1) * (dw + gap) + dotW + gap, boxH = dh + 2 * gap;
 	GLint fb = 0, box[4];
 	GLfloat cc[4];
 	GLboolean cm[4];
@@ -587,29 +652,16 @@ static void drawFps()
 		glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	glEnable(GL_SCISSOR_TEST);
-	auto rect = [](int x, int y, int w, int h) {  // y from the top
-		glScissor(x, 544 - y - h, w, h);
-		glClear(GL_COLOR_BUFFER_BIT);
-	};
-	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-	rect(x0 - gap, top - gap, boxW, boxH);
-	glClearColor(1.0f, 1.0f, 0.2f, 1.0f);
-	for (int i = 0, x = x0; i < n; i++) {
-		if (digits[i] == '.') {
-			rect(x, top + dh - u, u, u);
-			x += dotW;
-			continue;
-		}
-		const unsigned m = kSeg[digits[i] - '0'];
-		const int y = top, mid = y + 3 * u;
-		if (m & 0x01) rect(x, y, dw, u);
-		if (m & 0x02) rect(x + dw - u, y, u, 4 * u);
-		if (m & 0x04) rect(x + dw - u, mid, u, 4 * u);
-		if (m & 0x08) rect(x, y + dh - u, dw, u);
-		if (m & 0x10) rect(x, mid, u, 4 * u);
-		if (m & 0x20) rect(x, y, u, 4 * u);
-		if (m & 0x40) rect(x, mid, dw, u);
-		x += dw + gap;
+	char text[24];
+	if (sms_vita_show_fps) {
+		const unsigned t = shown > 9999 ? 9999 : shown;
+		snprintf(text, sizeof text, "%u.%u FPS", t / 10, t % 10);
+		drawText(6, 6, text);
+	}
+	if (sms_vita_show_res) {
+		const int pct = (int)(GXPC_GetScale() * 100.0f + 0.5f);
+		snprintf(text, sizeof text, "%d%%", pct);
+		drawText(960 - 6 - textW(text), 6, text);
 	}
 	glClearColor(cc[0], cc[1], cc[2], cc[3]);
 	glScissor(box[0], box[1], box[2], box[3]);

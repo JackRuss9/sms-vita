@@ -177,6 +177,8 @@ extern "C" void GXPC_SetMemo(int on);             // sms-port gx_api.cpp
 extern "C" int sms_vita_memo;                     // vita_menu.cpp
 extern "C" void GXPC_SetLeanRecords(int on);      // sms-port gx_render.cpp
 extern "C" int sms_vita_lean_rec;                 // vita_menu.cpp
+extern "C" int sms_vita_skip_empty_emitters;      // vita_menu.cpp
+extern "C" int sms_vita_show_res;                 // vita_gl.cpp
 extern "C" void GXPC_SetSameStateSkip(int on);    // sms-port gx_render.cpp
 extern "C" int sms_vita_same_state;               // vita_menu.cpp
 extern "C" int sms_vita_fibers;                   // vita_menu.cpp
@@ -239,6 +241,7 @@ static void set_cheats()
 	sms_mtx_neon = env_int("SMS_VITA_NEON_MTX", 1) != 0;
 	sms_vita_memo = env_int("SMS_GX_MEMO", 1) != 0;
 	sms_vita_lean_rec = env_int("SMS_VITA_LEAN_RECORDS", 1) != 0;
+	sms_vita_skip_empty_emitters = env_int("SMS_VITA_SKIP_EMPTY_EMITTERS", 1) != 0;
 	sms_vita_zones = env_int("SMS_GX_ZONES", 0) > 0;
 	sms_vita_pkt_replay = env_int("SMS_VITA_PKT_REPLAY", 0) != 0;
 	sms_vita_bilinear_mips = env_int("SMS_VITA_BILINEAR_MIPS", 0) != 0;
@@ -309,14 +312,14 @@ static void set_cheats()
 	}
 	fprintf(stderr,
 	        "[vita] settings: resolution %d%% (0: auto), dual core %s, GL thread %s, draw thread %s, fast shading %s, late frame background "
-	        "%d%%, screen %s, heat shimmer %s, thread layout %d, fast thread switch %s, GPU buffers x%d, GPU scenes %d, CMPR as DXT1 %s, lean depth %s, packet replay %s, bilinear mips %s, GPU test %d, sound check gap %d us, sound checks in objects %s, direct draw %s, DL reuse %s, mat DL reuse %s, uniform cache %s, same-state draws %s, frame overlap %s, lean irq checks %s, goop readback %s, NEON matrices %s, GX reinit cache %s, lean draw records %s, perf zones %s, fps shown %d\n",
+	        "%d%%, screen %s, heat shimmer %s, thread layout %d, fast thread switch %s, GPU buffers x%d, GPU scenes %d, CMPR as DXT1 %s, lean depth %s, packet replay %s, bilinear mips %s, GPU test %d, sound check gap %d us, sound checks in objects %s, direct draw %s, DL reuse %s, mat DL reuse %s, uniform cache %s, same-state draws %s, frame overlap %s, lean irq checks %s, goop readback %s, NEON matrices %s, GX reinit cache %s, lean draw records %s, skip empty emitters %s, resolution shown %d, perf zones %s, fps shown %d\n",
 	        sms_vita_scale_pct, sms_vita_dualcore ? "on" : "off", sms_vita_glthread ? "on" : "off", sms_vita_draw_thread ? "on" : "off",
 	        sms_vita_fastshade == 2 ? "half" : sms_vita_fastshade ? "on" : "off", sms_vita_late_yield,
 	        sms_vita_widescreen ? "16:9" : "4:3", sms_vita_heat_haze ? "on" : "off", sms_vita_thread_layout, sms_vita_fibers ? "on" : "off",
 	        sms_vita_gpu_buffers, sms_vita_gpu_scenes, sms_vita_cmpr_dxt ? "on" : "off", sms_vita_lean_depth ? "on" : "off", sms_vita_pkt_replay ? "on" : "off", sms_vita_bilinear_mips ? "on" : "off", sms_vita_gpu_test, sms_vita_preempt_gap, sms_vita_obj_irq ? "on" : "off", sms_vita_direct_draw ? "on" : "off",
 	        sms_vita_dl_reuse ? "on" : "off", sms_vita_mat_dl ? "on" : "off", sms_vita_uniform_cache ? "on" : "off", sms_vita_same_state ? "on" : "off",
 	        sms_vita_overlap ? "on" : "off", sms_vita_lean_irq ? "on" : "off",
-	        sms_vita_goop ? "on" : "off", sms_mtx_neon ? "on" : "off", sms_vita_memo ? "on" : "off", sms_vita_lean_rec ? "on" : "off", sms_vita_zones ? "on" : "off", sms_vita_show_fps);
+	        sms_vita_goop ? "on" : "off", sms_mtx_neon ? "on" : "off", sms_vita_memo ? "on" : "off", sms_vita_lean_rec ? "on" : "off", sms_vita_skip_empty_emitters ? "on" : "off", sms_vita_show_res, sms_vita_zones ? "on" : "off", sms_vita_show_fps);
 	if (port_cheat_god_mode || port_cheat_infinite_fludd || port_cheat_infinite_lives || port_cheat_moon_jump ||
 	    port_cheat_jump_height != 1 || port_cheat_infinite_air || port_cheat_coins_99 || port_cheat_freeze_timer)
 		fprintf(stderr, "[vita] cheats: health %d, water %d, lives %d, moon jump %d, jump height x%d, air %d, 99 coins %d, freeze timers %d\n",

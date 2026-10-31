@@ -19,6 +19,7 @@
 extern "C" int port_cheat_god_mode, port_cheat_infinite_fludd, port_cheat_infinite_lives, port_cheat_moon_jump,
 	port_cheat_jump_height, port_cheat_infinite_air, port_cheat_coins_99, port_cheat_freeze_timer;
 extern "C" int sms_vita_show_fps;
+extern "C" int sms_vita_show_res;  // vita_gl.cpp
 extern "C" void GXPC_SetScale(float scale);  // sms-port gx_render.cpp
 extern "C" void GXPC_SetFrameOverlap(int on);  // sms-port gx_dualcore.cpp
 extern "C" void port_vi_set_late_yield(double share);  // sms-port vi.cpp
@@ -55,6 +56,7 @@ extern "C" int sms_vita_same_state = 1;     // draws with the state of the one b
 extern "C" int sms_mtx_neon;  // sms-port mtx.cpp: NEON matrix routines (live)
 extern "C" int sms_vita_memo = 1;  // GX REINIT CACHE: ReInitializeGX's recorded results reused (live)
 extern "C" int sms_vita_lean_rec = 1;  // LEAN DRAW RECORDS: DRAW THREAD records written straight into the queue (live)
+extern "C" int sms_vita_skip_empty_emitters = 1;  // SKIP EMPTY EMITTERS: particle emitters with none not drawn (live)
 extern "C" int sms_vita_zones = 0;  // PERF ZONES: SMS_GX_ZONES=1, the detailed timers (next start)
 extern "C" int sms_vita_direct_draw = 1;  // vitaGL's bigger program caches, no index scans (vita_gl.cpp)
 extern "C" int sms_vita_gpu_buffers = 1;  // GXM ring/parameter buffers x1, x2, x4 (next start)
@@ -125,6 +127,7 @@ const Item kCheats[] = {
 const int kWide[] = {1, 0};
 const Item kTesting[] = {
 	{"show_fps", "SHOW FPS", &sms_vita_show_fps, kOnFirst, 2, ON_OFF, nullptr},
+	{"show_res", "SHOW RESOLUTION", &sms_vita_show_res, kOnFirst, 2, ON_OFF, nullptr},
 	{"resolution", "RESOLUTION", &sms_vita_scale_pct, kScales, 6, PERCENT, scaleChanged},
 	{"widescreen", "SCREEN (NEXT START)", &sms_vita_widescreen, kWide, 2, ASPECT, nullptr},
 	{"fast_shading", "FAST SHADING (NEXT START)", &sms_vita_fastshade, kFastShading, 3, OFF_ON_HALF, nullptr},
@@ -145,6 +148,7 @@ const Item kTesting[] = {
 	{"neon_mtx", "NEON MATRICES", &sms_mtx_neon, kOnFirst, 2, ON_OFF, nullptr},
 	{"gx_memo", "GX REINIT CACHE", &sms_vita_memo, kOnFirst, 2, ON_OFF, memoChanged},
 	{"lean_rec", "LEAN DRAW RECORDS", &sms_vita_lean_rec, kOnFirst, 2, ON_OFF, leanRecChanged},
+	{"skip_empty_emitters", "SKIP EMPTY EMITTERS", &sms_vita_skip_empty_emitters, kOnFirst, 2, ON_OFF, nullptr},
 	{"pkt_replay", "PACKET REPLAY (NEXT START)", &sms_vita_pkt_replay, kOnOff, 2, ON_OFF, nullptr},
 	{"gpu_buffers", "GPU BUFFERS (NEXT START)", &sms_vita_gpu_buffers, kGpuBuffers, 3, TIMES, nullptr},
 	{"gpu_scenes", "GPU SCENES (NEXT START)", &sms_vita_gpu_scenes, kGpuScenes, 3, NUMBER, nullptr},

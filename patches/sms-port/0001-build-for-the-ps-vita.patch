@@ -1076,14 +1076,14 @@ index 0000000..a48c4b8
 + 		    && (mGamePad->getButton() & PAD_BUTTON_A)
 diff --git a/decomp-patches/zzzzzzzz-vita-9F-particle-timers.patch b/decomp-patches/zzzzzzzz-vita-9F-particle-timers.patch
 new file mode 100644
-index 0000000..d4b2ce5
+index 0000000..4a90bf7
 --- /dev/null
 +++ b/decomp-patches/zzzzzzzz-vita-9F-particle-timers.patch
-@@ -0,0 +1,57 @@
-+Reason: PS Vita profiling: time the particles' calculation and drawing (sms-vita vita/src/vita_perf.cpp stages 23-24, without the sound's turns) and count the emitters and particles drawn (25-26); nothing changes elsewhere.
+@@ -0,0 +1,65 @@
++Reason: PS Vita: time the particles' calculation and drawing (sms-vita vita/src/vita_perf.cpp stages 23-24, without the sound's turns), count the emitters and particles drawn (25-26), and (SKIP EMPTY EMITTERS, the testing menu) skip drawing emitters that have no particle; nothing changes elsewhere.
 +--- a/libs/JSystem/src/JParticle/JPAEmitterManager.cpp	2026-10-31 16:47:49.085308459 +0100
-++++ b/libs/JSystem/src/JParticle/JPAEmitterManager.cpp	2026-10-31 16:47:49.159846302 +0100
-+@@ -6,6 +6,23 @@
+++++ b/libs/JSystem/src/JParticle/JPAEmitterManager.cpp	2026-10-31 17:07:28.311659977 +0100
++@@ -6,6 +6,24 @@
 + #include <JSystem/JKernel/JKRHeap.hpp>
 + #include <JSystem/JKernel/JKRSolidHeap.hpp>
 + #include <macros.h>
@@ -1094,6 +1094,7 @@ index 0000000..d4b2ce5
 ++extern "C" unsigned long long sms_vita_prof_irq(void);
 ++extern "C" void sms_vita_prof_add_net(int stage, unsigned long long since, unsigned long long irqSince);
 ++extern "C" void sms_vita_prof_count(int stage, unsigned n);
+++extern "C" int sms_vita_skip_empty_emitters;  // vita/src/vita_menu.cpp
 ++struct SmsVitaNetStage {
 ++	int stage;
 ++	unsigned long long t0, irq0;
@@ -1107,7 +1108,7 @@ index 0000000..d4b2ce5
 + 
 + JPAEmitterManager::JPAEmitterManager(JPAResourceManager* param_1, s32 param_2,
 +                                      s32 param_3, s32 param_4, JKRHeap* param_5)
-+@@ -114,6 +131,7 @@
++@@ -114,6 +132,7 @@
 + 		return;
 + 
 + 	JSUList<JPABaseEmitter>* list = &unk44[group_id];
@@ -1115,7 +1116,7 @@ index 0000000..d4b2ce5
 + 
 + 	JSULink<JPABaseEmitter>* next = nullptr;
 + 	for (JSULink<JPABaseEmitter>* link = list->getFirst();
-+@@ -157,14 +175,20 @@
++@@ -157,14 +176,27 @@
 + 		return;
 + 
 + 	JSUList<JPABaseEmitter>* list = &unk44[group_id];
@@ -1129,8 +1130,15 @@ index 0000000..d4b2ce5
 +-		if (emitter->isDraw())
 ++		if (emitter->isDraw()) {
 ++#ifdef __vita__
-++			sms_vita_prof_count(25, 1);                              // "(emitters drawn)"
-++			sms_vita_prof_count(26, emitter->getParticleNumber()); // "(particles drawn)"
+++			// SKIP EMPTY EMITTERS (testing menu, live, on): an emitter with
+++			// no particle (and no child) draws nothing, yet set up all its
+++			// GX state (TEV, blending, textures: ~20 us each; Gelato has
+++			// ~140 emitters for ~250 particles a frame)
+++			const u32 particles = emitter->getParticleNumber();
+++			if (particles == 0 && sms_vita_skip_empty_emitters)
+++				continue;
+++			sms_vita_prof_count(25, 1);          // "(emitters drawn)"
+++			sms_vita_prof_count(26, particles);  // "(particles drawn)"
 ++#endif
 + 			emitter->draw(info->getCameraMtxPtr());
 ++		}
@@ -5368,7 +5376,7 @@ index 86098b1..e47fd0d 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..6f7c81a 100644
+index 0ec1bf2..d063665 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -50,10 +50,22 @@ static bool statsEnv() {
@@ -7768,7 +7776,20 @@ index 0ec1bf2..6f7c81a 100644
          bool half = (ctrl >> 9) & 1;
          int ow = x1 - x0, oh = scaled(y + h) - scaled(y);
          if (half) {
-@@ -2575,13 +3917,22 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2570,18 +3912,35 @@ static void copyEfb(uint32_t ctrl) {
+         int cw = 0, chh = 0;
+         GLuint tex = efbCopyLookup(dest, &cw, &chh);
+         if (!tex || cw != ow || chh != oh) {
++            if (tex) {  // (the resolution changed: logged, a few a change at most)
++                static int logged = 0;
++                if (logged < 200) {
++                    logged++;
++                    logmsg("texture copy %p made again at %dx%d (was %dx%d, %dx%d texels, format %u)", dest, ow, oh, cw,
++                           chh, tw, th, fmt);
++                }
++            }
+             if (!tex) glGenTextures(1, &tex);
+             glBindTexture(GL_TEXTURE_2D, tex);
              glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, ow, oh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
              glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
              glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
@@ -7791,7 +7812,7 @@ index 0ec1bf2..6f7c81a 100644
          glViewport(0, 0, ow, oh);
          glUseProgram(s_copyProg);
          glActiveTexture(GL_TEXTURE1);
-@@ -2591,11 +3942,17 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2591,11 +3950,17 @@ static void copyEfb(uint32_t ctrl) {
          float rect[4] = {fx / float(s_efbW), float(y) / EFB_H, fw / float(s_efbW), float(h) / EFB_H};
          glUniform4fv(s_copyURect, 1, rect);
          glUniform1i(s_copyUMode, GLint(mode));
@@ -7810,7 +7831,7 @@ index 0ec1bf2..6f7c81a 100644
          writeBackCopy(dest, tex, ow, oh, tw, th, copyLayout(fmt, zcopy));
      }
      if (clear) clearRect(x0, x1, y, h);
-@@ -2614,17 +3971,79 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2614,17 +3979,79 @@ static void copyEfb(uint32_t ctrl) {
      }
  }
  
@@ -7892,7 +7913,7 @@ index 0ec1bf2..6f7c81a 100644
      if (disp && glt::active()) {  // the frame is shown: the GL thread reads its results (see gx_glthread.h)
          prefetchWriteBacks();
          prefetchPeeks();
-@@ -2651,6 +4070,14 @@ void GXPC_PrefetchResource(const void* data, uint32_t size, const char* name) {
+@@ -2651,6 +4078,14 @@ void GXPC_PrefetchResource(const void* data, uint32_t size, const char* name) {
  }
  
  void GXPC_PreloadTextures(void) {
@@ -7907,7 +7928,7 @@ index 0ec1bf2..6f7c81a 100644
      if (!s_ready) return;
      flushBatch();
      glcInvalidate();
-@@ -2658,6 +4085,14 @@ void GXPC_PreloadTextures(void) {
+@@ -2658,6 +4093,14 @@ void GXPC_PreloadTextures(void) {
  }
  
  void GXPC_PrepareStage(int stage) {
@@ -7922,7 +7943,7 @@ index 0ec1bf2..6f7c81a 100644
      if (!s_ready) return;
      flushBatch();
      glcInvalidate();
-@@ -2666,6 +4101,7 @@ void GXPC_PrepareStage(int stage) {
+@@ -2666,6 +4109,7 @@ void GXPC_PrepareStage(int stage) {
  }
  
  void GXPC_Shutdown(void) {
@@ -7930,7 +7951,7 @@ index 0ec1bf2..6f7c81a 100644
      if (!s_ready) return;
      textureShutdown();
      shaderShutdown();
-@@ -2685,6 +4121,13 @@ void GXPC_Shutdown(void) {
+@@ -2685,6 +4129,13 @@ void GXPC_Shutdown(void) {
  
  void GXPC_InvalidateRange(const void* p, uint32_t size) {
      memoryWritten(p, size);
@@ -7944,7 +7965,7 @@ index 0ec1bf2..6f7c81a 100644
      if (copyWriteBackEnabled()) textureCpuWrote(p, size);
      else textureInvalidateRange(p, size);
  }
-@@ -2797,6 +4240,20 @@ static GLuint peekSource(bool depth) {
+@@ -2797,6 +4248,20 @@ static GLuint peekSource(bool depth) {
  
  // Returns the raw texel: RGBA bytes packed little-endian, or the 32-bit depth.
  static uint32_t peekRaw(int x, int y, bool depth) {
@@ -7965,7 +7986,7 @@ index 0ec1bf2..6f7c81a 100644
      if (s_efbW != EFB_W && x >= 0) x = int((float(x) + 0.5f) * s_wide);  // the game camera's coordinates: stretched
      flushBatch();
      glcInvalidate();
-@@ -2853,12 +4310,28 @@ static uint32_t peekRaw(int x, int y, bool depth) {
+@@ -2853,12 +4318,28 @@ static uint32_t peekRaw(int x, int y, bool depth) {
  }
  
  uint32_t peekColor(int x, int y) {
@@ -7994,7 +8015,7 @@ index 0ec1bf2..6f7c81a 100644
      uint32_t v = peekRaw(x, y, true);
      if (FILE* f = traceFile()) fprintf(f, "  GXPeekZ(%d,%d) = %06X\n", x, y, v >> 8);
      return v >> 8;
-@@ -2911,6 +4384,14 @@ void GXPC_EndPresent(void) {
+@@ -2911,6 +4392,14 @@ void GXPC_EndPresent(void) {
  }
  
  void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
@@ -8009,7 +8030,7 @@ index 0ec1bf2..6f7c81a 100644
      flushBatch();
      glcInvalidate();
      *w = scaled(s_efbW);
-@@ -2922,6 +4403,15 @@ void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
+@@ -2922,6 +4411,15 @@ void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
  }
  
  int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
@@ -8025,7 +8046,7 @@ index 0ec1bf2..6f7c81a 100644
      flushBatch();
      glcInvalidate();
      if (!xfb) xfb = s_lastXfb;
-@@ -2930,11 +4420,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
+@@ -2930,11 +4428,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
      *w = it->second.w;
      *h = it->second.h;
      if (!rgba) return 1;
@@ -8047,7 +8068,7 @@ index 0ec1bf2..6f7c81a 100644
      return 1;
  }
  
-@@ -2944,7 +4444,28 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
+@@ -2944,7 +4452,28 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
      out->textureUploads = g_statTexUploads;
  }
  
@@ -8076,7 +8097,7 @@ index 0ec1bf2..6f7c81a 100644
      if (!s_hudEdges || s_hud == (on != 0)) return;
      flushBatch();
      s_hud = on != 0;
-@@ -2968,24 +4489,49 @@ static void hudReanchor() {
+@@ -2968,24 +4497,49 @@ static void hudReanchor() {
  }
  
  void GXPC_HudPaneBegin(float x1, float x2) {
@@ -8126,7 +8147,7 @@ index 0ec1bf2..6f7c81a 100644
      if (s_efbW == EFB_W || s_wide2D == (on != 0)) return;
      flushBatch();
      s_wide2D = on != 0;
-@@ -2997,6 +4543,9 @@ void GXPC_SetWidescreen(float widthOver43) {
+@@ -2997,6 +4551,9 @@ void GXPC_SetWidescreen(float widthOver43) {
  }
  float GXPC_GetWidescreen(void) { return s_wide; }
  
@@ -8136,7 +8157,7 @@ index 0ec1bf2..6f7c81a 100644
  double GXPC_GxSeconds(void) { return s_gxSeconds + g_decodeSeconds; }
  
  void GXPC_GetTimes(GXPCTimes* out) {
-@@ -3020,11 +4569,48 @@ void GXPC_GetTimes(GXPCTimes* out) {
+@@ -3020,11 +4577,48 @@ void GXPC_GetTimes(GXPCTimes* out) {
  }
  
  void GXPC_SetDetailedTimers(int on) { g_gxStats = on || statsEnv(); }
@@ -8185,7 +8206,7 @@ index 0ec1bf2..6f7c81a 100644
  
  }  // extern "C"
  
-@@ -3059,8 +4645,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
+@@ -3059,8 +4653,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
      }
  }
  
