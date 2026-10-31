@@ -1336,3 +1336,6 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   (they stored byte by byte); GXPC_PutWords writes n words with one room
   check (apiXF's data, GXPosition3f32/2f32, GXNormal3f32, GXTexCoord2f32,
   GXParam3f32); GXColor4u8 one word. Same bytes (host test).
+- Pipe writers test (5fbaf2c, 100%): statue ~17.4-18.0 (GPU-bound there:
+  ~11 ms a frame in the swap), Gelato 18.2-19.3 (17.2-18.4 before): ~+1 fps
+  where the game's thread is the limit.
