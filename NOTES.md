@@ -1339,3 +1339,10 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
 - Pipe writers test (5fbaf2c, 100%): statue ~17.4-18.0 (GPU-bound there:
   ~11 ms a frame in the swap), Gelato 18.2-19.3 (17.2-18.4 before): ~+1 fps
   where the game's thread is the limit.
+- AUTO test (5310960): the statue settles at 87% (~20.5-21 fps; tries of
+  100% came back down and the wait doubled 15 -> 30 -> 60 s), Gelato at
+  75-87% ~20 fps (game thread 98-99%); Delfino on the way 25-30.
+- Particle timers (decomp patch zzzzzzzz-vita-9F, perf stages 23-26):
+  "(particle calc)" and "(particle draw)" (JPAEmitterManager::calcBase and
+  drawBase, without the sound's turns) and counts "(emitters drawn)",
+  "(particles drawn)" (sms_vita_prof_count).

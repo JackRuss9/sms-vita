@@ -143,7 +143,11 @@ const char* const kStages[] = {"hits",   "move",   "unk30", "movement", "anim", 
                                // ReInitializeGX and TLightCommon::setLight (decomp-patches
                                // zzzzzzzz-vita-9C; the second holds a call of the first),
                                // without the sound's turns inside them when those are timed
-                               "(GX reinit)", "(set light)"};
+                               "(GX reinit)", "(set light)",
+                               // the particles (decomp-patches zzzzzzzz-vita-9F): calculation and
+                               // drawing (JPAEmitterManager's per group, without the sound's turns),
+                               // then counts only: emitters and particles drawn
+                               "(particle calc)", "(particle draw)", "(emitters drawn)", "(particles drawn)"};
 constexpr int kSwapStage = 12;
 constexpr int kStageCount = sizeof kStages / sizeof kStages[0];
 std::atomic<uint64_t> g_stage[kStageCount];
@@ -297,7 +301,7 @@ int report_thread(SceSize, void*)
 		}
 		// The frame's stages, in milliseconds per displayed frame.
 		const uint32_t nf = frames - lastFrames ? frames - lastFrames : 1;
-		char stages[1024];
+		char stages[1536];
 		int su = snprintf(stages, sizeof stages, "[vita] ms per frame:");
 		double sum = 0;
 		for (int i = 0; i < kStageCount && su < (int)sizeof stages; i++) {
@@ -497,6 +501,12 @@ int report_thread(SceSize, void*)
 } // namespace
 
 extern "C" unsigned long long sms_vita_prof_now(void) { return sceKernelGetProcessTimeWide(); }
+// A count only (a stage with no time): calls += n.
+extern "C" void sms_vita_prof_count(int stage, unsigned n)
+{
+	if (stage >= 0 && stage < kStageCount)
+		g_stageCalls[stage].fetch_add(n, std::memory_order_relaxed);
+}
 // The "(irq turns)" total so far (only counted with SMS_GX_ZONES=1), and a
 // stage's time without the sound's turns inside it (decomp patch 9C).
 extern "C" unsigned long long sms_vita_prof_irq(void) { return g_irqTotal.load(std::memory_order_relaxed); }

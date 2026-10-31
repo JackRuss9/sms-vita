@@ -1074,6 +1074,69 @@ index 0000000..a48c4b8
 + 		// Moon jump: A held in the air keeps Mario rising
 + 		if (port_cheat_moon_jump && isMario() && mGamePad != nullptr
 + 		    && (mGamePad->getButton() & PAD_BUTTON_A)
+diff --git a/decomp-patches/zzzzzzzz-vita-9F-particle-timers.patch b/decomp-patches/zzzzzzzz-vita-9F-particle-timers.patch
+new file mode 100644
+index 0000000..d4b2ce5
+--- /dev/null
++++ b/decomp-patches/zzzzzzzz-vita-9F-particle-timers.patch
+@@ -0,0 +1,57 @@
++Reason: PS Vita profiling: time the particles' calculation and drawing (sms-vita vita/src/vita_perf.cpp stages 23-24, without the sound's turns) and count the emitters and particles drawn (25-26); nothing changes elsewhere.
++--- a/libs/JSystem/src/JParticle/JPAEmitterManager.cpp	2026-10-31 16:47:49.085308459 +0100
+++++ b/libs/JSystem/src/JParticle/JPAEmitterManager.cpp	2026-10-31 16:47:49.159846302 +0100
++@@ -6,6 +6,23 @@
++ #include <JSystem/JKernel/JKRHeap.hpp>
++ #include <JSystem/JKernel/JKRSolidHeap.hpp>
++ #include <macros.h>
+++#ifdef __vita__
+++// sms-vita: perf report stages (vita/src/vita_perf.cpp) for the particles,
+++// without the sound's turns inside (when those are timed), and counts
+++extern "C" unsigned long long sms_vita_prof_now(void);
+++extern "C" unsigned long long sms_vita_prof_irq(void);
+++extern "C" void sms_vita_prof_add_net(int stage, unsigned long long since, unsigned long long irqSince);
+++extern "C" void sms_vita_prof_count(int stage, unsigned n);
+++struct SmsVitaNetStage {
+++	int stage;
+++	unsigned long long t0, irq0;
+++	explicit SmsVitaNetStage(int s) : stage(s), t0(sms_vita_prof_now()), irq0(sms_vita_prof_irq()) {}
+++	~SmsVitaNetStage() { sms_vita_prof_add_net(stage, t0, irq0); }
+++};
+++#define SMS_VITA_STAGE(n) SmsVitaNetStage sms_vita_stage_(n)
+++#else
+++#define SMS_VITA_STAGE(n)
+++#endif
++ 
++ JPAEmitterManager::JPAEmitterManager(JPAResourceManager* param_1, s32 param_2,
++                                      s32 param_3, s32 param_4, JKRHeap* param_5)
++@@ -114,6 +131,7 @@
++ 		return;
++ 
++ 	JSUList<JPABaseEmitter>* list = &unk44[group_id];
+++	SMS_VITA_STAGE(23); // "(particle calc)"
++ 
++ 	JSULink<JPABaseEmitter>* next = nullptr;
++ 	for (JSULink<JPABaseEmitter>* link = list->getFirst();
++@@ -157,14 +175,20 @@
++ 		return;
++ 
++ 	JSUList<JPABaseEmitter>* list = &unk44[group_id];
+++	SMS_VITA_STAGE(24); // "(particle draw)"
++ 
++ 	for (JSULink<JPABaseEmitter>* link = list->getFirst();
++ 	     link != list->getEnd(); link  = link->getNext()) {
++ 
++ 		JPABaseEmitter* emitter = link->getObject();
++ 
++-		if (emitter->isDraw())
+++		if (emitter->isDraw()) {
+++#ifdef __vita__
+++			sms_vita_prof_count(25, 1);                              // "(emitters drawn)"
+++			sms_vita_prof_count(26, emitter->getParticleNumber()); // "(particles drawn)"
+++#endif
++ 			emitter->draw(info->getCameraMtxPtr());
+++		}
++ 	}
++ }
++ 
 diff --git a/ext/multiplayer/net/mp_socket.cpp b/ext/multiplayer/net/mp_socket.cpp
 index 92fc44f..24d98c5 100644
 --- a/ext/multiplayer/net/mp_socket.cpp
