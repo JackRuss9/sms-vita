@@ -1121,3 +1121,21 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   keyed on the drawing thread's generations; texture invalidations, EFB
   copies, clears and the present also run on the drawing thread in order
   (they share the texture cache and GL state cache with the draws).
+- Step B, DRAW THREAD (testing menu, next start, off; SMS_VITA_DRAW_THREAD;
+  turns GL THREAD on): gx_render.cpp. The batch is a struct: s_fb (the
+  render thread builds it), s_bb (the drawing thread draws a sent one),
+  s_cb (what flushBody draws). flushBatch on the render thread writes a
+  record (splitWrite): the BP/konst/texture image block, XF registers,
+  texcoord scale when they differ from what it last sent (s_sent), the XF
+  memory sections markXfMemDirty noted, TLUT bytes loaded (splitNoteTlut),
+  whether the state/shader generations moved, and the batch (vertices,
+  indices, segments) - posted to the GL thread (glt::postData), where
+  splitApply updates its copy (s_gb = g_draw) and its generations
+  (g_drawStateGenB/g_shaderGenB: the same-state skip and the program cache
+  read them) and draws it with flushBody. Run there in order too: copies
+  (executeCopy, after flush + splitSync), texture invalidations, pixel
+  metric clears (a draw sync's count: the last one computed, not waited
+  for), peeks/EFB/XFB reads and stage loading (synchronous), the HUD layout
+  setters, arena writes (bind and map there). Packet replay is off with it.
+  Started at the render thread's first flush once the GL thread runs (the
+  GL thread idle: g copied whole).

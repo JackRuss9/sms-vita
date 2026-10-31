@@ -55,6 +55,7 @@ extern "C" int sms_vita_gpu_buffers = 1;  // GXM ring/parameter buffers x1, x2, 
 extern "C" int sms_vita_bilinear_mips = 0;  // trilinear textures read one mip level (next start)
 extern "C" int sms_vita_cmpr_dxt = 1;    // CMPR textures uploaded as DXT1 (next start)
 extern "C" int sms_vita_gpu_test = 0;    // a diagnostic: 1 flat pixels, 2 no texture reads, 3 no alpha-test discard, 4 no texture copies (next start)
+extern "C" int sms_vita_draw_thread = 0;  // the draws on the GL thread, core 2 (next start; turns GL THREAD on)
 extern "C" int sms_vita_pkt_replay = 0;  // J3D material packets drawn again from a recording (next start)
 extern "C" int sms_vita_lean_depth = 1;  // copies, the screen and post passes keep no depth between scenes (next start)
 extern "C" int sms_vita_gpu_scenes = 8;   // scenes per frame per texture render target (next start)
@@ -141,6 +142,7 @@ const Item kTesting[] = {
 	{"dual_core", "DUAL CORE (NEXT START)", &sms_vita_dualcore, kOnFirst, 2, ON_OFF, nullptr},
 	{"overlap", "FRAME OVERLAP", &sms_vita_overlap, kOnFirst, 2, ON_OFF, overlapChanged},
 	{"gl_thread", "GL THREAD (NEXT START)", &sms_vita_glthread, kOnOff, 2, ON_OFF, nullptr},
+	{"draw_thread", "DRAW THREAD (NEXT START)", &sms_vita_draw_thread, kOnOff, 2, ON_OFF, nullptr},
 };
 struct Menu {
 	const char* title;

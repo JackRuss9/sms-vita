@@ -168,6 +168,7 @@ extern "C" int sms_vita_gpu_test;                 // vita_menu.cpp
 extern "C" int sms_vita_cmpr_dxt;                 // vita_menu.cpp
 extern "C" int sms_vita_lean_depth;               // vita_menu.cpp
 extern "C" int sms_vita_pkt_replay;               // vita_menu.cpp
+extern "C" int sms_vita_draw_thread;              // vita_menu.cpp
 extern "C" int sms_vita_bilinear_mips;            // vita_menu.cpp
 extern "C" void GXPC_SetUniformCache(int on);     // sms-port gx_render.cpp
 extern "C" void GXPC_SetSameStateSkip(int on);    // sms-port gx_render.cpp
@@ -196,6 +197,7 @@ static void set_cheats()
 		sms_vita_scale_pct = 0;  // RESOLUTION AUTO
 	sms_vita_dualcore = env_int("SMS_VITA_DUALCORE", 1) != 0;
 	sms_vita_glthread = env_int("SMS_VITA_GL_THREAD", 0) != 0;
+	sms_vita_draw_thread = env_int("SMS_VITA_DRAW_THREAD", 0) != 0;
 	sms_vita_fastshade = env_int("SMS_VITA_FAST_SHADING", 1);
 	if (sms_vita_fastshade < 0 || sms_vita_fastshade > 2)
 		sms_vita_fastshade = 1;
@@ -256,7 +258,9 @@ static void set_cheats()
 	setenv("SMS_GX_SCALE", scale, 1);
 	setenv("SMS_VITA_AUTO_RES", sms_vita_scale_pct ? "0" : "1", 1);
 	setenv("SMS_VITA_DUALCORE", sms_vita_dualcore ? "1" : "0", 1);
-	setenv("SMS_VITA_GL_THREAD", sms_vita_glthread ? "1" : "0", 1);
+	// DRAW THREAD runs the draws on the GL thread: it needs the GL thread
+	setenv("SMS_VITA_GL_THREAD", sms_vita_glthread || sms_vita_draw_thread ? "1" : "0", 1);
+	setenv("SMS_VITA_DRAW_THREAD", sms_vita_draw_thread ? "1" : "0", 1);
 	char level[4];
 	snprintf(level, sizeof level, "%d", sms_vita_fastshade);
 	setenv("SMS_VITA_FAST_SHADING", level, 1);
@@ -287,9 +291,9 @@ static void set_cheats()
 		setenv("SMS_VITA_GPU_TEST", t, 1);
 	}
 	fprintf(stderr,
-	        "[vita] settings: resolution %d%% (0: auto), dual core %s, GL thread %s, fast shading %s, late frame background "
+	        "[vita] settings: resolution %d%% (0: auto), dual core %s, GL thread %s, draw thread %s, fast shading %s, late frame background "
 	        "%d%%, screen %s, heat shimmer %s, thread layout %d, fast thread switch %s, GPU buffers x%d, GPU scenes %d, CMPR as DXT1 %s, lean depth %s, packet replay %s, bilinear mips %s, GPU test %d, sound check gap %d us, sound checks in objects %s, direct draw %s, DL reuse %s, mat DL reuse %s, uniform cache %s, same-state draws %s, frame overlap %s, lean irq checks %s, goop readback %s, fps shown %d\n",
-	        sms_vita_scale_pct, sms_vita_dualcore ? "on" : "off", sms_vita_glthread ? "on" : "off",
+	        sms_vita_scale_pct, sms_vita_dualcore ? "on" : "off", sms_vita_glthread ? "on" : "off", sms_vita_draw_thread ? "on" : "off",
 	        sms_vita_fastshade == 2 ? "half" : sms_vita_fastshade ? "on" : "off", sms_vita_late_yield,
 	        sms_vita_widescreen ? "16:9" : "4:3", sms_vita_heat_haze ? "on" : "off", sms_vita_thread_layout, sms_vita_fibers ? "on" : "off",
 	        sms_vita_gpu_buffers, sms_vita_gpu_scenes, sms_vita_cmpr_dxt ? "on" : "off", sms_vita_lean_depth ? "on" : "off", sms_vita_pkt_replay ? "on" : "off", sms_vita_bilinear_mips ? "on" : "off", sms_vita_gpu_test, sms_vita_preempt_gap, sms_vita_obj_irq ? "on" : "off", sms_vita_direct_draw ? "on" : "off",
