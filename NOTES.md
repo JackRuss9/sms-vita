@@ -1096,3 +1096,28 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
 - Profiling build: the per-word/byte/vertex helpers are no longer
   instrumented (-finstrument-functions-exclude-function-list), so their
   share is no longer inflated, to plan the split from a truer profile.
+- Profile with the small helpers uninstrumented (703ef3d, profiling build,
+  Gelato, fast thread switch off): render thread busy 44% of its samples:
+  flushBatch 20.5% (46% of the busy time: vitaGL 4.7, stream ~4.5,
+  uniforms 2.7, textures 1.7, program 1.6, GL state 1.5, flush itself
+  3.4), mostly reached from writeBP/onStateChange (14.9) and writeXF; list
+  calls 17.4 (state replays 12.4, including their flushes); parse 4.9 self;
+  decodeVertices only 2% (the old 12% was instrumentation). In the real
+  build that is ~29 ms of drawing in a ~63 ms render frame.
+
+## Render thread split, the plan
+- Step A (this commit): the drawing code (flushBatch, uploadUniforms,
+  uniKey, applyGlState, drawXMap, screenExtent, xff/xfMemF, CPU skinning,
+  buildKey, shaderForStateSlow, earlyZWritesRejected, genFS(Body),
+  bindTextureMap(Full)) reads the GX state through g_draw (= &g): no change
+  of behaviour; the place where a drawing thread's copy will plug in.
+- Step B: a drawing thread (the GL thread on core 2) runs flushBatch on its
+  own copy of the state (g_draw), kept current by the render thread sending
+  only what changed (BP/konst/texture image dirty bits from writeBP, XF
+  registers, XF memory sections from markXfMemDirty, TLUT loads, texcoord
+  scale) with each batch (its own copy of the vertices/indices/segments,
+  the 2D placement state, the scale, the state generations). Needs: batch
+  buffers apart for the two threads; the same-state/shader/uniform caches
+  keyed on the drawing thread's generations; texture invalidations, EFB
+  copies, clears and the present also run on the drawing thread in order
+  (they share the texture cache and GL state cache with the draws).

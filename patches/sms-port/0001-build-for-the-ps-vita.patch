@@ -2789,10 +2789,10 @@ index 0000000..5801fc1
 +    gx::dcGetTimes(busy, wait, megabytes, syncs);
 +}
 diff --git a/platform/gx/src/gx_fifo.cpp b/platform/gx/src/gx_fifo.cpp
-index 2f9d083..0d0500c 100644
+index 2f9d083..098f4f3 100644
 --- a/platform/gx/src/gx_fifo.cpp
 +++ b/platform/gx/src/gx_fifo.cpp
-@@ -15,6 +15,12 @@
+@@ -15,10 +15,17 @@
  #include <deque>
  #include <map>
  #include <unordered_map>
@@ -2805,7 +2805,12 @@ index 2f9d083..0d0500c 100644
  
  namespace gx {
  
-@@ -32,6 +38,10 @@ double monoSeconds() {
+ State g;
++State* g_draw = &g;
+ extern uint32_t g_traceLastVat;
+ void (*drawSyncCallback)(uint16_t) = nullptr;
+ 
+@@ -32,6 +39,10 @@ double monoSeconds() {
          tick = double(tb.numer) / double(tb.denom) * 1e-9;
      }
      return double(mach_absolute_time()) * tick;
@@ -2816,7 +2821,7 @@ index 2f9d083..0d0500c 100644
  #else
      timespec ts;
      clock_gettime(CLOCK_MONOTONIC, &ts);
-@@ -58,6 +68,50 @@ void fatal(const char* fmt, ...) {
+@@ -58,6 +69,50 @@ void fatal(const char* fmt, ...) {
      abort();
  }
  
@@ -2867,7 +2872,7 @@ index 2f9d083..0d0500c 100644
  uint64_t hashBytes(const void* data, size_t n, uint64_t seed) {
      // 64-bit multiply/xor-shift hash over 8-byte words; not cryptographic.
      // Four independent lanes over 32-byte blocks, so the multiplies overlap
-@@ -99,6 +153,7 @@ uint64_t hashBytes(const void* data, size_t n, uint64_t seed) {
+@@ -99,6 +154,7 @@ uint64_t hashBytes(const void* data, size_t n, uint64_t seed) {
      h ^= h >> 32;
      return h;
  }
@@ -2875,7 +2880,7 @@ index 2f9d083..0d0500c 100644
  
  // Default window: MEM1 mapped at the GameCube's own cached base, which is what
  // the unmodified OSCachedToPhysical macro (addr - 0x80000000) assumes.
-@@ -161,6 +216,27 @@ bool unwrittenSince(const void* p, size_t n, uint32_t since) {
+@@ -161,6 +217,27 @@ bool unwrittenSince(const void* p, size_t n, uint32_t since) {
      return true;
  }
  
@@ -2903,7 +2908,7 @@ index 2f9d083..0d0500c 100644
  // ------------------------------------------------------------------ big-endian ranges
  // Memory holding data in its on-disc byte order (resource files loaded in
  // place).  Vertex arrays that start inside such a range are read big-endian.
-@@ -168,7 +244,18 @@ static std::map<uintptr_t, uintptr_t> s_beRanges;  // start -> end
+@@ -168,7 +245,18 @@ static std::map<uintptr_t, uintptr_t> s_beRanges;  // start -> end
  static uint32_t s_beGen = 1;                        // bumped when s_beRanges changes
  static uintptr_t s_beHitLo = 1, s_beHitHi = 0;      // the range the last lookup found
  
@@ -2922,7 +2927,7 @@ index 2f9d083..0d0500c 100644
      if (s_beRanges.empty() || !p) return false;
      uintptr_t a = reinterpret_cast<uintptr_t>(p);
      if (a >= s_beHitLo && a < s_beHitHi) return true;  // array bases cluster in one resource
-@@ -199,6 +286,7 @@ void resetState() {
+@@ -199,6 +287,7 @@ void resetState() {
      g_arrayGen++;
      g.bpMask = 0xFFFFFF;
      for (int i = 0; i < 256; i++) g.bp[i] = 0;
@@ -2930,7 +2935,7 @@ index 2f9d083..0d0500c 100644
      // identity matrices where the SDK expects them: GX_IDENTITY (row 60) and
      // GX_PTIDENTITY (post matrix 61)
      const float ident[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
-@@ -206,10 +294,12 @@ void resetState() {
+@@ -206,10 +295,12 @@ void resetState() {
          memcpy(&g.xfMem[60 * 4 + i], &ident[i], 4);
          memcpy(&g.xfMem[0x500 + 61 * 4 + i], &ident[i], 4);
      }
@@ -2943,7 +2948,7 @@ index 2f9d083..0d0500c 100644
      uint32_t reg = value >> 24;
      uint32_t data = value & 0xFFFFFF;
      if (reg == BP_MASK) {
-@@ -220,6 +310,7 @@ void writeBP(uint32_t value) {
+@@ -220,6 +311,7 @@ void writeBP(uint32_t value) {
          data = (g.bp[reg] & ~g.bpMask) | (data & g.bpMask);
          g.bpMask = 0xFFFFFF;
      }
@@ -2951,7 +2956,7 @@ index 2f9d083..0d0500c 100644
      if (reg >= BP_TEV_REG && reg < BP_TEV_REG + 8 && (data & 0x800000)) {
          if (g.kreg[reg & 7] != data) {
              onStateChange();
-@@ -237,7 +328,12 @@ void writeBP(uint32_t value) {
+@@ -237,7 +329,12 @@ void writeBP(uint32_t value) {
      case BP_PE_TOKEN:
          g.bp[reg] = data;
          g.drawSyncToken = uint16_t(data & 0xFFFF);
@@ -2965,7 +2970,7 @@ index 2f9d083..0d0500c 100644
              flushBatch();
              drawSyncCallback(g.drawSyncToken);
          }
-@@ -265,6 +361,11 @@ void writeBP(uint32_t value) {
+@@ -265,6 +362,11 @@ void writeBP(uint32_t value) {
      }
      if (g.bp[reg] != data) {
          onStateChange();
@@ -2977,7 +2982,7 @@ index 2f9d083..0d0500c 100644
          g.bp[reg] = data;
      }
      if (reg == BP_COPY_DST) g.copyDest = physToPtr(data << 5);
-@@ -275,6 +376,7 @@ void writeBP(uint32_t value) {
+@@ -275,6 +377,7 @@ void writeBP(uint32_t value) {
  }
  
  void writeCP(uint8_t reg, uint32_t value) {
@@ -2985,7 +2990,7 @@ index 2f9d083..0d0500c 100644
      switch (reg & 0xF0) {
      case CP_MATIDX_A: g.cpMatA = value; break;
      case CP_MATIDX_B: g.cpMatB = value; break;
-@@ -315,18 +417,33 @@ void writeCP(uint8_t reg, uint32_t value) {
+@@ -315,18 +418,33 @@ void writeCP(uint8_t reg, uint32_t value) {
  }
  
  void writeXF(uint16_t addr, uint32_t count, const uint32_t* words) {
@@ -3021,7 +3026,7 @@ index 2f9d083..0d0500c 100644
                  g.xfReg[r] = v;
              }
          }
-@@ -497,6 +614,25 @@ static const uint8_t* arrayElem(int slot, uint32_t idx) {
+@@ -497,6 +615,25 @@ static const uint8_t* arrayElem(int slot, uint32_t idx) {
  }
  
  static uint32_t s_vertsLoaded = 0;
@@ -3047,7 +3052,7 @@ index 2f9d083..0d0500c 100644
  double g_decodeSeconds = 0;  // detailed timers: time in the vertex loader
  extern double g_flushSeconds;
  
-@@ -848,7 +984,9 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
+@@ -848,7 +985,9 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
  static struct DlEntry* s_dlRec = nullptr;  // the display list being recorded into the cache
  
  static const uint8_t* decodeVertices(uint8_t opcode, const uint8_t* p, uint32_t count, const VtxLayout& L, int vat) {
@@ -3057,7 +3062,7 @@ index 2f9d083..0d0500c 100644
      static DecSetup s_setup[8];
      DecSetup& S = s_setup[vat];
      if (S.layoutGen != L.gen || S.arrayGen != g_arrayGen || S.matA != g.xfReg[XFR_MATIDX_A] ||
-@@ -892,17 +1030,75 @@ static bool s_dlRecFail = false;  // the list being recorded does more than draw
+@@ -892,17 +1031,75 @@ static bool s_dlRecFail = false;  // the list being recorded does more than draw
  
  // Executes complete commands from [p, p+n).  Returns bytes consumed; if the
  // tail holds an incomplete command, *need receives its total length.
@@ -3133,7 +3138,7 @@ index 2f9d083..0d0500c 100644
          if (s_dlRec && !(op >= 0x80 && op < 0xC0)) s_dlRecFail = true;
          if (op == 0x08) {
              len = 6;
-@@ -973,7 +1169,15 @@ static uint32_t parse(const uint8_t* p, uint32_t n, uint32_t* need) {
+@@ -973,7 +1170,15 @@ static uint32_t parse(const uint8_t* p, uint32_t n, uint32_t* need) {
          else if (op >= 0x20 && op <= 0x38) len = 5;
          else if (op == 0x40) len = 9;
          else if (op == 0x61) len = 5;
@@ -3150,7 +3155,7 @@ index 2f9d083..0d0500c 100644
              if (avail < 3) len = 3;
              else {
                  len = 3 + be16(p + 1) * layoutFor(op & 7).size;
-@@ -1027,6 +1231,7 @@ struct DlArray {  // the part of an attribute array the list reads
+@@ -1027,6 +1232,7 @@ struct DlArray {  // the part of an attribute array the list reads
      bool be;
  };
  struct DlEntry {
@@ -3158,7 +3163,7 @@ index 2f9d083..0d0500c 100644
      bool valid = false;
      bool stateOnly = false;  // no draws: replayed from `ops`
      uint32_t size = 0;
-@@ -1040,11 +1245,14 @@ struct DlEntry {
+@@ -1040,11 +1246,14 @@ struct DlEntry {
      std::vector<DlArray> arrays;
      std::vector<DlRun> runs;
      std::vector<StateOp> ops;    // a state-only list's commands, decoded
@@ -3173,7 +3178,7 @@ index 2f9d083..0d0500c 100644
  };
  // The entries (stable addresses) and an open-addressing index of them by
  // list address (a thousand lookups a frame).
-@@ -1078,7 +1286,11 @@ static DlEntry& dlLookup(const void* key) {
+@@ -1078,7 +1287,11 @@ static DlEntry& dlLookup(const void* key) {
      return s_dlEntries.back();
  }
  
@@ -3185,7 +3190,7 @@ index 2f9d083..0d0500c 100644
      s_dlEntries.clear();
      s_dlIndex.clear();
      s_dlCacheBytes = 0;
-@@ -1087,7 +1299,7 @@ static uint32_t s_dlLo[16], s_dlHi[16], s_dlElem[16];  // while recording: index
+@@ -1087,7 +1300,7 @@ static uint32_t s_dlLo[16], s_dlHi[16], s_dlElem[16];  // while recording: index
  FILE* traceFile();
  
  // Lists are compared by hash at least this often (texture data: kRecheckFrames).
@@ -3194,7 +3199,7 @@ index 2f9d083..0d0500c 100644
  
  static bool dlCacheEnabled() {
      static int on = -1;
-@@ -1134,7 +1346,10 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
+@@ -1134,7 +1347,10 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
      }
  }
  
@@ -3206,7 +3211,7 @@ index 2f9d083..0d0500c 100644
      if (!e.valid || e.size != size) return false;
      if (!e.stateOnly && (e.vcdLo != g.cpVcdLo || e.vcdHi != g.cpVcdHi)) return false;
      for (int v = 0; v < 8; v++)
-@@ -1144,12 +1359,19 @@ static bool dlReusable(DlEntry& e, const uint8_t* data, uint32_t size) {
+@@ -1144,12 +1360,19 @@ static bool dlReusable(DlEntry& e, const uint8_t* data, uint32_t size) {
      for (const DlArray& a : e.arrays)
          if (a.base != g.arrayBase[a.slot] || a.stride != g.arrayStride[a.slot] || a.be != g.arrayBigEndian[a.slot])
              return false;
@@ -3229,7 +3234,7 @@ index 2f9d083..0d0500c 100644
      for (size_t i = 0; same && i < e.arrays.size(); i++)
          same = hashBytes(e.arrays[i].base + e.arrays[i].lo, e.arrays[i].hi - e.arrays[i].lo) == e.arrays[i].hash;
      if (!same) {
-@@ -1158,6 +1380,23 @@ static bool dlReusable(DlEntry& e, const uint8_t* data, uint32_t size) {
+@@ -1158,6 +1381,23 @@ static bool dlReusable(DlEntry& e, const uint8_t* data, uint32_t size) {
      }
      e.checkedClock = clock;
      e.checkedFrame = g_displayFrames;
@@ -3253,7 +3258,7 @@ index 2f9d083..0d0500c 100644
      return true;
  }
  
-@@ -1183,6 +1422,7 @@ static bool dlCompileState(DlEntry& e, const uint8_t* p, uint32_t size) {
+@@ -1183,6 +1423,7 @@ static bool dlCompileState(DlEntry& e, const uint8_t* p, uint32_t size) {
              len = 5;
              if (avail < len) return false;
              s.v = be32(p + 1);
@@ -3261,7 +3266,7 @@ index 2f9d083..0d0500c 100644
          } else if (op == 0x10) {
              if (avail < 5) return false;
              uint32_t hdr = be32(p + 1), cnt = (hdr >> 16) + 1;
-@@ -1215,7 +1455,15 @@ static void dlReplayState(const DlEntry& e) {
+@@ -1215,7 +1456,15 @@ static void dlReplayState(const DlEntry& e) {
      for (const StateOp& s : e.ops) {
          switch (s.type) {
          case 0x08: writeCP(s.reg, s.v); break;
@@ -3278,7 +3283,7 @@ index 2f9d083..0d0500c 100644
          case 0x10:
              for (uint32_t i = 0; i < s.n;) {  // as parse: at most 64 words per writeXF
                  uint32_t m = s.n - i > 64 ? 64 : s.n - i;
-@@ -1237,19 +1485,30 @@ static void dlReplayState(const DlEntry& e) {
+@@ -1237,19 +1486,30 @@ static void dlReplayState(const DlEntry& e) {
      }
  }
  
@@ -3312,7 +3317,7 @@ index 2f9d083..0d0500c 100644
              dlReplayState(e);
              e.misses = 0;
              return;
-@@ -1257,7 +1516,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1257,7 +1517,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
          const bool arena = arenaEnabled() && !traceFile();  // traces list the batch's own vertices
          for (DlRun& r : e.runs) {
              const uint32_t nidx = uint32_t(r.idx.size());
@@ -3321,7 +3326,7 @@ index 2f9d083..0d0500c 100644
                  (r.arena.gen == arenaGeneration() ||
                   arenaUpload(r.verts.data(), r.nverts, r.stride, r.idx.data(), nidx, r.arena)))
                  appendArena(r.cls, r.fmt, r.stride, r.arena, r.nverts, nidx, r.verts.data());
-@@ -1265,6 +1524,8 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1265,6 +1525,8 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
                  appendDecoded(r.cls, r.fmt, r.stride, r.verts.data(), r.nverts, r.idx.data(), nidx);
          }
          s_vertsLoaded += e.verts;
@@ -3330,7 +3335,7 @@ index 2f9d083..0d0500c 100644
          g_traceLastVat = e.lastVat;
          e.misses = 0;
          return;
-@@ -1276,6 +1537,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1276,6 +1538,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
      uint32_t misses = e.misses;
      bool hashAlways = e.hashAlways;
      e = DlEntry();
@@ -3338,7 +3343,7 @@ index 2f9d083..0d0500c 100644
      e.misses = misses;
      e.hashAlways = hashAlways;
      if (misses >= 3) e.skip = 4u << (misses - 3 < 8 ? misses - 3 : 8);
-@@ -1299,7 +1561,9 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1299,7 +1562,9 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
      s_dlRec = &e;
      s_dlRecFail = false;
      uint32_t need = 0;
@@ -3348,7 +3353,7 @@ index 2f9d083..0d0500c 100644
      s_dlRec = nullptr;
      if (used < size) logmsg("display list ends inside a command (%u of %u bytes used)", used, size);
      if (s_dlRecFail || used < size) {  // not only draws: kept if it only sets state
-@@ -1333,6 +1597,667 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1333,6 +1598,667 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
      e.bytes += e.ops.size() * sizeof(StateOp) + e.words.size() * 4;
      s_dlCacheBytes += e.bytes;
      e.valid = true;
@@ -4016,7 +4021,7 @@ index 2f9d083..0d0500c 100644
  }
  
  // ------------------------------------------------------------------ write-gather pipe
-@@ -1350,7 +2275,11 @@ uint32_t GXPC_PipeLen = 0, GXPC_PipeFast = 0;
+@@ -1350,7 +2276,11 @@ uint32_t GXPC_PipeLen = 0, GXPC_PipeFast = 0;
  #define s_pipeBuf GXPC_PipeBuf
  #define s_pipeLen GXPC_PipeLen
  namespace gx {
@@ -4029,7 +4034,7 @@ index 2f9d083..0d0500c 100644
  
  // Writes through a redirected pipe go to memory directly (uncached on the
  // GameCube, so the game flushes nothing): stamp them when the redirect ends.
-@@ -1396,11 +2325,66 @@ static inline void pipePut(const uint8_t* bytes, uint32_t n) {
+@@ -1396,11 +2326,66 @@ static inline void pipePut(const uint8_t* bytes, uint32_t n) {
      if (s_pipeLen + n > s_pipeCap) pipeGrow(s_pipeLen + n);
      memcpy(s_pipeBuf + s_pipeLen, bytes, n);
      s_pipeLen += n;
@@ -4097,7 +4102,7 @@ index 2f9d083..0d0500c 100644
  }  // namespace gx
  
  // ------------------------------------------------------------------ C entry points
-@@ -1414,25 +2398,52 @@ void GXPC_SetMemoryWindow(void* base, uint32_t size) {
+@@ -1414,25 +2399,52 @@ void GXPC_SetMemoryWindow(void* base, uint32_t size) {
  }
  
  void GXPC_MemoryWritten(const void* p, uint32_t size) { memoryWritten(p, size); }
@@ -4150,7 +4155,7 @@ index 2f9d083..0d0500c 100644
      int slot;
      if (attr == 25) slot = 1;           // GX_VA_NBT shares the normal array
      else if (attr >= 9 && attr <= 24) slot = attr - 9;
-@@ -1441,6 +2452,10 @@ void GXPC_SetArrayBigEndian(int attr, int bigEndian) {
+@@ -1441,6 +2453,10 @@ void GXPC_SetArrayBigEndian(int attr, int bigEndian) {
      g_arrayGen++;
  }
  void GXPC_SetDefaultArrayBigEndian(int bigEndian) {
@@ -4314,10 +4319,21 @@ index 393b8f9..c7d9671 100644
  }
  
 diff --git a/platform/gx/src/gx_internal.h b/platform/gx/src/gx_internal.h
-index 2c62b5e..f36f1c7 100644
+index 2c62b5e..3a40113 100644
 --- a/platform/gx/src/gx_internal.h
 +++ b/platform/gx/src/gx_internal.h
-@@ -108,8 +108,12 @@ uint32_t writeClock();
+@@ -95,6 +95,10 @@ struct State {
+ };
+ 
+ extern State g;
++// The state the drawing code reads (flushBatch and what it calls: the shader
++// key, GL state, uniforms, texture binding): g itself, or the drawing thread's
++// copy of it once the draws run on a thread of their own.
++extern State* g_draw;
+ 
+ // ---------------------------------------------------------------- memory
+ // Physical-address window used by 32-bit addresses inside command streams.
+@@ -108,8 +112,12 @@ uint32_t writeClock();
  // value). Caches still compare by hash every kRecheckFrames frames, for
  // writes nothing reported, and always with trustWriteStamps() false.
  bool unwrittenSince(const void* p, size_t n, uint32_t since);
@@ -4331,7 +4347,7 @@ index 2c62b5e..f36f1c7 100644
  extern uint32_t g_displayFrames;  // display copies so far
  extern double g_presentWaited, g_presentDrain;  // gx_render.cpp, GXPC_GetTimes
  extern bool g_defaultArrayBE;
-@@ -126,12 +130,57 @@ void resetState();
+@@ -126,12 +134,57 @@ void resetState();
  
  // Command-stream parsing.  Big-endian bytes.
  void runCommands(const uint8_t* data, uint32_t size);
@@ -4390,7 +4406,7 @@ index 2c62b5e..f36f1c7 100644
  // ---------------------------------------------------------------- vertices
  struct HostVertex {
      float pos[3];
-@@ -191,6 +240,9 @@ struct ArenaRef {
+@@ -191,6 +244,9 @@ struct ArenaRef {
      size_t iOff = 0;   // byte offset of its indices
  };
  bool arenaEnabled();
@@ -4400,7 +4416,7 @@ index 2c62b5e..f36f1c7 100644
  uint32_t arenaGeneration();
  bool arenaUpload(const uint8_t* verts, uint32_t count, uint32_t stride, const uint32_t* idx, uint32_t nidx, ArenaRef& out);
  // Like appendDecoded, drawing a run stored by arenaUpload; `verts` is its CPU
-@@ -198,9 +250,30 @@ bool arenaUpload(const uint8_t* verts, uint32_t count, uint32_t stride, const ui
+@@ -198,9 +254,30 @@ bool arenaUpload(const uint8_t* verts, uint32_t count, uint32_t stride, const ui
  void appendArena(PrimClass cls, uint32_t fmt, uint32_t stride, const ArenaRef& ref, uint32_t count, uint32_t nidx,
                   const uint8_t* verts);
  bool batchUsesArena();
@@ -4432,7 +4448,7 @@ index 2c62b5e..f36f1c7 100644
  uint32_t peekColor(int x, int y);  // A<<24|R<<16|G<<8|B
  uint32_t peekZ(int x, int y);      // 24-bit
  void pixMetricClear();
-@@ -268,17 +341,27 @@ const uint8_t* promptImage(int glyph, int* style);
+@@ -268,17 +345,27 @@ const uint8_t* promptImage(int glyph, int* style);
  // ---------------------------------------------------------------- shaders (gx_shader.cpp)
  // The uniform values a program was last given (uploadUniforms skips the ones
  // that did not change; `init` is false until the first upload).
@@ -4462,7 +4478,7 @@ index 2c62b5e..f36f1c7 100644
      mutable UniformCache uc;
  };
  bool shaderHasEarlyFragmentTests();
-@@ -286,6 +369,12 @@ bool earlyZWritesRejected();
+@@ -286,6 +373,12 @@ bool earlyZWritesRejected();
  // `lines`: the program for a line batch, which draws each line as a quad
  // GXSetLineWidth wide (a geometry shader)
  const ShaderProgram* shaderForCurrentState(bool depthOnly = false, bool lines = false);
@@ -4475,7 +4491,7 @@ index 2c62b5e..f36f1c7 100644
  void shaderPrepareStage(int stage);  // while a stage loads: its programs (the warm-up)
  
  // ---------------------------------------------------------------- overlay panels
-@@ -321,6 +410,65 @@ uint64_t hashBytes(const void* data, size_t n, uint64_t seed = 0);
+@@ -321,6 +414,65 @@ uint64_t hashBytes(const void* data, size_t n, uint64_t seed = 0);
  [[noreturn]] void fatal(const char* fmt, ...);
  void logmsg(const char* fmt, ...);
  
@@ -4637,7 +4653,7 @@ index 86098b1..e47fd0d 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..af458ea 100644
+index 0ec1bf2..5d4e256 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -50,10 +50,22 @@ static bool statsEnv() {
@@ -5208,7 +5224,17 @@ index 0ec1bf2..af458ea 100644
      out.iOff = iOff;
      return true;
  }
-@@ -1359,6 +1657,7 @@ static inline float xff(uint32_t r) {
+@@ -1351,14 +1649,16 @@ void appendArena(PrimClass cls, uint32_t fmt, uint32_t stride, const ArenaRef& r
+ 
+ static inline int sext11(uint32_t v) { return int32_t(v << 21) >> 21; }
+ static inline float xff(uint32_t r) {
++    const State& gd = *g_draw;  // (the drawing thread's copy when the draws run there)
+     float f;
+-    memcpy(&f, &g.xfReg[r], 4);
++    memcpy(&f, &gd.xfReg[r], 4);
+     return f;
+ }
+ 
  GlCache g_glc;
  
  void glcInvalidate() {
@@ -5216,7 +5242,54 @@ index 0ec1bf2..af458ea 100644
      // raw paths sample with the textures' own parameters: drop the samplers
      for (int u = 0; u < 8; u++)
          if (g_glc.sampler[u] != 0 && g_glc.sampler[u] != ~0u) glBindSampler(GLuint(u), 0);
-@@ -1481,7 +1780,13 @@ static void applyGlState() {
+@@ -1371,6 +1671,7 @@ void glcForgetTexture(GLuint tex) {
+ }
+ 
+ static void applyGlState() {
++    const State& gd = *g_draw;  // (the drawing thread's copy when the draws run there)
+     GlCache& c = g_glc;
+     int W = scaled(s_efbW), H = scaled(EFB_H);
+     if (c.fbo != s_efbFbo) {
+@@ -1385,7 +1686,7 @@ static void applyGlState() {
+     }
+ 
+     // scissor (registers hold coordinates + 342)
+-    uint32_t tl = g.bp[BP_SCISSOR_TL], br = g.bp[BP_SCISSOR_BR];
++    uint32_t tl = gd.bp[BP_SCISSOR_TL], br = gd.bp[BP_SCISSOR_BR];
+     int top = int(tl & 0x7FF) - 342, left = int((tl >> 12) & 0x7FF) - 342;
+     int bottom = int(br & 0x7FF) - 342, right = int((br >> 12) & 0x7FF) - 342;
+     int sw = right - left + 1, sh = bottom - top + 1;
+@@ -1410,7 +1711,7 @@ static void applyGlState() {
+ 
+     // culling: GX front faces are clockwise on screen, which is counter-clockwise
+     // in this framebuffer's (y-down) window coordinates
+-    uint32_t cull = (g.bp[BP_GENMODE] >> 14) & 3;
++    uint32_t cull = (gd.bp[BP_GENMODE] >> 14) & 3;
+     if (c.frontFace != GL_CCW) {
+         c.frontFace = GL_CCW;
+         glFrontFace(GL_CCW);
+@@ -1426,7 +1727,7 @@ static void applyGlState() {
+     }
+ 
+     static const GLenum cmp[8] = {GL_NEVER, GL_LESS, GL_EQUAL, GL_LEQUAL, GL_GREATER, GL_NOTEQUAL, GL_GEQUAL, GL_ALWAYS};
+-    uint32_t z = g.bp[BP_ZMODE];
++    uint32_t z = gd.bp[BP_ZMODE];
+     GLboolean dmask = GL_FALSE;
+     if (z & 1) {
+         glcCap(GL_DEPTH_TEST, c.depth, true);
+@@ -1444,9 +1745,9 @@ static void applyGlState() {
+         glDepthMask(dmask);
+     }
+ 
+-    uint32_t pix = g.bp[BP_PE_CONTROL] & 7;
++    uint32_t pix = gd.bp[BP_PE_CONTROL] & 7;
+     bool hasAlpha = pix == 1;  // GX_PF_RGBA6_Z24
+-    uint32_t cm = g.bp[BP_CMODE0], cm1 = g.bp[BP_CMODE1];
++    uint32_t cm = gd.bp[BP_CMODE0], cm1 = gd.bp[BP_CMODE1];
+     bool colorUpd = (cm >> 3) & 1, alphaUpd = ((cm >> 4) & 1) && hasAlpha;
+     GLboolean mask[4] = {GLboolean(colorUpd), GLboolean(colorUpd), GLboolean(colorUpd),
+                          GLboolean(alphaUpd || ((cm1 >> 8) & 1 && hasAlpha))};
+@@ -1481,7 +1782,13 @@ static void applyGlState() {
      };
      bool dstAlpha = ((cm1 >> 8) & 1) != 0;
      GLenum aSrc = GL_ONE, aDst = GL_ZERO;
@@ -5230,7 +5303,21 @@ index 0ec1bf2..af458ea 100644
          float bc = float(cm1 & 0xFF) / 255.0f;
          if (!(c.blendColor[3] == bc) || !(c.blendColor[0] == 0.0f)) {
              c.blendColor[0] = c.blendColor[1] = c.blendColor[2] = 0.0f;
-@@ -1544,8 +1849,57 @@ static void applyGlState() {
+@@ -1527,11 +1834,11 @@ static void applyGlState() {
+     // clip repeats it, but rounding can put a vertex exactly on the far plane
+     // just past it (the episode select's background quad, clipped away whole),
+     // so it is off while they clip; draws with GX clipping off keep it.
+-    bool clipOn = g.xfReg[0x05] == 0;
++    bool clipOn = gd.xfReg[0x05] == 0;
+     glcCap(GL_CLIP_DISTANCE0, c.clip0, clipOn);
+     glcCap(GL_CLIP_DISTANCE0 + 1, c.clip1, clipOn);
+     glcCap(GL_DEPTH_CLAMP, c.depthClamp, clipOn);
+-    uint32_t lp = g.bp[BP_LPSIZE];
++    uint32_t lp = gd.bp[BP_LPSIZE];
+     float pt = float((lp >> 8) & 0xFF) / 6.0f * float(s_scale);
+     if (pt < 1.0f) pt = 1.0f;
+     if (!(c.pointSize == pt)) {
+@@ -1544,8 +1851,59 @@ static void applyGlState() {
      }
  }
  
@@ -5252,18 +5339,19 @@ index 0ec1bf2..af458ea 100644
 +static_assert(sizeof(UniKey) <= sizeof(UniformCache::key), "UniformCache::key is too small");
 +static void uniKey(UniKey& k, const float texW[8], const float texH[8]);
 +static void uniKey(UniKey& k, const float texW[8], const float texH[8]) {
-+    memcpy(k.tev, &g.bp[BP_TEV_REG], sizeof k.tev);
-+    memcpy(k.kreg, g.kreg, sizeof k.kreg);
-+    k.gen = g.bp[BP_GENMODE];
-+    memcpy(k.tref, &g.bp[BP_TREF], sizeof k.tref);
-+    memcpy(k.ssize, &g.bp[BP_SU_SSIZE], sizeof k.ssize);
-+    k.ac = g.bp[BP_ALPHACOMPARE];
-+    memcpy(k.fog, &g.bp[BP_FOG0], sizeof k.fog);  // FOG0-3 and the fog colour
-+    memcpy(k.ind, &g.bp[BP_IND_MTX], sizeof k.ind);
-+    k.cmode1 = g.bp[BP_CMODE1];
-+    k.lp = g.bp[BP_LPSIZE];
-+    memcpy(k.xfa, &g.xfReg[XFR_AMB0], sizeof k.xfa);       // AMB0-1, MAT0-1
-+    memcpy(k.xfb, &g.xfReg[XFR_MATIDX_A], sizeof k.xfb);   // MATIDX A-B, viewport, projection
++    const State& gd = *g_draw;  // (the drawing thread's copy when the draws run there)
++    memcpy(k.tev, &gd.bp[BP_TEV_REG], sizeof k.tev);
++    memcpy(k.kreg, gd.kreg, sizeof k.kreg);
++    k.gen = gd.bp[BP_GENMODE];
++    memcpy(k.tref, &gd.bp[BP_TREF], sizeof k.tref);
++    memcpy(k.ssize, &gd.bp[BP_SU_SSIZE], sizeof k.ssize);
++    k.ac = gd.bp[BP_ALPHACOMPARE];
++    memcpy(k.fog, &gd.bp[BP_FOG0], sizeof k.fog);  // FOG0-3 and the fog colour
++    memcpy(k.ind, &gd.bp[BP_IND_MTX], sizeof k.ind);
++    k.cmode1 = gd.bp[BP_CMODE1];
++    k.lp = gd.bp[BP_LPSIZE];
++    memcpy(k.xfa, &gd.xfReg[XFR_AMB0], sizeof k.xfa);       // AMB0-1, MAT0-1
++    memcpy(k.xfb, &gd.xfReg[XFR_MATIDX_A], sizeof k.xfb);   // MATIDX A-B, viewport, projection
 +    memcpy(k.texW, texW, sizeof k.texW);
 +    memcpy(k.texH, texH, sizeof k.texH);
 +    k.xa = s_xmap.a;
@@ -5271,10 +5359,11 @@ index 0ec1bf2..af458ea 100644
 +    k.xclip = s_xmap.clip;
 +    k.efbW = uint32_t(s_efbW);
 +    k.flags = (s_bfmt & VF_MTX ? 1u : 0u) | (vitaGpuSkinning() ? 2u : 0u) | uint32_t(sms_vita_gx_debug) << 2;
-+    for (int i = 0; i < 8; i++) k.tcm[i] = g.tcManual[i] ? 1 : 0;
++    for (int i = 0; i < 8; i++) k.tcm[i] = gd.tcManual[i] ? 1 : 0;
 +}
 +#endif
  static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]) {
++    const State& gd = *g_draw;  // (the drawing thread's copy when the draws run there)
      UniformCache& uc = sp->uc;
 +#ifdef __vita__
 +    {
@@ -5288,7 +5377,14 @@ index 0ec1bf2..af458ea 100644
      // uploads `value` (same size as the cached copy) only when it changed
  #define UNI(loc, field, value, call)                                               \
      if (!uc.init || memcmp(uc.field, value, sizeof uc.field) != 0) {                \
-@@ -1560,7 +1914,11 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+@@ -1554,32 +1912,40 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+     }
+     GLint iv[16];
+     for (int i = 0; i < 4; i++) {
+-        uint32_t ra = g.bp[BP_TEV_REG + 2 * i], bg = g.bp[BP_TEV_REG + 2 * i + 1];
++        uint32_t ra = gd.bp[BP_TEV_REG + 2 * i], bg = gd.bp[BP_TEV_REG + 2 * i + 1];
+         iv[4 * i + 0] = sext11(ra & 0x7FF);
+         iv[4 * i + 1] = sext11((bg >> 12) & 0x7FF);
          iv[4 * i + 2] = sext11(bg & 0x7FF);
          iv[4 * i + 3] = sext11((ra >> 12) & 0x7FF);
      }
@@ -5298,9 +5394,10 @@ index 0ec1bf2..af458ea 100644
      UNI(uTevReg, tevreg, iv, glUniform4iv(sp->uTevReg, 4, iv));
 +#endif
      for (int i = 0; i < 4; i++) {
-         uint32_t ra = g.kreg[2 * i], bg = g.kreg[2 * i + 1];
+-        uint32_t ra = g.kreg[2 * i], bg = g.kreg[2 * i + 1];
++        uint32_t ra = gd.kreg[2 * i], bg = gd.kreg[2 * i + 1];
          iv[4 * i + 0] = int(ra & 0xFF);
-@@ -1568,7 +1926,11 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+         iv[4 * i + 1] = int((bg >> 12) & 0xFF);
          iv[4 * i + 2] = int(bg & 0xFF);
          iv[4 * i + 3] = int((ra >> 12) & 0xFF);
      }
@@ -5312,9 +5409,28 @@ index 0ec1bf2..af458ea 100644
  
      // manual texcoord scaling: coordinates are in units of the given size
      float ts[16];
-@@ -1591,7 +1953,30 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+     for (int c = 0; c < 8; c++) ts[2 * c] = ts[2 * c + 1] = 1.0f;
+-    uint32_t nst = ((g.bp[BP_GENMODE] >> 10) & 15) + 1;
++    uint32_t nst = ((gd.bp[BP_GENMODE] >> 10) & 15) + 1;
+     for (uint32_t s = 0; s < nst; s++) {
+-        uint32_t ord = (g.bp[BP_TREF + (s >> 1)] >> ((s & 1) * 12)) & 0x3FF;
++        uint32_t ord = (gd.bp[BP_TREF + (s >> 1)] >> ((s & 1) * 12)) & 0x3FF;
+         uint32_t map = ord & 7, coord = (ord >> 3) & 7;
+-        if (g.tcManual[coord] && texW[map] > 0) {
+-            ts[2 * coord] = float((g.bp[BP_SU_SSIZE + 2 * coord] & 0xFFFF) + 1) / texW[map];
+-            ts[2 * coord + 1] = float((g.bp[BP_SU_SSIZE + 2 * coord + 1] & 0xFFFF) + 1) / texH[map];
++        if (gd.tcManual[coord] && texW[map] > 0) {
++            ts[2 * coord] = float((gd.bp[BP_SU_SSIZE + 2 * coord] & 0xFFFF) + 1) / texW[map];
++            ts[2 * coord + 1] = float((gd.bp[BP_SU_SSIZE + 2 * coord + 1] & 0xFFFF) + 1) / texH[map];
+         }
+     }
+     UNI(uTexScale, texscale, ts, glUniform2fv(sp->uTexScale, 8, ts));
+@@ -1589,12 +1955,35 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+         tsz[2 * m + 1] = texH[m] > 0 ? texH[m] : 1.0f;
+     }
      UNI(uTexSize, texsize, tsz, glUniform2fv(sp->uTexSize, 8, tsz));
-     uint32_t ac = g.bp[BP_ALPHACOMPARE];
+-    uint32_t ac = g.bp[BP_ALPHACOMPARE];
++    uint32_t ac = gd.bp[BP_ALPHACOMPARE];
      GLint ar[2] = {GLint(ac & 0xFF), GLint((ac >> 8) & 0xFF)};
 +#ifdef __vita__
 +    float arf[2];
@@ -5322,10 +5438,10 @@ index 0ec1bf2..af458ea 100644
 +    arf[1] = float(ar[1]);
 +    UNI(uAlphaRef, alpharef, ar, glUniform2fv(sp->uAlphaRef, 1, arf));
 +    // texture matrix 7's index: the draw's default (the shader has no per-vertex one)
-+    float m7[1] = {float((g.xfReg[XFR_MATIDX_B] >> 18) & 63)};
++    float m7[1] = {float((gd.xfReg[XFR_MATIDX_B] >> 18) & 63)};
 +    UNI(uMtx7, mtx7, m7, glUniform1fv(sp->uMtx7, 1, m7));
 +    {  // the draw's default matrix indices, for formats without per-vertex ones
-+        const uint32_t ma = g.xfReg[XFR_MATIDX_A], mb = g.xfReg[XFR_MATIDX_B];
++        const uint32_t ma = gd.xfReg[XFR_MATIDX_A], mb = gd.xfReg[XFR_MATIDX_B];
 +        float dm[8] = {float(ma & 63),         float((ma >> 6) & 63),  float((ma >> 12) & 63), float((ma >> 18) & 63),
 +                       float((ma >> 24) & 63), float(mb & 63),         float((mb >> 6) & 63),  float((mb >> 12) & 63)};
 +        UNI(uDefMtx, defmtx, dm, glUniform4fv(sp->uDefMtx, 2, dm));
@@ -5334,7 +5450,7 @@ index 0ec1bf2..af458ea 100644
 +        UNI(uMtxSel, mtxsel, sel, glUniform1fv(sp->uMtxSel, 1, sel));
 +    }
 +    if (sp->uDstAlpha >= 0) {  // GXSetDstAlpha's value (gx_shader.cpp buildKey)
-+        float da[1] = {float(g.bp[BP_CMODE1] & 0xFF) / 255.0f};
++        float da[1] = {float(gd.bp[BP_CMODE1] & 0xFF) / 255.0f};
 +        glUniform1fv(sp->uDstAlpha, 1, da);
 +    }
 +#else
@@ -5342,8 +5458,28 @@ index 0ec1bf2..af458ea 100644
 +#endif
  
      // fog
-     uint32_t f0 = g.bp[BP_FOG0], f1 = g.bp[BP_FOG1], f2 = g.bp[BP_FOG2], f3 = g.bp[BP_FOG3];
-@@ -1626,7 +2011,18 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+-    uint32_t f0 = g.bp[BP_FOG0], f1 = g.bp[BP_FOG1], f2 = g.bp[BP_FOG2], f3 = g.bp[BP_FOG3];
++    uint32_t f0 = gd.bp[BP_FOG0], f1 = gd.bp[BP_FOG1], f2 = gd.bp[BP_FOG2], f3 = gd.bp[BP_FOG3];
+     auto fogFloat = [](uint32_t r) {
+         uint32_t bits = ((r >> 19) & 1) << 31 | ((r >> 11) & 0xFF) << 23 | (r & 0x7FF) << 12;
+         float f;
+@@ -1607,13 +1996,13 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+     float B = ldexpf(float(f1 & 0xFFFFFF) / 8388638.0f, bs - 1);
+     float fog[4] = {A, B, c, float((f3 >> 20) & 1)};
+     UNI(uFog, fog, fog, glUniform4fv(sp->uFog, 1, fog));
+-    uint32_t fc = g.bp[BP_FOG_COLOR];
++    uint32_t fc = gd.bp[BP_FOG_COLOR];
+     float fcol[4] = {float((fc >> 16) & 255) / 255.0f, float((fc >> 8) & 255) / 255.0f, float(fc & 255) / 255.0f, 1.0f};
+     UNI(uFogColor, fogcolor, fcol, glUniform4fv(sp->uFogColor, 1, fcol));
+ 
+     float im[24];
+     for (int m = 0; m < 3; m++) {
+-        uint32_t r0 = g.bp[BP_IND_MTX + 3 * m], r1 = g.bp[BP_IND_MTX + 3 * m + 1], r2 = g.bp[BP_IND_MTX + 3 * m + 2];
++        uint32_t r0 = gd.bp[BP_IND_MTX + 3 * m], r1 = gd.bp[BP_IND_MTX + 3 * m + 1], r2 = gd.bp[BP_IND_MTX + 3 * m + 2];
+         int sc = int(((r0 >> 22) & 3) | ((r1 >> 22) & 3) << 2 | ((r2 >> 22) & 3) << 4) - 17;
+         float* row0 = &im[8 * m];
+         float* row1 = &im[8 * m + 4];
+@@ -1626,14 +2015,25 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
          row0[3] = float(sc);  // the scale's exponent: the shader shifts by it
          row1[3] = 0.0f;
      }
@@ -5352,8 +5488,8 @@ index 0ec1bf2..af458ea 100644
 +#endif
      UNI(uIndMtx, indmtx, im, glUniform4fv(sp->uIndMtx, 6, im));
 +    if (FILE* f = traceFile()) {  // what the trace's draw lines leave out
-+        fprintf(f, "  indirect: ss0=%06X ss1=%06X iref=%06X mtx", g.bp[BP_RAS1_SS0], g.bp[BP_RAS1_SS1],
-+                g.bp[BP_RAS1_IREF]);
++        fprintf(f, "  indirect: ss0=%06X ss1=%06X iref=%06X mtx", gd.bp[BP_RAS1_SS0], gd.bp[BP_RAS1_SS1],
++                gd.bp[BP_RAS1_IREF]);
 +        for (int i = 0; i < 24; i++) fprintf(f, "%s%g", i % 4 ? "," : " ", im[i]);
 +        fprintf(f, "\n  texscale/size:");
 +        for (int i = 0; i < 8; i++) fprintf(f, " %g,%g/%g,%g", ts[2 * i], ts[2 * i + 1], tsz[2 * i], tsz[2 * i + 1]);
@@ -5362,7 +5498,25 @@ index 0ec1bf2..af458ea 100644
  
      float efb[2] = {float(s_efbW), float(EFB_H)};
      UNI(uEfb, efb, efb, glUniform2fv(sp->uEfb, 1, efb));
-@@ -1795,16 +2191,6 @@ static bool s_pixCurPooled = false;
+-    float lw[1] = {float(g.bp[BP_LPSIZE] & 0xFF) / 6.0f};  // line programs: GXSetLineWidth's sixths of a pixel
++    float lw[1] = {float(gd.bp[BP_LPSIZE] & 0xFF) / 6.0f};  // line programs: GXSetLineWidth's sixths of a pixel
+     UNI(uLineWidth, linewidth, lw, glUniform1fv(sp->uLineWidth, 1, lw));
+     float proj[8] = {xff(XFR_PROJ), xff(XFR_PROJ + 1), xff(XFR_PROJ + 2), xff(XFR_PROJ + 3),
+-                     xff(XFR_PROJ + 4), xff(XFR_PROJ + 5), float(g.xfReg[XFR_PROJ + 6] & 1), 0.0f};
++                     xff(XFR_PROJ + 4), xff(XFR_PROJ + 5), float(gd.xfReg[XFR_PROJ + 6] & 1), 0.0f};
+     UNI(uProj, proj, proj, glUniform4fv(sp->uProj, 2, proj));
+     float vp[8] = {xff(XFR_VIEWPORT), xff(XFR_VIEWPORT + 1), xff(XFR_VIEWPORT + 2), 0.0f,
+                    xff(XFR_VIEWPORT + 3), xff(XFR_VIEWPORT + 4), xff(XFR_VIEWPORT + 5), 0.0f};
+@@ -1645,7 +2045,7 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
+     float ch[16];
+     const int regs[4] = {XFR_AMB0, XFR_AMB0 + 1, XFR_MAT0, XFR_MAT0 + 1};
+     for (int i = 0; i < 4; i++) {
+-        uint32_t v = g.xfReg[regs[i]];
++        uint32_t v = gd.xfReg[regs[i]];
+         ch[4 * i + 0] = float((v >> 24) & 255) / 255.0f;
+         ch[4 * i + 1] = float((v >> 16) & 255) / 255.0f;
+         ch[4 * i + 2] = float((v >> 8) & 255) / 255.0f;
+@@ -1795,16 +2195,6 @@ static bool s_pixCurPooled = false;
  static std::vector<GLuint> s_queryPool;
  static std::vector<std::pair<GLuint, bool>> s_pixPending;  // ended queries of this count, pooled?
  
@@ -5379,7 +5533,7 @@ index 0ec1bf2..af458ea 100644
  static void pixReleasePending() {
      for (auto& q : s_pixPending)
          if (q.second) s_queryPool.push_back(q.first);
-@@ -1812,12 +2198,36 @@ static void pixReleasePending() {
+@@ -1812,12 +2202,36 @@ static void pixReleasePending() {
  }
  static uint64_t queryResult(GLuint q) {
      GxTimer tw(&s_waitSeconds);
@@ -5416,7 +5570,7 @@ index 0ec1bf2..af458ea 100644
      flushBatch();
      if (!s_ready) return;
      if (s_pixActive) {
-@@ -1843,8 +2253,8 @@ void pixMetricClear() {
+@@ -1843,8 +2257,8 @@ void pixMetricClear() {
      s_pixSamples = 0;
      s_pixTris = 0;
      s_pixTaint = !asyncReads() || s_mqSlot >= kMetricSlots;
@@ -5427,7 +5581,7 @@ index 0ec1bf2..af458ea 100644
  }
  
  uint32_t pixMetricRead() {
-@@ -1877,11 +2287,24 @@ uint32_t pixMetricRead() {
+@@ -1877,11 +2291,24 @@ uint32_t pixMetricRead() {
      s_pixTaint = true;
      s_pixCur = poolQuery();
      s_pixCurPooled = true;
@@ -5453,7 +5607,7 @@ index 0ec1bf2..af458ea 100644
  static void prefetchMetrics() {
      const uint32_t frame = s_frameNo - 1;
      const int par = int(frame & 1);
-@@ -1906,13 +2329,17 @@ static void pixMetricPause() {
+@@ -1906,23 +2333,28 @@ static void pixMetricPause() {
          glEndQuery(GL_SAMPLES_PASSED);
          s_pixPending.emplace_back(s_pixCur, s_pixCurPooled);
          s_pixTaint = true;  // this count now spans several queries
@@ -5472,7 +5626,76 @@ index 0ec1bf2..af458ea 100644
      }
  }
  
-@@ -2021,21 +2448,204 @@ static void resetBatch() {
+ // A batch's horizontal extent on screen (game coordinates), from its
+ // positions, position matrices and the projection and viewport.
+ static void screenExtent(float sx, float cx, float* outLo, float* outHi) {
++    const State& gd = *g_draw;  // (the drawing thread's copy when the draws run there)
+     const VtxFmtLayout& l = vtxFmtLayout(s_bfmt);
+     float p0 = xff(XFR_PROJ), p1 = xff(XFR_PROJ + 1);
+-    bool ortho = g.xfReg[XFR_PROJ + 6] & 1;
+-    uint32_t defIdx = g.xfReg[XFR_MATIDX_A] & 63;
++    bool ortho = gd.xfReg[XFR_PROJ + 6] & 1;
++    uint32_t defIdx = gd.xfReg[XFR_MATIDX_A] & 63;
+     float lo = 1e30f, hi = -1e30f;
+     auto vertexAt = [](uint32_t v) -> const uint8_t* {  // the batch's v-th vertex: streamed ones, then arena runs
+         if (v < s_bcount) return s_bdata.data + size_t(v) * s_bstride;
+@@ -1940,7 +2372,7 @@ static void screenExtent(float sx, float cx, float* outLo, float* outHi) {
+         memcpy(pos, vx, 12);
+         uint32_t idx = (s_bfmt & VF_MTX) ? (vx[l.mtx] & 63) : defIdx;
+         float m[12];
+-        memcpy(m, &g.xfMem[idx * 4], 48);
++        memcpy(m, &gd.xfMem[idx * 4], 48);
+         float x = m[0] * pos[0] + m[1] * pos[1] + m[2] * pos[2] + m[3];
+         float X;
+         if (ortho) {
+@@ -1959,13 +2391,14 @@ static void screenExtent(float sx, float cx, float* outLo, float* outHi) {
+ 
+ // How the current batch's game coordinates map into the widened EFB.
+ static XMap drawXMap() {
++    const State& gd = *g_draw;  // (the drawing thread's copy when the draws run there)
+     XMap m;
+     if (s_efbW == EFB_W) return m;
+-    if (s_stretch2D && (g.xfReg[XFR_PROJ + 6] & 1)) {  // a fade or wipe: all of it across the frame
++    if (s_stretch2D && (gd.xfReg[XFR_PROJ + 6] & 1)) {  // a fade or wipe: all of it across the frame
+         m.a = s_wide;
+         return m;
+     }
+-    if (s_wide2D && (g.xfReg[XFR_PROJ + 6] & 1)) {  // laid out wide: the 4:3 scale, centred
++    if (s_wide2D && (gd.xfReg[XFR_PROJ + 6] & 1)) {  // laid out wide: the 4:3 scale, centred
+         m.b = float(s_ox);
+         return m;
+     }
+@@ -1975,7 +2408,7 @@ static XMap drawXMap() {
+         m.b = centredOffset(cx);
+         return m;
+     }
+-    if ((g.xfReg[XFR_PROJ + 6] & 1) == 0) {  // perspective
++    if ((gd.xfReg[XFR_PROJ + 6] & 1) == 0) {  // perspective
+         if (s_hud) {  // a 3D part of the HUD (the water tank): moved like the rest
+             float lo, hi;
+             screenExtent(sx, cx, &lo, &hi);
+@@ -1993,15 +2426,15 @@ static XMap drawXMap() {
+     // (untextured, a tiny utility texture, alpha only, or drawing screen
+     // copies back) are stretched
+     bool artwork = false;
+-    bool colour = (g.bp[BP_CMODE0] >> 3) & 1;  // colour update
+-    uint32_t gen = g.bp[BP_GENMODE];
++    bool colour = (gd.bp[BP_CMODE0] >> 3) & 1;  // colour update
++    uint32_t gen = gd.bp[BP_GENMODE];
+     uint32_t nst = ((gen >> 10) & 15) + 1;
+     for (uint32_t st = 0; colour && st < nst && !artwork; st++) {
+-        uint32_t ord = (g.bp[BP_TREF + (st >> 1)] >> ((st & 1) * 12)) & 0x3FF;
++        uint32_t ord = (gd.bp[BP_TREF + (st >> 1)] >> ((st & 1) * 12)) & 0x3FF;
+         if (!((ord >> 6) & 1)) continue;
+         int map = int(ord & 7);
+-        const uint8_t* ptr = g.texImage[map];
+-        uint32_t img0 = g.bp[bpTexReg(BP_TX_IMAGE0, map)];
++        const uint8_t* ptr = gd.texImage[map];
++        uint32_t img0 = gd.bp[bpTexReg(BP_TX_IMAGE0, map)];
+         uint32_t tw = (img0 & 0x3FF) + 1, th = ((img0 >> 10) & 0x3FF) + 1;
+         int cw, ch;
+         if (ptr && tw >= 32 && th >= 32 && !efbCopyLookup(ptr, &cw, &ch)) artwork = true;
+@@ -2021,42 +2454,249 @@ static void resetBatch() {
      s_barenaVerts = s_barenaIdx = 0;
  }
  
@@ -5509,8 +5732,9 @@ index 0ec1bf2..af458ea 100644
 +
 +#ifdef __vita__
 +static inline float xfMemF(uint32_t w) {
++    const State& gd = *g_draw;  // (the drawing thread's copy when the draws run there)
 +    float f;
-+    memcpy(&f, &g.xfMem[w], 4);
++    memcpy(&f, &gd.xfMem[w], 4);
 +    return f;
 +}
 +
@@ -5537,6 +5761,7 @@ index 0ec1bf2..af458ea 100644
 +// transform by that one matrix puts them where their own matrices would.
 +// Normals likewise with the normal matrices.
 +static void vitaCpuSkin(uint32_t to) {
++    const State& gd = *g_draw;  // (the drawing thread's copy when the draws run there)
 +    const VtxFmtLayout& l = vtxFmtLayout(s_bfmt);
 +    float d3[9], di[9], n3[9], ni[9];
 +    for (int r = 0; r < 3; r++)
@@ -5564,7 +5789,7 @@ index 0ec1bf2..af458ea 100644
 +        uint8_t* vx = s_bdata.data + size_t(v) * s_bstride;
 +        const uint32_t idx = vx[l.mtx] & 63;
 +        if (idx != last) {
-+            memcpy(m, &g.xfMem[idx * 4], 48);
++            memcpy(m, &gd.xfMem[idx * 4], 48);
 +            last = idx;
 +        }
 +        float p[3], q[3];
@@ -5586,6 +5811,7 @@ index 0ec1bf2..af458ea 100644
 +// A few histograms of the position matrix indices skinned draws use, for the
 +// log: which rows they name, and how many are not a matrix's first row.
 +static void vitaLogMtxIndices() {
++    const State& gd = *g_draw;  // (the drawing thread's copy when the draws run there)
 +    static uint32_t batches = 0, logs = 0;
 +    static uint32_t hist[64];
 +    if (logs >= 6) return;
@@ -5605,12 +5831,13 @@ index 0ec1bf2..af458ea 100644
 +        if (n < int(sizeof line) - 16) n += snprintf(line + n, sizeof line - n, " %d:%u", i, hist[i]);
 +    }
 +    fprintf(stderr, "[vita] skinned draws %u: matrix rows%s (not a first row: %u); default row %u\n", batches, line,
-+            odd, g.xfReg[XFR_MATIDX_A] & 63);
++            odd, gd.xfReg[XFR_MATIDX_A] & 63);
 +    memset(hist, 0, sizeof hist);
 +}
 +#endif
 +
  void flushBatch() {
++    const State& gd = *g_draw;  // (the drawing thread's copy when the draws run there)
      if ((!s_bidx.size && !s_barenaIdx) || !s_ready) {
          resetBatch();
          return;
@@ -5620,7 +5847,7 @@ index 0ec1bf2..af458ea 100644
 +    if (s_bfmt & VF_MTX) {
 +        vitaLogMtxIndices();
 +        if (!vitaGpuSkinning() && s_bcount) {
-+            uint32_t to = g.xfReg[XFR_MATIDX_A] & 63;
++            uint32_t to = gd.xfReg[XFR_MATIDX_A] & 63;
 +            if (sms_vita_gx_debug == 2) {  // a row other than the default, read per vertex
 +                const VtxFmtLayout& l = vtxFmtLayout(s_bfmt);
 +                for (uint32_t v = 0; v < s_bcount; v++) {
@@ -5676,11 +5903,19 @@ index 0ec1bf2..af458ea 100644
      // textures: every map referenced by an enabled TEV stage or an indirect stage
 -    float texW[8] = {0}, texH[8] = {0};
 -    uint32_t used = 0;
+-    uint32_t gen = g.bp[BP_GENMODE];
 +    ZoneTimer zTex(ZONE_FLUSH_TEXTURES);
-     uint32_t gen = g.bp[BP_GENMODE];
++    uint32_t gen = gd.bp[BP_GENMODE];
      uint32_t nst = ((gen >> 10) & 15) + 1, nind = (gen >> 16) & 7;
      for (uint32_t s = 0; s < nst; s++) {
-@@ -2048,8 +2658,25 @@ void flushBatch() {
+-        uint32_t ord = (g.bp[BP_TREF + (s >> 1)] >> ((s & 1) * 12)) & 0x3FF;
++        uint32_t ord = (gd.bp[BP_TREF + (s >> 1)] >> ((s & 1) * 12)) & 0x3FF;
+         if ((ord >> 6) & 1) used |= 1u << (ord & 7);
+     }
+-    for (uint32_t i = 0; i < nind && i < 4; i++) used |= 1u << ((g.bp[BP_RAS1_IREF] >> (6 * i)) & 7);
++    for (uint32_t i = 0; i < nind && i < 4; i++) used |= 1u << ((gd.bp[BP_RAS1_IREF] >> (6 * i)) & 7);
+     for (int m = 0; m < 8; m++) {
+         if (!(used & (1u << m))) continue;
          GxTimer tt(&s_texSeconds);
          bindTextureMap(m, &texW[m], &texH[m]);
      }
@@ -5704,9 +5939,10 @@ index 0ec1bf2..af458ea 100644
 +    }
 +    ZoneTimer zStream(ZONE_FLUSH_STREAM);
  
-     uint32_t matA = g.xfReg[XFR_MATIDX_A], matB = g.xfReg[XFR_MATIDX_B];
+-    uint32_t matA = g.xfReg[XFR_MATIDX_A], matB = g.xfReg[XFR_MATIDX_B];
++    uint32_t matA = gd.xfReg[XFR_MATIDX_A], matB = gd.xfReg[XFR_MATIDX_B];
      uint8_t defMtx[12] = {
-@@ -2057,6 +2684,9 @@ void flushBatch() {
+         uint8_t(matA & 63), uint8_t((matA >> 6) & 63), uint8_t((matA >> 12) & 63), uint8_t((matA >> 18) & 63),
          uint8_t((matA >> 24) & 63), uint8_t(matB & 63), uint8_t((matB >> 6) & 63), uint8_t((matB >> 12) & 63),
          uint8_t((matB >> 18) & 63), 0, 0, 0,
      };
@@ -5716,7 +5952,7 @@ index 0ec1bf2..af458ea 100644
      if (!(s_bfmt & VF_MTX)) {  // the batch's default matrix indices, as a constant attribute
          static uint32_t cur[3] = {~0u, ~0u, ~0u};
          uint32_t m[3];
-@@ -2066,39 +2696,121 @@ void flushBatch() {
+@@ -2066,39 +2706,121 @@ void flushBatch() {
              glVertexAttribI4ui(14, m[0], m[1], m[2], 0);
          }
      }
@@ -5753,16 +5989,16 @@ index 0ec1bf2..af458ea 100644
 +    if (s_xfDirty) zoneCount(ZONE_N_XFDIRTY);
 +#ifdef __vita__
 +    int xfPiece[kVitaXfSecs];
-+    if (s_xfDirty & (1u << kVitaXfSecPos)) memcpy(xfPos, &g.xfMem[0], sizeof xfPos);
++    if (s_xfDirty & (1u << kVitaXfSecPos)) memcpy(xfPos, &gd.xfMem[0], sizeof xfPos);
 +    if (s_xfDirty & (1u << kVitaXfSecNrm))
 +        for (int r = 0; r < kVitaXfNrmRows; r++) {  // xyz rows
-+            memcpy(xfNrm + r * 4, &g.xfMem[0x400 + r * 3], 12);
++            memcpy(xfNrm + r * 4, &gd.xfMem[0x400 + r * 3], 12);
 +            xfNrm[r * 4 + 3] = 0.0f;
 +        }
-+    if (s_xfDirty & (1u << kVitaXfSecPost)) memcpy(xfPost, &g.xfMem[0x500], sizeof xfPost);
++    if (s_xfDirty & (1u << kVitaXfSecPost)) memcpy(xfPost, &gd.xfMem[0x500], sizeof xfPost);
 +    if (s_xfDirty & (1u << kVitaXfSecLight))
 +        for (int l = 0; l < 8; l++) {
-+            const uint32_t* w = &g.xfMem[0x600 + l * 16];
++            const uint32_t* w = &gd.xfMem[0x600 + l * 16];
 +            float* o = xfLight + l * 5 * 4;
 +            o[0] = float((w[3] >> 24) & 255) / 255.0f;
 +            o[1] = float((w[3] >> 16) & 255) / 255.0f;
@@ -5786,10 +6022,14 @@ index 0ec1bf2..af458ea 100644
 +    s_xfDirty = 0;
 +#else
      if (s_xfDirty) {
-         memcpy(xfBlock, &g.xfMem[0], 256 * 4);
-         memcpy(xfBlock + 256, &g.xfMem[0x400], 96 * 4);
-         memcpy(xfBlock + 352, &g.xfMem[0x500], 256 * 4);
-         memcpy(xfBlock + 608, &g.xfMem[0x600], 128 * 4);
+-        memcpy(xfBlock, &g.xfMem[0], 256 * 4);
+-        memcpy(xfBlock + 256, &g.xfMem[0x400], 96 * 4);
+-        memcpy(xfBlock + 352, &g.xfMem[0x500], 256 * 4);
+-        memcpy(xfBlock + 608, &g.xfMem[0x600], 128 * 4);
++        memcpy(xfBlock, &gd.xfMem[0], 256 * 4);
++        memcpy(xfBlock + 256, &gd.xfMem[0x400], 96 * 4);
++        memcpy(xfBlock + 352, &gd.xfMem[0x500], 256 * 4);
++        memcpy(xfBlock + 608, &gd.xfMem[0x600], 128 * 4);
          pc[np++] = {xfBlock, sizeof(xfBlock), size_t(s_uboAlign), 0};
 -        s_xfDirty = false;
 +        s_xfDirty = 0;
@@ -5847,7 +6087,7 @@ index 0ec1bf2..af458ea 100644
      // The batch's index ranges in order: (VAO, byte offset of the indices, count, base vertex).
      struct Range {
          GLuint vao;
-@@ -2174,6 +2886,7 @@ void flushBatch() {
+@@ -2174,6 +2896,7 @@ void flushBatch() {
              i = j;
          }
      }
@@ -5855,7 +6095,7 @@ index 0ec1bf2..af458ea 100644
      s_stats.draws++;
      s_flushes++;
      s_drawGen++;
-@@ -2183,6 +2896,20 @@ void flushBatch() {
+@@ -2183,6 +2906,20 @@ void flushBatch() {
          hv.resize(s_bcount);
          for (uint32_t i = 0; i < s_bcount; i++) unpackVertex(s_bfmt, s_bdata.data + size_t(i) * s_bstride, defMtx, hv[i]);
          traceDraw(int(s_bclass), s_bcount, uint32_t(s_bidx.size), hv.data(), sp->id);
@@ -5863,7 +6103,7 @@ index 0ec1bf2..af458ea 100644
 +        bool fromCopy = false;
 +        for (int m = 0; m < 8; m++) {
 +            int cw = 0, chh = 0;
-+            if ((used & (1u << m)) && efbCopyLookup(g.texImage[m], &cw, &chh)) fromCopy = true;
++            if ((used & (1u << m)) && efbCopyLookup(gd.texImage[m], &cw, &chh)) fromCopy = true;
 +        }
 +        if (fromCopy) {
 +            static int n = 0;
@@ -5876,7 +6116,7 @@ index 0ec1bf2..af458ea 100644
      }
      resetBatch();
      if (traceFile()) {
-@@ -2247,6 +2974,23 @@ static void clearRect(int x0, int x1, int y, int h) {
+@@ -2247,6 +2984,23 @@ static void clearRect(int x0, int x1, int y, int h) {
      glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
  }
  
@@ -5900,7 +6140,7 @@ index 0ec1bf2..af458ea 100644
  // GXCopyTex stores into main memory on the hardware, and the game reads some
  // copies back on the CPU: Delfino's goop is cleaned by drawing into the EFB
  // and copying into the pollution texture, whose bytes TPollutionLayer::
-@@ -2257,10 +3001,113 @@ static bool copyWriteBackEnabled() {
+@@ -2257,10 +3011,113 @@ static bool copyWriteBackEnabled() {
      static int on = -1;
      if (on < 0) {
          const char* e = getenv("SMS_GX_COPY_WRITEBACK");
@@ -6014,7 +6254,7 @@ index 0ec1bf2..af458ea 100644
  
  // Stores a write-back's encoded bytes (n of them) at its destination.
  static void storeEncoded(const uint8_t* enc, const void* dest, uint32_t n) {
-@@ -2410,11 +3257,37 @@ static void resolveWriteBacks(bool all) {
+@@ -2410,11 +3267,37 @@ static void resolveWriteBacks(bool all) {
  
  // tw x th: the copy's size in texels as the game sees it.
  static void writeBackCopy(const void* dest, GLuint tex, int ow, int oh, int tw, int th, uint32_t layout) {
@@ -6053,7 +6293,7 @@ index 0ec1bf2..af458ea 100644
      const int rows = encodeCopy(tex, ow, oh, tw, th, layout, bytes);
      const uint32_t readBytes = uint32_t(rows) * 1024;
      if (!asyncReads() || copyVerify()) {
-@@ -2490,6 +3363,8 @@ static void prefetchWriteBacks() {
+@@ -2490,6 +3373,8 @@ static void prefetchWriteBacks() {
  }
  
  static void prefetchPeeks();
@@ -6062,7 +6302,7 @@ index 0ec1bf2..af458ea 100644
  static void copyEfb(uint32_t ctrl) {
      GxTimer timer;
      GxTimer tc(&s_copySeconds);
-@@ -2500,6 +3375,7 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2500,6 +3385,7 @@ static void copyEfb(uint32_t ctrl) {
      bool disp = (ctrl >> 14) & 1;
      bool clear = (ctrl >> 11) & 1;
      if (traceFile()) traceCopy(disp, x, y, w, h, dest, ctrl);
@@ -6070,7 +6310,7 @@ index 0ec1bf2..af458ea 100644
      // widescreen: a full-width copy takes the whole EFB, others the centred 4:3 part
      int gw = w;
      bool stretched = false;
-@@ -2536,6 +3412,10 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2536,6 +3422,10 @@ static void copyEfb(uint32_t ctrl) {
      glDisable(GL_CLIP_DISTANCE0 + 1);
      glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
  
@@ -6081,7 +6321,7 @@ index 0ec1bf2..af458ea 100644
      if (disp) {
          Xfb& xfb = s_xfbs[dest];
          const int y0 = scaled(y), sw = x1 - x0, sh = scaled(y + h) - y0;
-@@ -2548,10 +3428,30 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2548,10 +3438,30 @@ static void copyEfb(uint32_t ctrl) {
              xfb.w = sw;
              xfb.h = sh;
          }
@@ -6112,7 +6352,7 @@ index 0ec1bf2..af458ea 100644
          s_lastXfb = dest;
          s_stats.efbCopies++;
      } else {
-@@ -2575,13 +3475,22 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2575,13 +3485,22 @@ static void copyEfb(uint32_t ctrl) {
              glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, ow, oh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
              glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
              glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
@@ -6135,7 +6375,7 @@ index 0ec1bf2..af458ea 100644
          glViewport(0, 0, ow, oh);
          glUseProgram(s_copyProg);
          glActiveTexture(GL_TEXTURE1);
-@@ -2596,6 +3505,12 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2596,6 +3515,12 @@ static void copyEfb(uint32_t ctrl) {
          glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
          glBindVertexArray(s_vao);
          s_stats.efbCopies++;
@@ -6148,7 +6388,7 @@ index 0ec1bf2..af458ea 100644
          writeBackCopy(dest, tex, ow, oh, tw, th, copyLayout(fmt, zcopy));
      }
      if (clear) clearRect(x0, x1, y, h);
-@@ -2614,9 +3529,45 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2614,9 +3539,45 @@ static void copyEfb(uint32_t ctrl) {
      }
  }
  
@@ -6194,7 +6434,7 @@ index 0ec1bf2..af458ea 100644
      glcInvalidate();  // copies, clears and write-backs set GL state directly
      pixMetricPause();
      struct Resume { ~Resume() { pixMetricResume(); } } resume;
-@@ -2624,7 +3575,11 @@ void executeCopy(uint32_t ctrl) {
+@@ -2624,7 +3585,11 @@ void executeCopy(uint32_t ctrl) {
      bool disp = (ctrl >> 14) & 1;
      copyEfb(ctrl);
      // presenting (the hook) is timed apart from sms_gx: GXPC_GetTimes
@@ -6207,7 +6447,7 @@ index 0ec1bf2..af458ea 100644
      if (disp && glt::active()) {  // the frame is shown: the GL thread reads its results (see gx_glthread.h)
          prefetchWriteBacks();
          prefetchPeeks();
-@@ -2651,6 +3606,7 @@ void GXPC_PrefetchResource(const void* data, uint32_t size, const char* name) {
+@@ -2651,6 +3616,7 @@ void GXPC_PrefetchResource(const void* data, uint32_t size, const char* name) {
  }
  
  void GXPC_PreloadTextures(void) {
@@ -6215,7 +6455,7 @@ index 0ec1bf2..af458ea 100644
      if (!s_ready) return;
      flushBatch();
      glcInvalidate();
-@@ -2658,6 +3614,7 @@ void GXPC_PreloadTextures(void) {
+@@ -2658,6 +3624,7 @@ void GXPC_PreloadTextures(void) {
  }
  
  void GXPC_PrepareStage(int stage) {
@@ -6223,7 +6463,7 @@ index 0ec1bf2..af458ea 100644
      if (!s_ready) return;
      flushBatch();
      glcInvalidate();
-@@ -2666,6 +3623,7 @@ void GXPC_PrepareStage(int stage) {
+@@ -2666,6 +3633,7 @@ void GXPC_PrepareStage(int stage) {
  }
  
  void GXPC_Shutdown(void) {
@@ -6231,7 +6471,7 @@ index 0ec1bf2..af458ea 100644
      if (!s_ready) return;
      textureShutdown();
      shaderShutdown();
-@@ -2685,6 +3643,13 @@ void GXPC_Shutdown(void) {
+@@ -2685,6 +3653,13 @@ void GXPC_Shutdown(void) {
  
  void GXPC_InvalidateRange(const void* p, uint32_t size) {
      memoryWritten(p, size);
@@ -6245,7 +6485,7 @@ index 0ec1bf2..af458ea 100644
      if (copyWriteBackEnabled()) textureCpuWrote(p, size);
      else textureInvalidateRange(p, size);
  }
-@@ -2797,6 +3762,20 @@ static GLuint peekSource(bool depth) {
+@@ -2797,6 +3772,20 @@ static GLuint peekSource(bool depth) {
  
  // Returns the raw texel: RGBA bytes packed little-endian, or the 32-bit depth.
  static uint32_t peekRaw(int x, int y, bool depth) {
@@ -6266,7 +6506,7 @@ index 0ec1bf2..af458ea 100644
      if (s_efbW != EFB_W && x >= 0) x = int((float(x) + 0.5f) * s_wide);  // the game camera's coordinates: stretched
      flushBatch();
      glcInvalidate();
-@@ -2911,6 +3890,7 @@ void GXPC_EndPresent(void) {
+@@ -2911,6 +3900,7 @@ void GXPC_EndPresent(void) {
  }
  
  void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
@@ -6274,7 +6514,7 @@ index 0ec1bf2..af458ea 100644
      flushBatch();
      glcInvalidate();
      *w = scaled(s_efbW);
-@@ -2922,6 +3902,7 @@ void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
+@@ -2922,6 +3912,7 @@ void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
  }
  
  int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
@@ -6282,7 +6522,7 @@ index 0ec1bf2..af458ea 100644
      flushBatch();
      glcInvalidate();
      if (!xfb) xfb = s_lastXfb;
-@@ -2930,11 +3911,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
+@@ -2930,11 +3921,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
      *w = it->second.w;
      *h = it->second.h;
      if (!rgba) return 1;
@@ -6304,7 +6544,7 @@ index 0ec1bf2..af458ea 100644
      return 1;
  }
  
-@@ -2944,7 +3935,22 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
+@@ -2944,7 +3945,22 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
      out->textureUploads = g_statTexUploads;
  }
  
@@ -6327,7 +6567,7 @@ index 0ec1bf2..af458ea 100644
      if (!s_hudEdges || s_hud == (on != 0)) return;
      flushBatch();
      s_hud = on != 0;
-@@ -2968,24 +3974,29 @@ static void hudReanchor() {
+@@ -2968,24 +3984,29 @@ static void hudReanchor() {
  }
  
  void GXPC_HudPaneBegin(float x1, float x2) {
@@ -6357,7 +6597,7 @@ index 0ec1bf2..af458ea 100644
      if (s_efbW == EFB_W || s_wide2D == (on != 0)) return;
      flushBatch();
      s_wide2D = on != 0;
-@@ -2997,6 +4008,9 @@ void GXPC_SetWidescreen(float widthOver43) {
+@@ -2997,6 +4018,9 @@ void GXPC_SetWidescreen(float widthOver43) {
  }
  float GXPC_GetWidescreen(void) { return s_wide; }
  
@@ -6367,7 +6607,7 @@ index 0ec1bf2..af458ea 100644
  double GXPC_GxSeconds(void) { return s_gxSeconds + g_decodeSeconds; }
  
  void GXPC_GetTimes(GXPCTimes* out) {
-@@ -3020,11 +4034,48 @@ void GXPC_GetTimes(GXPCTimes* out) {
+@@ -3020,11 +4044,48 @@ void GXPC_GetTimes(GXPCTimes* out) {
  }
  
  void GXPC_SetDetailedTimers(int on) { g_gxStats = on || statsEnv(); }
@@ -6416,7 +6656,7 @@ index 0ec1bf2..af458ea 100644
  
  }  // extern "C"
  
-@@ -3059,8 +4110,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
+@@ -3059,8 +4120,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
      }
  }
  
@@ -6528,7 +6768,7 @@ index 857db8f..b34d5e4 100644
  }  // namespace gx
 +#endif
 diff --git a/platform/gx/src/gx_shader.cpp b/platform/gx/src/gx_shader.cpp
-index 4c90bee..ad825a6 100644
+index 4c90bee..bcff626 100644
 --- a/platform/gx/src/gx_shader.cpp
 +++ b/platform/gx/src/gx_shader.cpp
 @@ -7,6 +7,7 @@
@@ -6549,26 +6789,85 @@ index 4c90bee..ad825a6 100644
      if (s_earlyFragmentTests >= 0) return s_earlyFragmentTests != 0;
      s_earlyFragmentTests = 0;
      GLint n = 0;
-@@ -99,9 +103,18 @@ static void buildKey(ShaderKey& k) {
-     k.iref = k.numInd ? g.bp[BP_RAS1_IREF] & 0xFFFFFF : 0;
-     k.alphaFunc = (g.bp[BP_ALPHACOMPARE] >> 16) & 0xFF;
+@@ -62,46 +66,57 @@ bool shaderHasEarlyFragmentTests() {
+ // count occlusion-query samples before the alpha test's discard, and the
+ // pollution counters read pixel metrics with ReInitializeGX's early Z left on.
+ bool earlyZWritesRejected() {
+-    uint32_t alphaFunc = (g.bp[BP_ALPHACOMPARE] >> 16) & 0xFF;
+-    return (g.bp[BP_PE_CONTROL] & (1 << 6)) && (g.bp[BP_ZMODE] & 0x11) == 0x11 && alphaFunc != 0x3F &&
++    const State& gd = *g_draw;  // (the drawing thread's copy when the draws run there)
++    uint32_t alphaFunc = (gd.bp[BP_ALPHACOMPARE] >> 16) & 0xFF;
++    return (gd.bp[BP_PE_CONTROL] & (1 << 6)) && (gd.bp[BP_ZMODE] & 0x11) == 0x11 && alphaFunc != 0x3F &&
+            alphaFunc != 0x7F;
+ }
+ 
+ static void buildKey(ShaderKey& k) {
++    const State& gd = *g_draw;  // (the drawing thread's copy when the draws run there)
+     memset(&k, 0, sizeof(k));
+-    k.numTexGens = g.xfReg[XFR_NUMTEXGENS] & 15;
++    k.numTexGens = gd.xfReg[XFR_NUMTEXGENS] & 15;
+     if (k.numTexGens > 8) k.numTexGens = 8;
+-    k.numChans = g.xfReg[XFR_NUMCHANS] & 3;
+-    k.dualTex = g.xfReg[XFR_DUALTEX] & 1;
+-    k.clip = g.xfReg[0x05] == 0;
++    k.numChans = gd.xfReg[XFR_NUMCHANS] & 3;
++    k.dualTex = gd.xfReg[XFR_DUALTEX] & 1;
++    k.clip = gd.xfReg[0x05] == 0;
+     for (uint32_t i = 0; i < k.numTexGens; i++) {
+-        k.texgen[i] = g.xfReg[XFR_TEXGEN + i];
+-        if (k.dualTex) k.post[i] = g.xfReg[XFR_POSTTEX + i] & 0x13F;
++        k.texgen[i] = gd.xfReg[XFR_TEXGEN + i];
++        if (k.dualTex) k.post[i] = gd.xfReg[XFR_POSTTEX + i] & 0x13F;
+     }
+     for (uint32_t i = 0; i < 2; i++) {
+-        k.chan[i] = g.xfReg[XFR_COLOR0CTRL + i] & 0x7FFF;
+-        k.chan[2 + i] = g.xfReg[XFR_ALPHA0CTRL + i] & 0x7FFF;
++        k.chan[i] = gd.xfReg[XFR_COLOR0CTRL + i] & 0x7FFF;
++        k.chan[2 + i] = gd.xfReg[XFR_ALPHA0CTRL + i] & 0x7FFF;
+     }
+-    uint32_t gen = g.bp[BP_GENMODE];
++    uint32_t gen = gd.bp[BP_GENMODE];
+     k.numStages = ((gen >> 10) & 15) + 1;
+     k.numInd = (gen >> 16) & 7;
+     if (k.numInd > 4) k.numInd = 4;
+     for (uint32_t s = 0; s < k.numStages; s++) {
+-        k.colorEnv[s] = g.bp[BP_TEV_COLOR_ENV + 2 * s] & 0xFFFFFF;
+-        k.alphaEnv[s] = g.bp[BP_TEV_COLOR_ENV + 2 * s + 1] & 0xFFFFFF;
+-        k.order[s] = (g.bp[BP_TREF + (s >> 1)] >> ((s & 1) * 12)) & 0x3FF;
+-        uint32_t ks = g.bp[BP_TEV_KSEL + (s >> 1)];
++        k.colorEnv[s] = gd.bp[BP_TEV_COLOR_ENV + 2 * s] & 0xFFFFFF;
++        k.alphaEnv[s] = gd.bp[BP_TEV_COLOR_ENV + 2 * s + 1] & 0xFFFFFF;
++        k.order[s] = (gd.bp[BP_TREF + (s >> 1)] >> ((s & 1) * 12)) & 0x3FF;
++        uint32_t ks = gd.bp[BP_TEV_KSEL + (s >> 1)];
+         k.ksel[s] = (s & 1) ? ((ks >> 14) & 0x3FF) : ((ks >> 4) & 0x3FF);
+-        k.ind[s] = k.numInd ? (g.bp[BP_IND_CMD + s] & 0x1FFFFF) : 0;
++        k.ind[s] = k.numInd ? (gd.bp[BP_IND_CMD + s] & 0x1FFFFF) : 0;
+     }
+     for (int t = 0; t < 4; t++)
+-        k.swap[t] = (g.bp[BP_TEV_KSEL + 2 * t] & 15) | (g.bp[BP_TEV_KSEL + 2 * t + 1] & 15) << 4;
+-    k.iref = k.numInd ? g.bp[BP_RAS1_IREF] & 0xFFFFFF : 0;
+-    k.alphaFunc = (g.bp[BP_ALPHACOMPARE] >> 16) & 0xFF;
++        k.swap[t] = (gd.bp[BP_TEV_KSEL + 2 * t] & 15) | (gd.bp[BP_TEV_KSEL + 2 * t + 1] & 15) << 4;
++    k.iref = k.numInd ? gd.bp[BP_RAS1_IREF] & 0xFFFFFF : 0;
++    k.alphaFunc = (gd.bp[BP_ALPHACOMPARE] >> 16) & 0xFF;
      k.earlyZ = earlyZWritesRejected() && shaderHasEarlyFragmentTests();
+-    k.fogType = (g.bp[BP_FOG3] >> 21) & 7;
 +#ifdef __vita__
 +    // The Vita has no early-test variant (earlyZ is never set), so the field
 +    // carries GXSetDstAlpha instead (0x100). GL does that with a constant
 +    // blend factor, which the Vita's GPU lacks; the fragment shader outputs
 +    // the constant, a uniform (u_dstalpha: the value changes from frame to
 +    // frame in fades, so it is not baked into the program).
-+    if (((g.bp[BP_CMODE1] >> 8) & 1) && (g.bp[BP_PE_CONTROL] & 7) == 1) k.earlyZ = 0x100;
++    if (((gd.bp[BP_CMODE1] >> 8) & 1) && (gd.bp[BP_PE_CONTROL] & 7) == 1) k.earlyZ = 0x100;
 +#endif
-     k.fogType = (g.bp[BP_FOG3] >> 21) & 7;
++    k.fogType = (gd.bp[BP_FOG3] >> 21) & 7;
  }
  
 +#ifndef __vita__
  // ------------------------------------------------------------------ vertex shader
  static const char* kVsHeader = R"(#version 330 core
  layout(std140) uniform XFBlock { uvec4 xf[184]; };
-@@ -278,7 +291,10 @@ static std::string genVS(const ShaderKey& k) {
+@@ -278,7 +293,10 @@ static std::string genVS(const ShaderKey& k) {
      return s;
  }
  
@@ -6579,7 +6878,7 @@ index 4c90bee..ad825a6 100644
  static const char* kFsHeader = R"(#version 330 core
  in vec4 v_c0; in vec4 v_c1;
  in vec3 v_tc0; in vec3 v_tc1; in vec3 v_tc2; in vec3 v_tc3;
-@@ -298,11 +314,14 @@ vec2 proj(vec3 t) { return t.xy / (t.z == 0.0 ? 1.0 : t.z); }
+@@ -298,11 +316,14 @@ vec2 proj(vec3 t) { return t.xy / (t.z == 0.0 ? 1.0 : t.z); }
  ivec3 lerp3(ivec3 a, ivec3 b, ivec3 c) { ivec3 c2 = c + (c >> 7); return (a * (256 - c2) + b * c2 + 128) >> 8; }
  int lerp1(int a, int b, int c) { int c2 = c + (c >> 7); return (a * (256 - c2) + b * c2 + 128) >> 8; }
  )";
@@ -6594,15 +6893,26 @@ index 4c90bee..ad825a6 100644
  static const char* kRegName[4] = {"cprev", "creg0", "creg1", "creg2"};
  
  static std::string konstExpr(uint32_t sel, bool alpha) {
-@@ -334,6 +353,7 @@ static std::string swizzle(uint32_t swap) {
+@@ -334,7 +355,9 @@ static std::string swizzle(uint32_t swap) {
      return s;
  }
  
 +#ifndef __vita__
  static std::string genFS(const ShaderKey& k) {
++    const State& gd = *g_draw;  // (the drawing thread's copy when the draws run there)
      std::string s = kFsHeader;
      if (k.earlyZ) {
-@@ -546,6 +566,10 @@ static std::string genFS(const ShaderKey& k) {
+         s.insert(s.find('\n') + 1, "#extension GL_ARB_shader_image_load_store : require\nlayout(early_fragment_tests) in;\n");
+@@ -349,7 +372,7 @@ static std::string genFS(const ShaderKey& k) {
+     // indirect texture lookups
+     for (uint32_t i = 0; i < k.numInd; i++) {
+         uint32_t map = (k.iref >> (6 * i)) & 7, coord = (k.iref >> (6 * i + 3)) & 7;
+-        uint32_t ss = (g.bp[i < 2 ? BP_RAS1_SS0 : BP_RAS1_SS1] >> ((i & 1) * 8)) & 0xFF;
++        uint32_t ss = (gd.bp[i < 2 ? BP_RAS1_SS0 : BP_RAS1_SS1] >> ((i & 1) * 8)) & 0xFF;
+         snprintf(buf, sizeof buf,
+                  "  ivec3 ind%u = texi(texture(u_tex[%u], proj(v_tc%u) / vec2(%d.0, %d.0))).abg;\n", i, map, coord,
+                  1 << (ss & 15), 1 << ((ss >> 4) & 15));
+@@ -546,6 +569,10 @@ static std::string genFS(const ShaderKey& k) {
      return s;
  }
  
@@ -6613,7 +6923,7 @@ index 4c90bee..ad825a6 100644
  // ------------------------------------------------------------------ compile / cache
  static GLuint compile(GLenum type, const std::string& src) {
      GLuint sh = glCreateShader(type);
-@@ -557,7 +581,9 @@ static GLuint compile(GLenum type, const std::string& src) {
+@@ -557,7 +584,9 @@ static GLuint compile(GLenum type, const std::string& src) {
      if (!ok) {
          char log[4096];
          glGetShaderInfoLog(sh, sizeof log, nullptr, log);
@@ -6624,7 +6934,7 @@ index 4c90bee..ad825a6 100644
      }
      return sh;
  }
-@@ -577,10 +603,17 @@ static ProgramKey s_lastKey;
+@@ -577,10 +606,17 @@ static ProgramKey s_lastKey;
  static const ShaderProgram* s_lastProgram = nullptr;
  
  static void bindAttributes(GLuint p) {
@@ -6642,7 +6952,7 @@ index 4c90bee..ad825a6 100644
  }
  
  // A linked program's fixed bindings and uniform locations (on the GL thread).
-@@ -589,15 +622,42 @@ static void bindAttributes(GLuint p) {
+@@ -589,15 +625,42 @@ static void bindAttributes(GLuint p) {
  static void setupProgram(GLuint p, ShaderProgram& sp, bool aside = false) {
      sp.prog = p;
      sp.uc.init = false;
@@ -6685,7 +6995,7 @@ index 4c90bee..ad825a6 100644
      sp.uTevReg = glGetUniformLocation(p, "u_tevreg");
      sp.uKonst = glGetUniformLocation(p, "u_konst");
      sp.uTexScale = glGetUniformLocation(p, "u_texscale");
-@@ -611,7 +671,11 @@ static void setupProgram(GLuint p, ShaderProgram& sp, bool aside = false) {
+@@ -611,7 +674,11 @@ static void setupProgram(GLuint p, ShaderProgram& sp, bool aside = false) {
      sp.uViewport = glGetUniformLocation(p, "u_vp");
      sp.uAmbMat = glGetUniformLocation(p, "u_chan");
      sp.uLineWidth = glGetUniformLocation(p, "u_linewidth");
@@ -6697,7 +7007,7 @@ index 4c90bee..ad825a6 100644
      if (aside) glUseProgram(GLuint(bound));
  }
  
-@@ -858,6 +922,17 @@ static void warmFinish(WarmJob* j) {  // GL thread
+@@ -858,6 +925,17 @@ static void warmFinish(WarmJob* j) {  // GL thread
          char log[4096];
          glGetProgramInfoLog(j->prog, sizeof log, nullptr, log);
          logmsg("shader warm-up: program link failed: %s", log);
@@ -6715,7 +7025,7 @@ index 4c90bee..ad825a6 100644
          glDeleteProgram(j->prog);
      }
      glDeleteShader(j->v);
-@@ -1010,7 +1085,13 @@ void shaderPrepareStage(int stage) {
+@@ -1010,7 +1088,13 @@ void shaderPrepareStage(int stage) {
              if (!s_programs.count(s_warmKeys[i])) warmPost(s_warmKeys[i]);
      finish();
      const uint32_t own = s_warmMade - before;
@@ -6729,7 +7039,7 @@ index 4c90bee..ad825a6 100644
      const int batch = s_parallel ? 32 : 1;
      while (s_warmNext < s_warmKeys.size() && elapsed() < budget) {
          for (int n = 0; n < batch && s_warmNext < s_warmKeys.size();) {
-@@ -1109,7 +1190,22 @@ static const ShaderProgram* lineProgram(const ProgramKey& key) {
+@@ -1109,15 +1193,35 @@ static const ShaderProgram* lineProgram(const ProgramKey& key) {
      return &(s_linePrograms[key] = sp);
  }
  
@@ -6749,13 +7059,16 @@ index 4c90bee..ad825a6 100644
 +    return sp;
 +}
 +static const ShaderProgram* shaderForStateSlow(bool depthOnly, bool lines) {
++    const State& gd = *g_draw;  // (the drawing thread's copy when the draws run there)
      if (s_cacheState < 0) shaderSetup();
      ProgramKey key;
      ShaderKey& k = key.k;
-@@ -1117,7 +1213,11 @@ const ShaderProgram* shaderForCurrentState(bool depthOnly, bool lines) {
+     buildKey(k);
      k.depthOnly = depthOnly;
-     key.indScale[0] = k.numInd ? g.bp[BP_RAS1_SS0] : 0;
-     key.indScale[1] = k.numInd ? g.bp[BP_RAS1_SS0 + 1] : 0;
+-    key.indScale[0] = k.numInd ? g.bp[BP_RAS1_SS0] : 0;
+-    key.indScale[1] = k.numInd ? g.bp[BP_RAS1_SS0 + 1] : 0;
++    key.indScale[0] = k.numInd ? gd.bp[BP_RAS1_SS0] : 0;
++    key.indScale[1] = k.numInd ? gd.bp[BP_RAS1_SS0 + 1] : 0;
 +#ifndef __vita__
      if (lines) return lineProgram(key);
 +#else
@@ -6766,10 +7079,10 @@ index 4c90bee..ad825a6 100644
      recordKey(key);
 diff --git a/platform/gx/src/gx_shader_vita.inc b/platform/gx/src/gx_shader_vita.inc
 new file mode 100644
-index 0000000..4ea0fe9
+index 0000000..a8a0566
 --- /dev/null
 +++ b/platform/gx/src/gx_shader_vita.inc
-@@ -0,0 +1,601 @@
+@@ -0,0 +1,602 @@
 +// The PS Vita's shader generator (included by gx_shader.cpp on __vita__): the
 +// same XF/BP state as the GLSL one turned into Cg for vitaGL, which compiles
 +// it with the Vita's own shader compiler.
@@ -7139,6 +7452,7 @@ index 0000000..4ea0fe9
 +    return s;
 +}
 +static std::string genFSBody(const ShaderKey& k) {
++    const State& gd = *g_draw;  // (the drawing thread's copy when the draws run there)
 +    const VitaUse use = vitaUse(k);
 +    const int fast = vitaFastShading();
 +    std::string s = fast == 2 ? kVitaFsTypesHalf : kVitaFsTypesFloat;
@@ -7169,7 +7483,7 @@ index 0000000..4ea0fe9
 +    // indirect texture lookups
 +    for (uint32_t i = 0; i < k.numInd; i++) {
 +        uint32_t map = (k.iref >> (6 * i)) & 7, coord = (k.iref >> (6 * i + 3)) & 7;
-+        uint32_t ss = (g.bp[i < 2 ? BP_RAS1_SS0 : BP_RAS1_SS1] >> ((i & 1) * 8)) & 0xFF;
++        uint32_t ss = (gd.bp[i < 2 ? BP_RAS1_SS0 : BP_RAS1_SS1] >> ((i & 1) * 8)) & 0xFF;
 +        s += strf("  float3 ind%u = float3(texi(tex2D(u_tex%u, projc(v_tc%u) / float2(%d.0, %d.0))).abg);\n", i, map, coord,
 +                  1 << (ss & 15), 1 << ((ss >> 4) & 15));
 +    }
@@ -7372,7 +7686,7 @@ index 0000000..4ea0fe9
 +    return s;
 +}
 diff --git a/platform/gx/src/gx_texture.cpp b/platform/gx/src/gx_texture.cpp
-index 871d672..e936c6d 100644
+index 871d672..a0a1b8b 100644
 --- a/platform/gx/src/gx_texture.cpp
 +++ b/platform/gx/src/gx_texture.cpp
 @@ -11,6 +11,9 @@
@@ -7495,7 +7809,7 @@ index 871d672..e936c6d 100644
          if (hires > 0) maxLod += float(hires);  // minLod stays: up close, the pack's sharper levels
      }
      const bool effectMips = arbitraryMips && levels > 1 && mip != 0;
-@@ -631,7 +671,170 @@ static GLuint overrideTexture(const uint8_t* ptr, int map, uint32_t w, uint64_t
+@@ -631,14 +671,179 @@ static GLuint overrideTexture(const uint8_t* ptr, int map, uint32_t w, uint64_t
      return o.tex;
  }
  
@@ -7517,9 +7831,10 @@ index 871d672..e936c6d 100644
 +static TexEntry* s_fullEntry;  // set by bindTextureMapFull when it bound a plain cached texture
 +
  unsigned bindTextureMap(int map, float* outW, float* outH) {
-+    const uint32_t mode0 = g.bp[bpTexReg(BP_TX_MODE0, map)], mode1 = g.bp[bpTexReg(BP_TX_MODE1, map)],
-+                   img0 = g.bp[bpTexReg(BP_TX_IMAGE0, map)];
-+    const uint8_t* ptr = g.texImage[map];
++    const State& gd = *g_draw;  // (the drawing thread's copy when the draws run there)
++    const uint32_t mode0 = gd.bp[bpTexReg(BP_TX_MODE0, map)], mode1 = gd.bp[bpTexReg(BP_TX_MODE1, map)],
++                   img0 = gd.bp[bpTexReg(BP_TX_IMAGE0, map)];
++    const uint8_t* ptr = gd.texImage[map];
 +    BindMemo& m = s_bindMemo[map];
 +    bool memo = m.valid && m.epoch == s_texEpoch && m.ptr == ptr && m.mode0 == mode0 && m.mode1 == mode1 &&
 +                m.img0 == img0 && s_deadCopyTex.empty();
@@ -7662,11 +7977,33 @@ index 871d672..e936c6d 100644
 +#endif
 +
 +static unsigned bindTextureMapFull(int map, float* outW, float* outH) {
++    const State& gd = *g_draw;  // (the drawing thread's copy when the draws run there)
 +    zoneCount(ZONE_N_TEX_FULL_BINDS);
      drainDeletedCopies();
-     uint32_t mode0 = g.bp[bpTexReg(BP_TX_MODE0, map)];
-     uint32_t mode1 = g.bp[bpTexReg(BP_TX_MODE1, map)];
-@@ -691,6 +894,9 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+-    uint32_t mode0 = g.bp[bpTexReg(BP_TX_MODE0, map)];
+-    uint32_t mode1 = g.bp[bpTexReg(BP_TX_MODE1, map)];
+-    uint32_t img0 = g.bp[bpTexReg(BP_TX_IMAGE0, map)];
+-    uint32_t tlutReg = g.bp[bpTexReg(BP_TX_TLUT, map)];
++    uint32_t mode0 = gd.bp[bpTexReg(BP_TX_MODE0, map)];
++    uint32_t mode1 = gd.bp[bpTexReg(BP_TX_MODE1, map)];
++    uint32_t img0 = gd.bp[bpTexReg(BP_TX_IMAGE0, map)];
++    uint32_t tlutReg = gd.bp[bpTexReg(BP_TX_TLUT, map)];
+     uint32_t w = (img0 & 0x3FF) + 1, h = ((img0 >> 10) & 0x3FF) + 1, fmt = (img0 >> 20) & 15;
+-    const uint8_t* ptr = g.texImage[map];
++    const uint8_t* ptr = gd.texImage[map];
+     *outW = float(w);
+     *outH = float(h);
+ 
+@@ -672,7 +877,7 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+     }
+     bool ci = fmt == 8 || fmt == 9 || fmt == 10;
+     TexKey key{ptr, fmt, w, h, levels, ci ? (tlutReg & 0x3FF) : 0, ci ? ((tlutReg >> 10) & 3) : 0};
+-    const uint8_t* tlut = ci ? g.tlutMem + ((tlutReg & 0x3FF) << 9) : nullptr;
++    const uint8_t* tlut = ci ? gd.tlutMem + ((tlutReg & 0x3FF) << 9) : nullptr;
+     uint32_t tlutBytes = fmt == 8 ? 32 : fmt == 9 ? 512 : 0x8000;
+     if (tlut && ((tlutReg & 0x3FF) << 9) + tlutBytes > TMEM_TLUT_SIZE) tlutBytes = TMEM_TLUT_SIZE - ((tlutReg & 0x3FF) << 9);
+ 
+@@ -691,6 +896,9 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
          glGenTextures(1, &e.tex);
          upload = true;
          s_ranges.emplace_back(reinterpret_cast<uintptr_t>(ptr), &e);
@@ -7676,7 +8013,7 @@ index 871d672..e936c6d 100644
          s_rangesSorted = false;
          if (total > s_maxBytes) s_maxBytes = total;
      }
-@@ -701,11 +907,13 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -701,11 +909,13 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
      if (e.checkedGen != s_gen && e.checkedGen != 0 && !upload && trustWriteStamps() && !e.hashAlways &&
          e.bytes == total && unwrittenSince(ptr, total, e.checkedClock)) {
          unwritten = true;
@@ -7690,7 +8027,7 @@ index 871d672..e936c6d 100644
          e.checkedClock = writeClock();
          e.checkedFrame = g_displayFrames;
          uint64_t dh = hashBytes(ptr, total);
-@@ -734,6 +942,11 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -734,6 +944,11 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
              logmsg("texture %p %s%s", static_cast<const void*>(ptr), n.c_str(), e.hires.empty() ? "" : " (replaced)");
          }
      }
@@ -7702,7 +8039,7 @@ index 871d672..e936c6d 100644
      if (upload) {
          glcActiveUnit(map);  // the upload targets the active unit's texture
          g_statTexUploads++;
-@@ -743,11 +956,41 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -743,11 +958,41 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
          uint32_t pw = w, ph = h;
          float mipDiff = 0.0f;
          std::vector<float> coverage;  // for the replacement's levels (hiresNoteOriginal)
@@ -7745,7 +8082,7 @@ index 871d672..e936c6d 100644
              if (!e.hires.empty()) coverage.push_back(alphaCoverage(s_decodeBuf.data(), size_t(lw) * lh));
              if (l > 0) mipDiff += mipLevelDiff(s_prevLevelBuf.data(), pw, ph, s_decodeBuf.data(), lw, lh);
              s_prevLevelBuf.swap(s_decodeBuf);
-@@ -757,6 +1000,29 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -757,6 +1002,29 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
              lw = lw > 1 ? lw / 2 : 1;
              lh = lh > 1 ? lh / 2 : 1;
          }
@@ -7775,7 +8112,7 @@ index 871d672..e936c6d 100644
          e.arbitraryMips = levels > 1 && mipDiff / float(levels - 1) > kArbitraryMipThreshold;
          hiresNoteOriginal(e.hires, std::move(coverage));
          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-@@ -787,12 +1053,14 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
+@@ -787,12 +1055,14 @@ unsigned bindTextureMap(int map, float* outW, float* outH) {
          }
      }
      glcBindSampler(map, samplerFor(mode0, mode1, levels, -1, e.arbitraryMips));
@@ -7790,7 +8127,7 @@ index 871d672..e936c6d 100644
      if (!data) return;
      std::lock_guard<std::mutex> hold(gx::s_overrideMu);
      auto it = gx::s_overrides.find(data);
-@@ -815,9 +1083,22 @@ extern "C" void GXPC_SetTextureOverride(const void* data, size_t bytes, const ui
+@@ -815,9 +1085,22 @@ extern "C" void GXPC_SetTextureOverride(const void* data, size_t bytes, const ui
  }
  
  extern "C" void GXPC_ClearTextureOverrides(void) {
