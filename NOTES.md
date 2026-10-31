@@ -1139,3 +1139,9 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   setters, arena writes (bind and map there). Packet replay is off with it.
   Started at the render thread's first flush once the GL thread runs (the
   GL thread idle: g copied whole).
+- First DRAW THREAD run (b38e151): the GL thread ran (5% busy) but the
+  split never started (no "DRAW THREAD" line): splitMaybeStart also asked
+  dcOnRenderThread(), whose pthread_equal(pthread_self(), s_thread) seems
+  never to match on the Vita. Dropped (the game's thread only flushes there
+  after dcSync, a safe moment too). Plain build (DRAW THREAD off) unchanged:
+  statue ~15.9, Gelato ~15.4, nothing out of place.
