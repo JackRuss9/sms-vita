@@ -1201,3 +1201,12 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   (scalar NEON model on x86; denormals aside, which NEON flushes).
 - New perf stages "(GX reinit)" and "(set light)" (decomp patch
   zzzzzzzz-vita-9C): their time and calls per frame.
+- NEON MATRICES test (05102e8, 100%, DRAW THREAD on, zones off): statue
+  17.4-18.1 fps on, 17.4-18.2 off; Gelato 17.6-18.4 on, 17.4-18.3 off: no
+  measurable change (the matrix routines are a small share in the normal
+  build). It stays on (same results, bit for bit). Gelato is now ~18 (17.0
+  in the run before).
+- (GX reinit) 2.4-2.6 ms a frame in ~30 calls (~83 us each), (set light)
+  2.8-3.0 ms in ~18 calls (it holds 18 of the 30 reinits): ~5% of the
+  game's thread, sound turns inside them included. Now both are timed
+  without the sound's turns when those are timed (SMS_GX_ZONES=1).

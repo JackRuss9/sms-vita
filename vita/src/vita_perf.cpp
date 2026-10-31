@@ -140,7 +140,8 @@ const char* const kStages[] = {"hits",   "move",   "unk30", "movement", "anim", 
                                // the part of "(irq turns)" inside "(J3D draw)"
                                "(irq in J3D draw)",
                                // ReInitializeGX and TLightCommon::setLight (decomp-patches
-                               // zzzzzzzz-vita-9C; the second holds a call of the first)
+                               // zzzzzzzz-vita-9C; the second holds a call of the first),
+                               // without the sound's turns inside them when those are timed
                                "(GX reinit)", "(set light)"};
 constexpr int kSwapStage = 12;
 constexpr int kStageCount = sizeof kStages / sizeof kStages[0];
@@ -480,6 +481,17 @@ int report_thread(SceSize, void*)
 } // namespace
 
 extern "C" unsigned long long sms_vita_prof_now(void) { return sceKernelGetProcessTimeWide(); }
+// The "(irq turns)" total so far (only counted with SMS_GX_ZONES=1), and a
+// stage's time without the sound's turns inside it (decomp patch 9C).
+extern "C" unsigned long long sms_vita_prof_irq(void) { return g_irqTotal.load(std::memory_order_relaxed); }
+extern "C" void sms_vita_prof_add_net(int stage, unsigned long long since, unsigned long long irqSince)
+{
+	if (stage >= 0 && stage < kStageCount) {
+		const uint64_t d = sceKernelGetProcessTimeWide() - since, irq = g_irqTotal.load(std::memory_order_relaxed) - irqSince;
+		g_stage[stage].fetch_add(d > irq ? d - irq : 0, std::memory_order_relaxed);
+		g_stageCalls[stage].fetch_add(1, std::memory_order_relaxed);
+	}
+}
 extern "C" void sms_vita_prof_add(int stage, unsigned long long since)
 {
 	if (stage >= 0 && stage < kStageCount) {
