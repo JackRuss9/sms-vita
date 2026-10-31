@@ -1260,3 +1260,18 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   render thread is now ~100% busy (54-58 ms a frame) and the game's thread
   waits 4-7 ms a frame for it. Next limit: the render thread (GX parse,
   display list checks/replays, flush); then the game's thread again.
+
+## Render thread (phase 6)
+- LEAN DRAW RECORDS (testing menu, live, on; SMS_VITA_LEAN_RECORDS;
+  gx_render.cpp splitSend): DRAW THREAD's record per batch (~1000 a frame,
+  with the batch's vertices and indices: ~1 MiB a frame) is written straight
+  into the GL thread's queue (sizes first, then glt::reserve), where it went
+  through s_rec (a std::vector whose growth zero-filled every byte) and was
+  then copied into the queue by postData. The BP blocks (1 KiB compared)
+  and XF registers are compared only when g_drawStateGen moved since the
+  last record (every BP/XF register write that changes a value bumps it,
+  but the PE token, draw done and texture invalidate registers, which no
+  draw reads; a later comparison sends them). In the profile splitWrite +
+  postData were ~23% of the render thread's busy time.
+- DRAW THREAD is now on by default (fresh installs; the saved menu choice
+  still wins).

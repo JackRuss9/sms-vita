@@ -31,6 +31,7 @@ extern "C" void port_audio_set_lean_irq(int on);  // sms-port audio/ai.cpp
 extern "C" void GXPC_SetGoopReadback(int on);     // sms-port gx_render.cpp
 extern "C" void GXPC_SetUniformCache(int on);   // sms-port gx_render.cpp
 extern "C" void GXPC_SetMemo(int on);           // sms-port gx_api.cpp
+extern "C" void GXPC_SetLeanRecords(int on);    // sms-port gx_render.cpp
 extern "C" void GXPC_SetSameStateSkip(int on);  // sms-port gx_render.cpp
 // Settings the menu also changes (vita_main.cpp reads them at start-up)
 extern "C" int sms_vita_scale_pct = 100;  // internal resolution, percent
@@ -53,13 +54,14 @@ extern "C" int sms_vita_uniform_cache = 1;  // uniform uploads with the same inp
 extern "C" int sms_vita_same_state = 1;     // draws with the state of the one before skip its set-up
 extern "C" int sms_mtx_neon;  // sms-port mtx.cpp: NEON matrix routines (live)
 extern "C" int sms_vita_memo = 1;  // GX REINIT CACHE: ReInitializeGX's recorded results reused (live)
+extern "C" int sms_vita_lean_rec = 1;  // LEAN DRAW RECORDS: DRAW THREAD records written straight into the queue (live)
 extern "C" int sms_vita_zones = 0;  // PERF ZONES: SMS_GX_ZONES=1, the detailed timers (next start)
 extern "C" int sms_vita_direct_draw = 1;  // vitaGL's bigger program caches, no index scans (vita_gl.cpp)
 extern "C" int sms_vita_gpu_buffers = 1;  // GXM ring/parameter buffers x1, x2, x4 (next start)
 extern "C" int sms_vita_bilinear_mips = 0;  // trilinear textures read one mip level (next start)
 extern "C" int sms_vita_cmpr_dxt = 1;    // CMPR textures uploaded as DXT1 (next start)
 extern "C" int sms_vita_gpu_test = 0;    // a diagnostic: 1 flat pixels, 2 no texture reads, 3 no alpha-test discard, 4 no texture copies (next start)
-extern "C" int sms_vita_draw_thread = 0;  // the draws on the GL thread, core 2 (next start; turns GL THREAD on)
+extern "C" int sms_vita_draw_thread = 1;  // the draws on the GL thread, core 2 (next start; turns GL THREAD on)
 extern "C" int sms_vita_pkt_replay = 0;  // J3D material packets drawn again from a recording (next start)
 extern "C" int sms_vita_lean_depth = 1;  // copies, the screen and post passes keep no depth between scenes (next start)
 extern "C" int sms_vita_gpu_scenes = 8;   // scenes per frame per texture render target (next start)
@@ -97,6 +99,7 @@ void leanIrqChanged(int on) { port_audio_set_lean_irq(on); }
 void goopChanged(int on) { GXPC_SetGoopReadback(on); }
 void uniformCacheChanged(int on) { GXPC_SetUniformCache(on); }
 void memoChanged(int on) { GXPC_SetMemo(on); }
+void leanRecChanged(int on) { GXPC_SetLeanRecords(on); }
 void sameStateChanged(int on) { GXPC_SetSameStateSkip(on); }
 const int kOnOff[] = {0, 1};
 const int kHeights[] = {1, 2, 4, 6};
@@ -138,6 +141,7 @@ const Item kTesting[] = {
 	{"same_state", "SAME-STATE DRAWS", &sms_vita_same_state, kOnFirst, 2, ON_OFF, sameStateChanged},
 	{"neon_mtx", "NEON MATRICES", &sms_mtx_neon, kOnFirst, 2, ON_OFF, nullptr},
 	{"gx_memo", "GX REINIT CACHE", &sms_vita_memo, kOnFirst, 2, ON_OFF, memoChanged},
+	{"lean_rec", "LEAN DRAW RECORDS", &sms_vita_lean_rec, kOnFirst, 2, ON_OFF, leanRecChanged},
 	{"pkt_replay", "PACKET REPLAY (NEXT START)", &sms_vita_pkt_replay, kOnOff, 2, ON_OFF, nullptr},
 	{"gpu_buffers", "GPU BUFFERS (NEXT START)", &sms_vita_gpu_buffers, kGpuBuffers, 3, TIMES, nullptr},
 	{"gpu_scenes", "GPU SCENES (NEXT START)", &sms_vita_gpu_scenes, kGpuScenes, 3, NUMBER, nullptr},
@@ -149,7 +153,7 @@ const Item kTesting[] = {
 	{"dual_core", "DUAL CORE (NEXT START)", &sms_vita_dualcore, kOnFirst, 2, ON_OFF, nullptr},
 	{"overlap", "FRAME OVERLAP", &sms_vita_overlap, kOnFirst, 2, ON_OFF, overlapChanged},
 	{"gl_thread", "GL THREAD (NEXT START)", &sms_vita_glthread, kOnOff, 2, ON_OFF, nullptr},
-	{"draw_thread", "DRAW THREAD (NEXT START)", &sms_vita_draw_thread, kOnOff, 2, ON_OFF, nullptr},
+	{"draw_thread", "DRAW THREAD (NEXT START)", &sms_vita_draw_thread, kOnFirst, 2, ON_OFF, nullptr},
 	{"perf_zones", "PERF ZONES (NEXT START)", &sms_vita_zones, kOnOff, 2, ON_OFF, nullptr},
 };
 struct Menu {
