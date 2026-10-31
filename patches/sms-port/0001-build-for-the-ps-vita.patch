@@ -8061,7 +8061,7 @@ index b3a27d9..2ffd5fe 100644
  	localtime_r(&now, &lt);
  	s64 local = (s64)now + lt.tm_gmtoff - 946684800LL;
 diff --git a/platform/os/os_thread.cpp b/platform/os/os_thread.cpp
-index 61b058a..418cb95 100644
+index 61b058a..4e2975a 100644
 --- a/platform/os/os_thread.cpp
 +++ b/platform/os/os_thread.cpp
 @@ -16,10 +16,18 @@
@@ -8083,7 +8083,7 @@ index 61b058a..418cb95 100644
  #include <atomic>
  #include <deque>
  #include <map>
-@@ -29,6 +37,90 @@
+@@ -29,6 +37,95 @@
  #include <mach/mach_time.h>
  #endif
  
@@ -8169,12 +8169,17 @@ index 61b058a..418cb95 100644
 +    ".size sms_fiber_start, .-sms_fiber_start\n"
 +    ".popsection\n");
 +#endif
-+extern "C" void port_fiber_entry(void* thread);
++#if defined(__GNUC__) && !defined(__clang__)
++#define PORT_ASM_CALLED __attribute__((used, externally_visible))  // kept, and not renamed by LTO
++#else
++#define PORT_ASM_CALLED __attribute__((used))
++#endif
++extern "C" PORT_ASM_CALLED void port_fiber_entry(void* thread);
 +
  namespace {
  
  struct Host {
-@@ -42,16 +134,87 @@ struct Host {
+@@ -42,16 +139,87 @@ struct Host {
  	u64 last_ran;
  	unsigned spin_misses; // switches in a row whose spin ran out before the turn came
  	unsigned spin_skips;  // switches that did not spin since the last that did
@@ -8262,7 +8267,7 @@ index 61b058a..418cb95 100644
  bool g_irq_enabled = true;
  bool g_in_irq;
  bool g_need_resched;
-@@ -227,11 +390,27 @@ static inline void cpu_relax()
+@@ -227,11 +395,27 @@ static inline void cpu_relax()
  // answer) goes straight to sleep, trying a spin again every 16th switch:
  // spinning there only burns power, which a handheld's GPU shares.
  const u64 kSpinNs = 100000;
@@ -8291,7 +8296,7 @@ index 61b058a..418cb95 100644
  	for (int i = 1;; i++) {
  		if (g_cur_spin.load(std::memory_order_acquire) == self)
  			return true;
-@@ -241,10 +420,180 @@ bool spin_for_turn(OSThread* self)
+@@ -241,10 +425,180 @@ bool spin_for_turn(OSThread* self)
  	}
  }
  
@@ -8472,7 +8477,7 @@ index 61b058a..418cb95 100644
  	Host* hs = self ? host_of(self) : NULL;
  	if (hs)
  		hs->irq_enabled = g_irq_enabled;
-@@ -297,7 +646,9 @@ void switch_to(OSThread* self, OSThread* next, bool exiting)
+@@ -297,7 +651,9 @@ void switch_to(OSThread* self, OSThread* next, bool exiting)
  	}
  	if (g_cur != self) {
  		pthread_mutex_unlock(&g_cpu);
@@ -8483,7 +8488,7 @@ index 61b058a..418cb95 100644
  			hs->spin_skips = 0;
  			hs->spin_misses = spin_for_turn(self) ? 0 : hs->spin_misses + 1;
  		}
-@@ -323,6 +674,7 @@ void switch_to(OSThread* self, OSThread* next, bool exiting)
+@@ -323,6 +679,7 @@ void switch_to(OSThread* self, OSThread* next, bool exiting)
  		pthread_cond_wait(&hs->cv, &g_cpu);
  	}
  	g_irq_enabled = hs->irq_enabled;
@@ -8491,7 +8496,7 @@ index 61b058a..418cb95 100644
  }
  
  // Wall time with no runnable game thread (the overlay's frame breakdown).
-@@ -338,6 +690,7 @@ double mono_seconds()
+@@ -338,6 +695,7 @@ double mono_seconds()
  // Blocks in the idle loop while nothing is runnable.
  void reschedule(bool yield)
  {
@@ -8499,7 +8504,7 @@ index 61b058a..418cb95 100644
  	OSThread* self = g_cur;
  	OSThread* next;
  	double idle_from = 0;
-@@ -359,7 +712,7 @@ void reschedule(bool yield)
+@@ -359,7 +717,7 @@ void reschedule(bool yield)
  			ts.tv_sec++;
  			ts.tv_nsec -= 1000000000;
  		}
@@ -8508,7 +8513,7 @@ index 61b058a..418cb95 100644
  	}
  	if (idle_from != 0)
  		g_idle_seconds += mono_seconds() - idle_from;
-@@ -395,10 +748,29 @@ void lower_restore()
+@@ -395,10 +753,29 @@ void lower_restore()
  	g_lower_self = NULL;
  }
  
@@ -8538,7 +8543,7 @@ index 61b058a..418cb95 100644
  	if (g_lower_self && mono_seconds() >= g_lower_until)
  		lower_restore();
  	g_in_irq = true;
-@@ -413,9 +785,41 @@ void deliver_irqs()
+@@ -413,9 +790,41 @@ void deliver_irqs()
  	g_in_irq = false;
  }
  
@@ -8580,7 +8585,7 @@ index 61b058a..418cb95 100644
  	OSThread* self = (OSThread*)p;
  	pthread_mutex_lock(&g_cpu);
  	Host* h = host_of(self);
-@@ -427,6 +831,7 @@ void* host_entry(void* p)
+@@ -427,6 +836,7 @@ void* host_entry(void* p)
  		}
  	}
  	g_irq_enabled = true;
@@ -8588,7 +8593,7 @@ index 61b058a..418cb95 100644
  	void* ret = h->func(h->arg);
  	OSExitThread((OSThread*)ret);
  	return NULL;
-@@ -445,10 +850,26 @@ Host* new_host()
+@@ -445,10 +855,26 @@ Host* new_host()
  // ---------------------------------------------------------------------------
  // Interrupt plumbing used by the other platform modules.
  
@@ -8616,7 +8621,7 @@ index 61b058a..418cb95 100644
  }
  
  extern "C" void port_irq_add_source(port_irq_poll_fn fn) { g_sources.push_back(fn); }
-@@ -467,15 +888,38 @@ void port_irq_run_now(std::function<void()> fn)
+@@ -467,15 +893,38 @@ void port_irq_run_now(std::function<void()> fn)
  		preempt_check();
  }
  
@@ -8655,7 +8660,7 @@ index 61b058a..418cb95 100644
  }
  
  // For crash reports: every emulated thread, read without the CPU lock (the
-@@ -548,6 +992,25 @@ extern "C" void port_os_threads_init(void)
+@@ -548,6 +997,25 @@ extern "C" void port_os_threads_init(void)
  	g_cur            = t;
  	g_cur_spin.store(t);
  	__gCurrentThread = t;
@@ -8681,7 +8686,7 @@ index 61b058a..418cb95 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -564,7 +1027,8 @@ extern "C" BOOL OSEnableInterrupts(void)
+@@ -564,7 +1032,8 @@ extern "C" BOOL OSEnableInterrupts(void)
  {
  	BOOL old      = g_irq_enabled;
  	g_irq_enabled = true;
@@ -8691,7 +8696,7 @@ index 61b058a..418cb95 100644
  	return old;
  }
  
-@@ -572,8 +1036,9 @@ extern "C" BOOL OSRestoreInterrupts(BOOL level)
+@@ -572,8 +1041,9 @@ extern "C" BOOL OSRestoreInterrupts(BOOL level)
  {
  	BOOL old      = g_irq_enabled;
  	g_irq_enabled = level != 0;
@@ -8702,7 +8707,7 @@ index 61b058a..418cb95 100644
  	return old;
  }
  
-@@ -620,6 +1085,13 @@ extern "C" void port_os_run_lower(double seconds)
+@@ -620,6 +1090,13 @@ extern "C" void port_os_run_lower(double seconds)
  		lower_restore();
  }
  
@@ -8716,7 +8721,7 @@ index 61b058a..418cb95 100644
  extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, void* stack, u32 stackSize,
                                OSPriority prio, u16 attr)
  {
-@@ -646,6 +1118,7 @@ extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, vo
+@@ -646,6 +1123,7 @@ extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, vo
  		// Retire it and give the new incarnation a Host of its own.
  		h->cancelled = true;
  		pthread_cond_signal(&h->cv);
@@ -8724,7 +8729,7 @@ index 61b058a..418cb95 100644
  		h          = new_host();
  		g_hosts[t] = h;
  	}
-@@ -680,7 +1153,7 @@ extern "C" void OSExitThread(OSThread* valArg)
+@@ -680,7 +1158,7 @@ extern "C" void OSExitThread(OSThread* valArg)
  		struct timespec ts;
  		clock_gettime(CLOCK_REALTIME, &ts);
  		ts.tv_nsec = (ts.tv_nsec + 1000000) % 1000000000;
@@ -8733,7 +8738,7 @@ index 61b058a..418cb95 100644
  	}
  	switch_to(self, next, true);
  }
-@@ -699,6 +1172,7 @@ extern "C" void OSCancelThread(OSThread* t)
+@@ -699,6 +1177,7 @@ extern "C" void OSCancelThread(OSThread* t)
  		h->cancelled = true;
  		if (h->started)
  			pthread_cond_signal(&h->cv);
@@ -8741,7 +8746,7 @@ index 61b058a..418cb95 100644
  	}
  	OSWakeupThread(&t->queueJoin);
  }
-@@ -910,3 +1384,51 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
+@@ -910,3 +1389,53 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
  extern "C" void OSSignalCond(OSCond* c) { OSWakeupThread(&c->queue); }
  
  extern "C" double port_idle_seconds(void) { return g_idle_seconds; }
@@ -8781,7 +8786,9 @@ index 61b058a..418cb95 100644
 +}
 +
 +// A fiber's first turn (sms_fiber_start): as host_entry, on the boot host.
-+extern "C" void port_fiber_entry(void* thread)
++// (used: sms_fiber_start's assembly calls it, which link-time optimisation
++// does not see; it would drop the function)
++extern "C" PORT_ASM_CALLED void port_fiber_entry(void* thread)
 +{
 +#ifdef PORT_HAVE_FIBERS
 +	fiber_free_retired();

@@ -1040,3 +1040,6 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   no game data in the map (LTO partitions, not archive members), warns and
   writes no ranges: save states then load the position only (the port's
   portable path), no crash.
+- SMS_VITA_LTO=2, first try: "undefined reference to port_fiber_entry"
+  (only sms_fiber_start's assembly calls it, which LTO does not see).
+  Now used + externally_visible (PORT_ASM_CALLED, GCC).
