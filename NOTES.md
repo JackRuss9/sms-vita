@@ -1065,3 +1065,10 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   the rename. The save-state ranges still come from libsms_game.a's member,
   so save states should keep working in this build.
 - The game's partial LTO link hit a GCC internal compiler error in partitioning (add_symbol_to_partition_1): now -flto-partition=one.
+- SMS_VITA_LTO=2, third run (6dac01c): starts, then a data abort in
+  TCardLoad::TCardLoad (from TMarNameRefGen::getNameRef, setting up the
+  plaza) on an object at 0x837b8114, 4 mod 8: JKRHeap's operator new
+  guarantees 4-byte alignment, GCC assumes 8 for the global operator new,
+  and with the constructor inlined across files it merged the field stores
+  into 8-byte ones. Decomp patch zzzzzzzz-vita-9B: with SMS_VITA_NEW_ALIGN8
+  (defined only for SMS_VITA_LTO=2) operator new/new[] ask JKRHeap for 8.

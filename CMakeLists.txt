@@ -48,6 +48,9 @@ endif()
 set(SMS_VITA_LTO "OFF" CACHE STRING "Link-time optimisation: OFF, GX (graphics layer) or ALL")
 if(SMS_VITA_LTO STREQUAL "ALL")  # (before the port's targets, so all of them get it)
   add_compile_options(-flto=auto -ffat-lto-objects)
+  # the game's operator new hands out 8-aligned blocks (decomp patch
+  # zzzzzzzz-vita-9B): what GCC assumes once it inlines across files
+  add_compile_definitions(SMS_VITA_NEW_ALIGN8)
 endif()
 add_subdirectory(sms-port ${CMAKE_BINARY_DIR}/port)
 # SMS_VITA_LTO=1 ./build.sh (build-lto/): link-time optimisation for the
