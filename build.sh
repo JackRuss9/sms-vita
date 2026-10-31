@@ -16,6 +16,9 @@
 #                                   build uses -O2), in build-o3/
 #   SMS_VITA_LTO=1 ./build.sh       link-time optimisation for the graphics
 #                                   layer, in build-lto/
+#   SMS_VITA_LTO=2 ./build.sh       link-time optimisation for everything, in
+#                                   build-lto-all/ (save states then load the
+#                                   position only)
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -27,7 +30,11 @@ LTO=OFF
 if [[ "${SMS_VITA_LTO:-0}" == "1" ]]; then
   B=build-lto
   PROFILE=OFF
-  LTO=ON
+  LTO=GX
+elif [[ "${SMS_VITA_LTO:-0}" == "2" ]]; then
+  B=build-lto-all
+  PROFILE=OFF
+  LTO=ALL
 elif [[ "${SMS_VITA_PROFILE:-0}" == "1" ]]; then
   B=build-profile
   PROFILE=ON

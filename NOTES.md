@@ -1033,3 +1033,10 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
 - SMS_VITA_LTO=1 ./build.sh (build-lto/): -flto for sms_gx only (the game's
   code stays out: the save-state ranges come from its archive members in
   the link map). Next: the front/back split of the render thread's flush.
+- The user is fine without save states if it helps. SMS_VITA_LTO is now
+  OFF/GX/ALL: SMS_VITA_LTO=1 ./build.sh -> GX (build-lto/, sms_gx only),
+  SMS_VITA_LTO=2 ./build.sh -> ALL (build-lto-all/: -flto for everything
+  compiled here, the game's code too). With ALL, savestate_ranges.py finds
+  no game data in the map (LTO partitions, not archive members), warns and
+  writes no ranges: save states then load the position only (the port's
+  portable path), no crash.
