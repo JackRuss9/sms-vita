@@ -1145,3 +1145,12 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   never to match on the Vita. Dropped (the game's thread only flushes there
   after dcSync, a safe moment too). Plain build (DRAW THREAD off) unchanged:
   statue ~15.9, Gelato ~15.4, nothing out of place.
+- Second DRAW THREAD run (1731148): still no split (GL thread 5% busy).
+  Cause: gx_glthread's `thread_local bool t_onGl`. libstdc++ on the Vita is
+  built without threads, so thread_local is one variable for all threads:
+  once the GL thread set it, every thread took itself for the GL thread.
+  So GL THREAD never queued anything on the Vita (the render thread called
+  vitaGL itself, the GL thread ran only explicit posts: its "5%"), and
+  splitMaybeStart's !onGlThread() was never true. Now on the Vita the GL
+  thread's id (sceKernelGetThreadId) is kept and compared. GL THREAD's old
+  results (no gain) were of a GL thread that did nothing.

@@ -4176,7 +4176,7 @@ index 2f9d083..74b327c 100644
      for (int i = 0; i < 16; i++) g.arrayBigEndian[i] = s_defaultArrayBE;
      g_arrayGen++;
 diff --git a/platform/gx/src/gx_glthread.cpp b/platform/gx/src/gx_glthread.cpp
-index 393b8f9..c7d9671 100644
+index 393b8f9..d484dc9 100644
 --- a/platform/gx/src/gx_glthread.cpp
 +++ b/platform/gx/src/gx_glthread.cpp
 @@ -3,6 +3,9 @@
@@ -4189,10 +4189,21 @@ index 393b8f9..c7d9671 100644
  #include <chrono>
  #include <condition_variable>
  #include <mutex>
-@@ -36,7 +39,34 @@ std::atomic<uint64_t> s_tail{0};       // consumer: bytes done (the space before
+@@ -35,8 +38,45 @@ std::atomic<uint64_t> s_published{0};  // the commands before this are complete
+ std::atomic<uint64_t> s_tail{0};       // consumer: bytes done (the space before is free)
  std::atomic<bool> s_running{false};
  std::atomic<bool> s_quit{false};
++#ifdef __vita__
++// sms-vita: libstdc++ is built without threads on the Vita, so a thread_local
++// is one variable for every thread: once the GL thread set it, every thread
++// took itself for the GL thread (GL THREAD queued nothing: the render thread
++// called vitaGL itself; DRAW THREAD never started). The GL thread's id instead.
++static std::atomic<int> s_glThreadId{-1};
++static inline bool onGlThreadNow() { return sceKernelGetThreadId() == s_glThreadId.load(std::memory_order_relaxed); }
++#define t_onGl onGlThreadNow()
++#else
  thread_local bool t_onGl = false;
++#endif
 +#ifdef __vita__
 +// libstdc++ has no threads on the Vita (std::thread throws, std::mutex locks
 +// nothing): pthreads directly, behind the same interface.
@@ -4224,7 +4235,7 @@ index 393b8f9..c7d9671 100644
  
  // Sleeping: the GL thread sleeps as soon as it runs out of commands, and the
  // game's thread wakes it once commands worth kWakeBytes have collected, or at
-@@ -44,8 +74,8 @@ std::thread* s_thread = nullptr;
+@@ -44,8 +84,8 @@ std::thread* s_thread = nullptr;
  // keeping it spinning. The game's thread spins for a moment before it blocks.
  const uint64_t kWakeBytes = 32u << 10;
  uint64_t s_wokenAt = 0;  // producer: s_head when the GL thread was last woken
@@ -4235,7 +4246,7 @@ index 393b8f9..c7d9671 100644
  std::atomic<bool> s_glSleeping{false}, s_mainSleeping{false};
  
  inline void relax() {
-@@ -59,14 +89,14 @@ inline void relax() {
+@@ -59,14 +99,14 @@ inline void relax() {
  void wakeGl() {
      s_wokenAt = s_head;
      if (s_glSleeping.load()) {
@@ -4252,7 +4263,7 @@ index 393b8f9..c7d9671 100644
          s_mainCv.notify_all();
      }
  }
-@@ -94,7 +124,7 @@ template <class C> void mainWait(const C& cond) {
+@@ -94,14 +134,25 @@ template <class C> void mainWait(const C& cond) {
          return;
      }
  #endif
@@ -4261,10 +4272,14 @@ index 393b8f9..c7d9671 100644
      s_mainSleeping.store(true);
      while (!cond()) s_mainCv.wait_for(l, std::chrono::milliseconds(1));
      s_mainSleeping.store(false);
-@@ -102,6 +132,13 @@ template <class C> void mainWait(const C& cond) {
+ }
  
  void threadMain(void (*bind)(void*), void* arg, std::atomic<int>* ready) {
++#ifdef __vita__
++    s_glThreadId.store(sceKernelGetThreadId());
++#else
      t_onGl = true;
++#endif
 +#ifdef __vita__
 +    // sms-vita: core 2 for vitaGL (with the sound mixer, which uses a third of
 +    // it); the render thread keeps core 1 (gx_dualcore.cpp). Unpinned, the two
@@ -4275,7 +4290,7 @@ index 393b8f9..c7d9671 100644
      bind(arg);
      signalFlag(*ready);
      uint64_t tail = s_tail.load();
-@@ -115,7 +152,7 @@ void threadMain(void (*bind)(void*), void* arg, std::atomic<int>* ready) {
+@@ -115,7 +166,7 @@ void threadMain(void (*bind)(void*), void* arg, std::atomic<int>* ready) {
                  more = s_published.load(std::memory_order_acquire) != tail;
              }
              if (!more) {
@@ -4284,7 +4299,7 @@ index 393b8f9..c7d9671 100644
                  s_glSleeping.store(true);
                  while (s_published.load(std::memory_order_acquire) == tail && !s_quit.load())
                      s_glCv.wait_for(l, std::chrono::milliseconds(2));
-@@ -202,7 +239,27 @@ bool start(void (*bind)(void*), void* arg) {
+@@ -202,7 +253,27 @@ bool start(void (*bind)(void*), void* arg) {
      }
      s_quit.store(false);
      std::atomic<int> ready(0);
@@ -4312,7 +4327,7 @@ index 393b8f9..c7d9671 100644
      // until the GL thread runs, this thread still counts as the GL thread (the
      // wait runs macOS's main run loop: SDL may make the GL thread's
      // MakeCurrent call into it)
-@@ -224,9 +281,14 @@ void stop() {
+@@ -224,9 +295,14 @@ void stop() {
      finish();
      s_quit.store(true);
      wakeGl();
