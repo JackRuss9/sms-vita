@@ -87,7 +87,37 @@ extern "C" void GXPC_GetZonesJ3D(double* seconds);  // the next GXPC_GetZones fi
 extern "C" void GXPC_GetZonesJ3DCalls(unsigned* calls);  // and the calls and counts
 extern "C" void GXPC_GetDualCoreTimes(double* busy, double* wait, double* megabytes, uint32_t* syncs);
 
+extern "C" float GXPC_GetScale(void);
+extern "C" void GXPC_SetScale(float scale);
+extern "C" int sms_vita_autores;        // vita_menu.cpp: RESOLUTION AUTO
+extern "C" int sms_vita_gl_ready(void);  // vita_gl.cpp
+extern "C" void vglSmsGpuTimer(int on);
+
 namespace {
+
+// The GPU timer's figures are taken (and reset) by vglSmsGpuTimes; the report
+// and RESOLUTION AUTO both read them, so they add up here.
+pthread_mutex_t g_gpuMtx = PTHREAD_MUTEX_INITIALIZER;
+uint64_t g_gpuBusyTotal = 0, g_gpuLongest = 0;
+uint32_t g_gpuScenesTotal = 0;
+void gpuPoll(uint64_t* busyTotal, uint32_t* scenesTotal, uint64_t* longestTake)
+{
+	pthread_mutex_lock(&g_gpuMtx);
+	uint64_t busy = 0, longest = 0;
+	uint32_t scenes = 0;
+	vglSmsGpuTimes(&busy, &longest, &scenes);
+	g_gpuBusyTotal += busy;
+	g_gpuScenesTotal += scenes;
+	if (longest > g_gpuLongest)
+		g_gpuLongest = longest;
+	*busyTotal = g_gpuBusyTotal;
+	*scenesTotal = g_gpuScenesTotal;
+	if (longestTake) {
+		*longestTake = g_gpuLongest;
+		g_gpuLongest = 0;
+	}
+	pthread_mutex_unlock(&g_gpuMtx);
+}
 
 // Time per stage of the game's frame (TMarDirector::direct, decomp-patches
 // zzzzzzz-vita-90-director-timers), in microseconds since the last report.
@@ -298,9 +328,15 @@ int report_thread(SceSize, void*)
 				        (double)cnt[3] / nf);
 		}
 		{  // the GPU (SMS_GX_ZONES=1 starts its timer)
-			uint64_t busy = 0, longest = 0;
-			uint32_t scenes = 0;
-			vglSmsGpuTimes(&busy, &longest, &scenes);
+			static uint64_t lastGpuBusy = 0;
+			static uint32_t lastGpuScenes = 0;
+			uint64_t busyTotal = 0, longest = 0;
+			uint32_t scenesTotal = 0;
+			gpuPoll(&busyTotal, &scenesTotal, &longest);
+			const uint64_t busy = busyTotal - lastGpuBusy;
+			const uint32_t scenes = scenesTotal - lastGpuScenes;
+			lastGpuBusy = busyTotal;
+			lastGpuScenes = scenesTotal;
 			if (scenes)
 				fprintf(stderr,
 				        "[vita] GPU per frame: busy %.1f ms after the scenes were sent, %.1f scenes, longest "
@@ -571,6 +607,90 @@ extern "C" int __wrap_pthread_create(pthread_t* th, const pthread_attr_t* attr, 
 	return r;
 }
 
+// RESOLUTION AUTO (testing menu): every half second, from the GPU's busy
+// time per frame (vitaGL's GPU timer), the render thread's, and the frame
+// time, steps the internal resolution between 100%, 87% and 75%. Down when
+// the GPU is clearly what holds the frame back (longer than the render
+// thread by 4 ms, most of the frame, below 28 fps) twice running; up when
+// the GPU's time predicted at the step above (a quarter of it fixed, the rest
+// with the pixel count) would still leave it shorter than the render thread
+// or the frame, four times running. At most one step per 2 s; the change is
+// applied between frames (gx_render.cpp's applyScaleRequest).
+int autores_thread(SceSize, void*)
+{
+	static const int kSteps[] = {100, 87, 75};
+	const int nSteps = 3;
+	int step = 0, down = 0, up = 0;
+	bool was = false, timer = false;
+	uint64_t lastT = 0, lastChange = 0, lastGpu = 0;
+	uint32_t lastFrames = 0, lastScenes = 0;
+	double lastBusy = 0;
+	for (;;) {
+		sceKernelDelayThread(500 * 1000);
+		const bool on = sms_vita_autores != 0;
+		if (on && !timer && sms_vita_gl_ready()) {
+			vglSmsGpuTimer(1);  // (once; it may already run)
+			timer = true;
+		}
+		const uint64_t now = sceKernelGetProcessTimeWide();
+		const uint32_t frames = GXPC_FrameCount();
+		double busy = 0, wait = 0, mb = 0;
+		uint32_t syncs = 0;
+		GXPC_GetDualCoreTimes(&busy, &wait, &mb, &syncs);
+		uint64_t gpu = 0;
+		uint32_t scenes = 0;
+		gpuPoll(&gpu, &scenes, nullptr);
+		const uint32_t nf = frames - lastFrames;
+		const double dt = (now - lastT) / 1000.0, gpuMs = nf ? (gpu - lastGpu) / 1000.0 / nf : 0,
+		             renderMs = nf ? 1000.0 * (busy - lastBusy) / nf : 0, frameMs = nf ? dt / nf : 0;
+		const bool fresh = was && scenes != lastScenes && nf >= 4;
+		lastT = now;
+		lastFrames = frames;
+		lastGpu = gpu;
+		lastScenes = scenes;
+		lastBusy = busy;
+		if (!on) {
+			was = false;
+			step = 0;
+			continue;
+		}
+		if (!was) {  // just turned on: 100%
+			was = true;
+			step = 0;
+			down = up = 0;
+			continue;
+		}
+		if (!fresh)  // loading, paused: no reading
+			continue;
+		const bool gpuBound = step + 1 < nSteps && gpuMs > renderMs + 4.0 && gpuMs > 0.85 * frameMs && frameMs > 35.0;
+		bool roomUp = false;
+		if (step > 0) {
+			const double r = double(kSteps[step - 1]) / kSteps[step];
+			const double pred = gpuMs * (0.25 + 0.75 * r * r);
+			const double other = renderMs > 0.9 * frameMs ? renderMs : 0.9 * frameMs;
+			roomUp = pred + 3.0 < other || pred < 30.0;
+		}
+		down = gpuBound ? down + 1 : 0;
+		up = roomUp ? up + 1 : 0;
+		if (now - lastChange < 2000000)
+			continue;
+		int to = step;
+		if (down >= 2)
+			to = step + 1;
+		else if (up >= 4)
+			to = step - 1;
+		if (to == step)
+			continue;
+		step = to;
+		down = up = 0;
+		lastChange = now;
+		GXPC_SetScale(kSteps[step] / 100.0f);
+		fprintf(stderr, "[vita] auto resolution: %d%% (per frame: GPU %.1f ms, render thread %.1f ms, frame %.1f ms)\n",
+		        kSteps[step], gpuMs, renderMs, frameMs);
+	}
+	return 0;
+}
+
 // After vita_main.cpp's start-up (which opens the log).
 __attribute__((constructor(102))) static void start_report(void)
 {
@@ -578,4 +698,7 @@ __attribute__((constructor(102))) static void start_report(void)
 	const SceUID th = sceKernelCreateThread("sms_perf", report_thread, 0x10000100, 0x4000, 0, 0, NULL);
 	if (th >= 0)
 		sceKernelStartThread(th, 0, NULL);
+	const SceUID ar = sceKernelCreateThread("sms_autores", autores_thread, 0x10000100, 0x2000, 0, 0, NULL);
+	if (ar >= 0)
+		sceKernelStartThread(ar, 0, NULL);
 }

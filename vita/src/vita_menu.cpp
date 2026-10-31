@@ -33,6 +33,7 @@ extern "C" void GXPC_SetUniformCache(int on);   // sms-port gx_render.cpp
 extern "C" void GXPC_SetSameStateSkip(int on);  // sms-port gx_render.cpp
 // Settings the menu also changes (vita_main.cpp reads them at start-up)
 extern "C" int sms_vita_scale_pct = 100;  // internal resolution, percent
+extern "C" int sms_vita_autores = 0;     // RESOLUTION AUTO (0 in the menu): vita_perf.cpp picks it
 extern "C" int sms_vita_dualcore = 1;     // takes effect at the next start
 extern "C" int sms_vita_overlap = 1;      // dual core: frame overlap (the next frame computed while this one is drawn)
 extern "C" int sms_vita_glthread = 0;     // vitaGL on a thread of its own, at the next start
@@ -75,7 +76,11 @@ struct Item {
 	Shown shown;
 	void (*changed)(int);  // applies a change now (null: read where it is used)
 };
-void scaleChanged(int pct) { GXPC_SetScale(float(pct) / 100.0f); }
+void scaleChanged(int pct)
+{
+	sms_vita_autores = pct == 0;  // AUTO starts at 100% (vita_perf.cpp's controller moves it)
+	GXPC_SetScale(pct ? float(pct) / 100.0f : 1.0f);
+}
 void overlapChanged(int on) { GXPC_SetFrameOverlap(on); }
 void lateYieldChanged(int pct) { port_vi_set_late_yield(pct / 100.0); }
 void soundWaitsChanged(int on) { GXPC_SetYieldInWaits(on); }
@@ -89,7 +94,7 @@ void uniformCacheChanged(int on) { GXPC_SetUniformCache(on); }
 void sameStateChanged(int on) { GXPC_SetSameStateSkip(on); }
 const int kOnOff[] = {0, 1};
 const int kHeights[] = {1, 2, 4, 6};
-const int kScales[] = {100, 87, 75, 62, 50};
+const int kScales[] = {100, 87, 75, 62, 50, 0};  // 0: AUTO
 const int kFastShading[] = {1, 0, 2};  // the first of each list is the default
 const int kOnFirst[] = {1, 0};
 const int kLateYield[] = {0, 10, 25};
@@ -108,7 +113,7 @@ const Item kCheats[] = {
 const int kWide[] = {1, 0};
 const Item kTesting[] = {
 	{"show_fps", "SHOW FPS", &sms_vita_show_fps, kOnFirst, 2, ON_OFF, nullptr},
-	{"resolution", "RESOLUTION", &sms_vita_scale_pct, kScales, 5, PERCENT, scaleChanged},
+	{"resolution", "RESOLUTION", &sms_vita_scale_pct, kScales, 6, PERCENT, scaleChanged},
 	{"widescreen", "SCREEN (NEXT START)", &sms_vita_widescreen, kWide, 2, ASPECT, nullptr},
 	{"fast_shading", "FAST SHADING (NEXT START)", &sms_vita_fastshade, kFastShading, 3, OFF_ON_HALF, nullptr},
 	{"late_yield", "LATE FRAME: BACKGROUND", &sms_vita_late_yield, kLateYield, 3, PERCENT, lateYieldChanged},
@@ -436,6 +441,8 @@ extern "C" void sms_vita_menu_draw(void)
 				snprintf(v, sizeof v, "%s", *it.value ? "16:9" : "4:3");
 			else if (it.shown == NUMBER)
 				snprintf(v, sizeof v, "%d", *it.value);
+			else if (it.shown == PERCENT && it.value == &sms_vita_scale_pct && *it.value == 0)
+				snprintf(v, sizeof v, "AUTO");
 			else if (it.shown == PERCENT)
 				snprintf(v, sizeof v, "%d%%", *it.value);
 			else

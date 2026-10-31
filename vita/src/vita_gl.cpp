@@ -415,6 +415,9 @@ void probeIndexing()
 
 // Sets up vitaGL (once). Returns 0 with SMS_VITA_NULL_GL=1 or when vitaGL
 // could not start (then the null renderer is used).
+// vitaGL is up (RESOLUTION AUTO starts the GPU timer once it is)
+extern "C" int sms_vita_gl_ready(void) { return g_ready; }
+
 extern "C" int sms_vita_gl_init(void)
 {
 	static bool tried;
@@ -475,7 +478,9 @@ extern "C" int sms_vita_gl_init(void)
 	fprintf(stderr, "[vita] GL: %d scenes per frame per texture render target\n", sms_vita_gpu_scenes);
 	// SMS_GX_ZONES=1 (measurement runs): the GPU's busy time per frame too
 	// (vita/vitagl-patches/0009, a thread polling the scenes' fences)
-	const bool gpuTimer = getenv("SMS_GX_ZONES") && getenv("SMS_GX_ZONES")[0] == '1';
+	// the GPU's busy time: for SMS_GX_ZONES=1's report and RESOLUTION AUTO (vita_perf.cpp)
+	const bool gpuTimer = (getenv("SMS_GX_ZONES") && getenv("SMS_GX_ZONES")[0] == '1') ||
+	                      (getenv("SMS_VITA_AUTO_RES") && getenv("SMS_VITA_AUTO_RES")[0] == '1');
 	if (vglInitExtended(0, 960, 544, 32 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE))
 		fprintf(stderr, "[vita] GL: vitaGL lowered the screen resolution\n");
 	// No waiting for the screen's refresh: the game paces itself.

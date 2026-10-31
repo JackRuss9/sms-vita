@@ -46,6 +46,17 @@ if(SMS_VITA_O3)
   set(SMS_VITA_BUILD_TAG ", -O3")
 endif()
 add_subdirectory(sms-port ${CMAKE_BINARY_DIR}/port)
+# SMS_VITA_LTO=1 ./build.sh (build-lto/): link-time optimisation for the
+# graphics layer (sms_gx, the render thread's code): calls between its files
+# can be inlined. Not the game's code: tools/savestate_ranges.py finds the
+# game's data in the link map by the archive members it came from, which
+# link-time optimisation would rename. Fat objects keep the plain code too.
+option(SMS_VITA_LTO "Link-time optimisation for the graphics layer" OFF)
+if(SMS_VITA_LTO)
+  target_compile_options(sms_gx PRIVATE -flto=auto -ffat-lto-objects)
+  target_link_options(sms PRIVATE -flto=auto -O2)
+  string(APPEND SMS_VITA_BUILD_TAG ", LTO")
+endif()
 # vita-elf-create cannot convert position-independent code (its GOT
 # relocations, R_ARM_BASE_PREL), which sms_gx asks for on desktop hosts.
 set_target_properties(sms_gx PROPERTIES POSITION_INDEPENDENT_CODE OFF)

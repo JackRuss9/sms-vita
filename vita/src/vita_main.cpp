@@ -183,6 +183,8 @@ static void set_cheats()
 	sms_vita_show_fps = env_int("SMS_VITA_SHOW_FPS", 1) != 0;
 	if (const char* s = getenv("SMS_GX_SCALE"))
 		sms_vita_scale_pct = int(atof(s) * 100.0 + 0.5);
+	if (env_int("SMS_VITA_AUTO_RES", 0))
+		sms_vita_scale_pct = 0;  // RESOLUTION AUTO
 	sms_vita_dualcore = env_int("SMS_VITA_DUALCORE", 1) != 0;
 	sms_vita_glthread = env_int("SMS_VITA_GL_THREAD", 0) != 0;
 	sms_vita_fastshade = env_int("SMS_VITA_FAST_SHADING", 1);
@@ -241,8 +243,9 @@ static void set_cheats()
 	GXPC_SetGoopReadback(sms_vita_goop);
 	// the menu's resolution and dual core, for the renderer and sms_gx
 	char scale[16];
-	snprintf(scale, sizeof scale, "%.3f", sms_vita_scale_pct / 100.0);
+	snprintf(scale, sizeof scale, "%.3f", sms_vita_scale_pct ? sms_vita_scale_pct / 100.0 : 1.0);  // AUTO starts at 100%
 	setenv("SMS_GX_SCALE", scale, 1);
+	setenv("SMS_VITA_AUTO_RES", sms_vita_scale_pct ? "0" : "1", 1);
 	setenv("SMS_VITA_DUALCORE", sms_vita_dualcore ? "1" : "0", 1);
 	setenv("SMS_VITA_GL_THREAD", sms_vita_glthread ? "1" : "0", 1);
 	char level[4];
@@ -275,7 +278,7 @@ static void set_cheats()
 		setenv("SMS_VITA_GPU_TEST", t, 1);
 	}
 	fprintf(stderr,
-	        "[vita] settings: resolution %d%%, dual core %s, GL thread %s, fast shading %s, late frame background "
+	        "[vita] settings: resolution %d%% (0: auto), dual core %s, GL thread %s, fast shading %s, late frame background "
 	        "%d%%, screen %s, heat shimmer %s, thread layout %d, fast thread switch %s, GPU buffers x%d, GPU scenes %d, CMPR as DXT1 %s, lean depth %s, packet replay %s, bilinear mips %s, GPU test %d, sound check gap %d us, sound checks in objects %s, direct draw %s, DL reuse %s, mat DL reuse %s, uniform cache %s, same-state draws %s, frame overlap %s, lean irq checks %s, goop readback %s, fps shown %d\n",
 	        sms_vita_scale_pct, sms_vita_dualcore ? "on" : "off", sms_vita_glthread ? "on" : "off",
 	        sms_vita_fastshade == 2 ? "half" : sms_vita_fastshade ? "on" : "off", sms_vita_late_yield,

@@ -1006,3 +1006,30 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   ~12% (inline vertices outside J3D's lists) in both.
 - dlReplayStateNoBP walked every op of a material list (mostly BP): the
   entry now keeps its non-BP ops apart (opsNoBP, made when first needed).
+- PACKET REPLAY, zones off (99c0f65): statue 16.4-17.5 fps OFF (render
+  57-61 ms) against ~14.9 ON (65-69); Gelato 15.2-15.4 OFF (~65.5) against
+  ~13.6 ON (~73). Slower in the real build: shelved (left in the menu, off).
+  The profiling build had said otherwise (its uninlined code makes the
+  normal path's per-command work costlier than it is).
+- Where things stand at 100% 16:9, zones off: statue ~17 fps, Gelato ~15;
+  render thread ~60-65 ms and GPU ~60-62 ms: both limit.
+
+## Ideas from Super Mario Galaxy's Vita port (CBOC-Vita-Lab/galaxy-vita)
+- Same kind of port (Petari decompilation, a GX-to-vitaGL renderer "vgx").
+  Three cores: game thread, front end (GX commands, state), back end
+  (uniform blocks, draw records, vitaGL submission), with the front end's
+  unfinished work taken over at a frame's end. Automatic resolution from
+  GPU timers (a ladder from 544x388 to 960x544, mostly 640x456; changes at
+  pauses and fades). ThinLTO (game thread -12%). Register shadows, a
+  register-hash -> shader memo, a seeded shader cache shipped with it.
+- Taken here first: RESOLUTION AUTO (testing menu: the value after 50%;
+  SMS_VITA_AUTO_RES): vita_perf.cpp's autores thread, every 0.5 s, steps
+  100/87/75% from the GPU timer's busy time, the render thread's and the
+  frame time (down when the GPU is longest by 4 ms, >85% of the frame,
+  below 28 fps, twice running; up when the GPU predicted at the step above
+  stays under the render thread/frame or under 30 ms, four times running;
+  one step per 2 s at most). The GPU timer now also runs with AUTO; its
+  figures add up in gpuPoll for the report and the controller.
+- SMS_VITA_LTO=1 ./build.sh (build-lto/): -flto for sms_gx only (the game's
+  code stays out: the save-state ranges come from its archive members in
+  the link map). Next: the front/back split of the render thread's flush.
