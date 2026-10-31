@@ -1540,10 +1540,18 @@ index 1cc2e06..b0b39db 100644
  if(WIN32)
      # HDR output: a Direct3D 11 swap chain shares the frame with OpenGL (gx_hdr.cpp)
 diff --git a/platform/gx/include/sms_gx/gx_pc.h b/platform/gx/include/sms_gx/gx_pc.h
-index 437933e..bc07c06 100644
+index 437933e..8824c34 100644
 --- a/platform/gx/include/sms_gx/gx_pc.h
 +++ b/platform/gx/include/sms_gx/gx_pc.h
-@@ -98,6 +98,22 @@ void sms_gx_rumble_shutdown(void);
+@@ -10,6 +10,7 @@
+ 
+ #include <stddef.h>
+ #include <stdint.h>
++#include <string.h>
+ 
+ #ifdef __cplusplus
+ extern "C" {
+@@ -98,6 +99,22 @@ void sms_gx_rumble_shutdown(void);
   * Returns 0 on failure (missing entry points, FBO creation failed). */
  int GXPC_Init(GXPCGetProcFn getProc, float efbScale);
  void GXPC_Shutdown(void);
@@ -1566,7 +1574,89 @@ index 437933e..bc07c06 100644
  
  /* Before endian conversion, discover HD replacements in BTI, J3D TEX1 and
   * JPA resources. Thread-safe; hashes synchronously and keeps no game pointers.
-@@ -252,6 +268,7 @@ void GXPC_SetIdleClock(double (*idleSeconds)(void));
+@@ -158,11 +175,28 @@ static inline void GXPC_Put8(uint8_t v) {
+     if (GXPC_PipeLen + 1 <= GXPC_PipeFast) GXPC_PipeBuf[GXPC_PipeLen++] = v;
+     else GXPC_Write8(v);
+ }
++#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && (defined(__GNUC__) || defined(__clang__))
++/* one byte-swap and one (unaligned) store, where four byte stores were */
++#define GXPC_BE16(v) __builtin_bswap16(v)
++#define GXPC_BE32(v) __builtin_bswap32(v)
++#else
++static inline uint16_t GXPC_BE16(uint16_t v) {
++    uint8_t b[2] = {(uint8_t)(v >> 8), (uint8_t)v};
++    uint16_t r;
++    memcpy(&r, b, 2);
++    return r;
++}
++static inline uint32_t GXPC_BE32(uint32_t v) {
++    uint8_t b[4] = {(uint8_t)(v >> 24), (uint8_t)(v >> 16), (uint8_t)(v >> 8), (uint8_t)v};
++    uint32_t r;
++    memcpy(&r, b, 4);
++    return r;
++}
++#endif
+ static inline void GXPC_Put16(uint16_t v) {
+     if (GXPC_PipeLen + 2 <= GXPC_PipeFast) {
+-        uint8_t* p = GXPC_PipeBuf + GXPC_PipeLen;
+-        p[0] = (uint8_t)(v >> 8);
+-        p[1] = (uint8_t)v;
++        const uint16_t be = GXPC_BE16(v);
++        memcpy(GXPC_PipeBuf + GXPC_PipeLen, &be, 2);
+         GXPC_PipeLen += 2;
+     } else {
+         GXPC_Write16(v);
+@@ -170,21 +204,44 @@ static inline void GXPC_Put16(uint16_t v) {
+ }
+ static inline void GXPC_Put32(uint32_t v) {
+     if (GXPC_PipeLen + 4 <= GXPC_PipeFast) {
+-        uint8_t* p = GXPC_PipeBuf + GXPC_PipeLen;
+-        p[0] = (uint8_t)(v >> 24);
+-        p[1] = (uint8_t)(v >> 16);
+-        p[2] = (uint8_t)(v >> 8);
+-        p[3] = (uint8_t)v;
++        const uint32_t be = GXPC_BE32(v);
++        memcpy(GXPC_PipeBuf + GXPC_PipeLen, &be, 4);
+         GXPC_PipeLen += 4;
+     } else {
+         GXPC_Write32(v);
+     }
+ }
++/* n 32-bit words at once (one room check): vertex attributes */
++static inline void GXPC_PutWords(const uint32_t* w, int n) {
++    if (GXPC_PipeLen + 4u * (uint32_t)n <= GXPC_PipeFast) {
++        uint8_t* p = GXPC_PipeBuf + GXPC_PipeLen;
++        for (int i = 0; i < n; i++) {
++            const uint32_t be = GXPC_BE32(w[i]);
++            memcpy(p + 4 * i, &be, 4);
++        }
++        GXPC_PipeLen += 4u * (uint32_t)n;
++    } else {
++        for (int i = 0; i < n; i++) GXPC_Write32(w[i]);
++    }
++}
+ static inline void GXPC_PutF32(float v) {
+     union { float f; uint32_t u; } b;
+     b.f = v;
+     GXPC_Put32(b.u);
+ }
++static inline void GXPC_PutF32x2(float a, float b) {
++    uint32_t w[2];
++    memcpy(&w[0], &a, 4);
++    memcpy(&w[1], &b, 4);
++    GXPC_PutWords(w, 2);
++}
++static inline void GXPC_PutF32x3(float a, float b, float c) {
++    uint32_t w[3];
++    memcpy(&w[0], &a, 4);
++    memcpy(&w[1], &b, 4);
++    memcpy(&w[2], &c, 4);
++    GXPC_PutWords(w, 3);
++}
+ 
+ /* Presentation.  GXCopyDisp(dest, ...) records the EFB region as the XFB at
+  * `dest`.  PresentXFB draws that XFB into the currently bound default
+@@ -252,6 +309,7 @@ void GXPC_SetIdleClock(double (*idleSeconds)(void));
   * magnified by scale. Call between GXPC_PresentXFB and the swap.
   * rgba = NULL reuses the last uploaded panel (w and h must match). */
  void GXPC_DrawOverlay(const uint8_t* rgba, int w, int h, int x, int y, int scale, int winW, int winH);
@@ -1575,7 +1665,7 @@ index 437933e..bc07c06 100644
  void GXPC_OverlayToggle(void);
  void GXPC_OverlayDraw(int winW, int winH);
 diff --git a/platform/gx/src/gx_api.cpp b/platform/gx/src/gx_api.cpp
-index 0568a7f..865360b 100644
+index 0568a7f..3935aa2 100644
 --- a/platform/gx/src/gx_api.cpp
 +++ b/platform/gx/src/gx_api.cpp
 @@ -7,8 +7,13 @@
@@ -1766,7 +1856,7 @@ index 0568a7f..865360b 100644
 +        if (!s_recording) shadowXF(addr, n, w);
 +        GXPC_Put8(0x10);
 +        GXPC_Put32(((n - 1) << 16) | addr);
-+        for (uint32_t i = 0; i < n; i++) GXPC_Put32(w[i]);
++        GXPC_PutWords(w, int(n));
          return;
      }
      writeXF(addr, n, w);
@@ -9663,6 +9753,49 @@ index b06ea1d..a59c77e 100644
          fprintf(f, " (%d,%d)=%02X%02X%02X/%02X z=%06X", pts[i][0], pts[i][1], (c >> 16) & 255, (c >> 8) & 255, c & 255,
                  c >> 24, z);
      }
+diff --git a/platform/gx/src/gx_vert.cpp b/platform/gx/src/gx_vert.cpp
+index c294319..7269d99 100644
+--- a/platform/gx/src/gx_vert.cpp
++++ b/platform/gx/src/gx_vert.cpp
+@@ -14,32 +14,32 @@ void GXParam1s8(s8 x) { GXPC_Put8(uint8_t(x)); }
+ void GXParam1s16(s16 x) { GXPC_Put16(uint16_t(x)); }
+ void GXParam1s32(s32 x) { GXPC_Put32(uint32_t(x)); }
+ void GXParam1f32(f32 x) { GXPC_PutF32(x); }
+-void GXParam3f32(f32 x, f32 y, f32 z) { GXPC_PutF32(x); GXPC_PutF32(y); GXPC_PutF32(z); }
++void GXParam3f32(f32 x, f32 y, f32 z) { GXPC_PutF32x3(x, y, z); }
+ void GXParam4f32(f32 x, f32 y, f32 z, f32 w) { GXPC_PutF32(x); GXPC_PutF32(y); GXPC_PutF32(z); GXPC_PutF32(w); }
+-void GXPosition3f32(f32 x, f32 y, f32 z) { GXPC_PutF32(x); GXPC_PutF32(y); GXPC_PutF32(z); }
++void GXPosition3f32(f32 x, f32 y, f32 z) { GXPC_PutF32x3(x, y, z); }
+ void GXPosition3u8(u8 x, u8 y, u8 z) { GXPC_Put8(x); GXPC_Put8(y); GXPC_Put8(z); }
+ void GXPosition3s8(s8 x, s8 y, s8 z) { GXPC_Put8(uint8_t(x)); GXPC_Put8(uint8_t(y)); GXPC_Put8(uint8_t(z)); }
+ void GXPosition3u16(u16 x, u16 y, u16 z) { GXPC_Put16(x); GXPC_Put16(y); GXPC_Put16(z); }
+ void GXPosition3s16(s16 x, s16 y, s16 z) { GXPC_Put16(uint16_t(x)); GXPC_Put16(uint16_t(y)); GXPC_Put16(uint16_t(z)); }
+-void GXPosition2f32(f32 x, f32 y) { GXPC_PutF32(x); GXPC_PutF32(y); }
++void GXPosition2f32(f32 x, f32 y) { GXPC_PutF32x2(x, y); }
+ void GXPosition2u8(u8 x, u8 y) { GXPC_Put8(x); GXPC_Put8(y); }
+ void GXPosition2s8(s8 x, s8 y) { GXPC_Put8(uint8_t(x)); GXPC_Put8(uint8_t(y)); }
+ void GXPosition2u16(u16 x, u16 y) { GXPC_Put16(x); GXPC_Put16(y); }
+ void GXPosition2s16(s16 x, s16 y) { GXPC_Put16(uint16_t(x)); GXPC_Put16(uint16_t(y)); }
+ void GXPosition1x16(u16 x) { GXPC_Put16(x); }
+ void GXPosition1x8(u8 x) { GXPC_Put8(x); }
+-void GXNormal3f32(f32 x, f32 y, f32 z) { GXPC_PutF32(x); GXPC_PutF32(y); GXPC_PutF32(z); }
++void GXNormal3f32(f32 x, f32 y, f32 z) { GXPC_PutF32x3(x, y, z); }
+ void GXNormal3s16(s16 x, s16 y, s16 z) { GXPC_Put16(uint16_t(x)); GXPC_Put16(uint16_t(y)); GXPC_Put16(uint16_t(z)); }
+ void GXNormal3s8(s8 x, s8 y, s8 z) { GXPC_Put8(uint8_t(x)); GXPC_Put8(uint8_t(y)); GXPC_Put8(uint8_t(z)); }
+ void GXNormal1x16(u16 x) { GXPC_Put16(x); }
+ void GXNormal1x8(u8 x) { GXPC_Put8(x); }
+-void GXColor4u8(u8 r, u8 gg, u8 b, u8 a) { GXPC_Put8(r); GXPC_Put8(gg); GXPC_Put8(b); GXPC_Put8(a); }
++void GXColor4u8(u8 r, u8 gg, u8 b, u8 a) { GXPC_Put32(uint32_t(r) << 24 | uint32_t(gg) << 16 | uint32_t(b) << 8 | a); }
+ void GXColor1u32(u32 x) { GXPC_Put32(uint32_t(x)); }
+ void GXColor3u8(u8 r, u8 gg, u8 b) { GXPC_Put8(r); GXPC_Put8(gg); GXPC_Put8(b); }
+ void GXColor1u16(u16 x) { GXPC_Put16(x); }
+ void GXColor1x16(u16 x) { GXPC_Put16(x); }
+ void GXColor1x8(u8 x) { GXPC_Put8(x); }
+-void GXTexCoord2f32(f32 s, f32 t) { GXPC_PutF32(s); GXPC_PutF32(t); }
++void GXTexCoord2f32(f32 s, f32 t) { GXPC_PutF32x2(s, t); }
+ void GXTexCoord2s16(s16 s, s16 t) { GXPC_Put16(uint16_t(s)); GXPC_Put16(uint16_t(t)); }
+ void GXTexCoord2u16(u16 s, u16 t) { GXPC_Put16(s); GXPC_Put16(t); }
+ void GXTexCoord2s8(s8 s, s8 t) { GXPC_Put8(uint8_t(s)); GXPC_Put8(uint8_t(t)); }
 diff --git a/platform/misc/msl_math.c b/platform/misc/msl_math.c
 index c52d1de..707e55a 100644
 --- a/platform/misc/msl_math.c

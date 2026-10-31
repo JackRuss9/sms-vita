@@ -1326,3 +1326,13 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   Statue at 75% ~20 fps. Now: a step up that comes back down within 12 s
   doubles the wait (15 s at first, up to 128 s) and only a step up that
   holds 30 s resets it; up only after the wait stayed under 0.5 ms.
+- Profile at Gelato (5310960 profiling build, ~2.8 fps with the
+  instrumentation): game thread inclusive: TMarioParticleManager 23.4%
+  (JPAEmitterManager::calc 11.3%, draw 11.2%, JPADraw::drawParticle 8.7%:
+  every particle a GXBegin quad of 4 x (GXPosition3f32 + GXTexCoord2f32)
+  plus per-particle colour/texture matrix calls), TConductor 21.3%,
+  hit checks 7.7%, J3D packet drawing 11.9%; the sound's turns 20%.
+- Pipe writers (gx_pc.h): GXPC_Put16/Put32 byte-swap once and store once
+  (they stored byte by byte); GXPC_PutWords writes n words with one room
+  check (apiXF's data, GXPosition3f32/2f32, GXNormal3f32, GXTexCoord2f32,
+  GXParam3f32); GXColor4u8 one word. Same bytes (host test).
