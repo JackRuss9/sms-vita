@@ -995,3 +995,14 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   path at both places. Not explained by the zones; counters added for the
   whole-packet path ("packets replayed whole", "packets not whole in the
   buffer") and a profiling-build comparison (OFF/ON at Gelato) asked for.
+- Profiling build, Gelato, fast thread switch off, zones off (578bf30):
+  both runs ~2.15 fps (the profiling build is game-thread bound there);
+  the render thread busy 72.4% OFF against 68.3% ON: replay does remove
+  work (callDisplayList 26.5% -> pktFast 27.2% of which 11.8% is its
+  draws; writeBP 21.7% -> 12.3%; dlReplayState 17% -> 1.4% plus
+  dlReplayStateNoBP 5.3%). The normal-build comparisons were all made
+  with SMS_GX_ZONES=1, whose timers moved with the work: to be compared
+  again with zones off. Other render-thread items seen: decodeVertices
+  ~12% (inline vertices outside J3D's lists) in both.
+- dlReplayStateNoBP walked every op of a material list (mostly BP): the
+  entry now keeps its non-BP ops apart (opsNoBP, made when first needed).

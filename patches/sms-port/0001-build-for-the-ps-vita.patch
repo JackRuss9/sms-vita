@@ -2722,7 +2722,7 @@ index 0000000..c1156e9
 +    gx::dcGetTimes(busy, wait, megabytes, syncs);
 +}
 diff --git a/platform/gx/src/gx_fifo.cpp b/platform/gx/src/gx_fifo.cpp
-index 2f9d083..5a2fa7c 100644
+index 2f9d083..0d0500c 100644
 --- a/platform/gx/src/gx_fifo.cpp
 +++ b/platform/gx/src/gx_fifo.cpp
 @@ -15,6 +15,12 @@
@@ -3091,7 +3091,14 @@ index 2f9d083..5a2fa7c 100644
      bool valid = false;
      bool stateOnly = false;  // no draws: replayed from `ops`
      uint32_t size = 0;
-@@ -1045,6 +1250,7 @@ struct DlEntry {
+@@ -1040,11 +1245,14 @@ struct DlEntry {
+     std::vector<DlArray> arrays;
+     std::vector<DlRun> runs;
+     std::vector<StateOp> ops;    // a state-only list's commands, decoded
++    std::vector<StateOp> opsNoBP;  // PACKET REPLAY: the same without its BP writes (made when first needed)
++    bool opsNoBPMade = false;
+     std::vector<uint32_t> words; // their XF data
+     uint32_t misses = 0;  // consecutive calls that could not reuse it
      uint32_t skip = 0;    // calls left to run without the cache
      uint32_t checkedClock = 0, checkedFrame = 0;  // when its source bytes were last compared
      bool hashAlways = false;  // its bytes once changed with no write reported: compared on every call
@@ -3099,7 +3106,7 @@ index 2f9d083..5a2fa7c 100644
  };
  // The entries (stable addresses) and an open-addressing index of them by
  // list address (a thousand lookups a frame).
-@@ -1078,7 +1284,11 @@ static DlEntry& dlLookup(const void* key) {
+@@ -1078,7 +1286,11 @@ static DlEntry& dlLookup(const void* key) {
      return s_dlEntries.back();
  }
  
@@ -3111,7 +3118,7 @@ index 2f9d083..5a2fa7c 100644
      s_dlEntries.clear();
      s_dlIndex.clear();
      s_dlCacheBytes = 0;
-@@ -1087,7 +1297,7 @@ static uint32_t s_dlLo[16], s_dlHi[16], s_dlElem[16];  // while recording: index
+@@ -1087,7 +1299,7 @@ static uint32_t s_dlLo[16], s_dlHi[16], s_dlElem[16];  // while recording: index
  FILE* traceFile();
  
  // Lists are compared by hash at least this often (texture data: kRecheckFrames).
@@ -3120,7 +3127,7 @@ index 2f9d083..5a2fa7c 100644
  
  static bool dlCacheEnabled() {
      static int on = -1;
-@@ -1134,7 +1344,10 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
+@@ -1134,7 +1346,10 @@ static void dlRecordPrimitive(uint8_t opcode, const uint8_t* p, uint32_t count,
      }
  }
  
@@ -3132,7 +3139,7 @@ index 2f9d083..5a2fa7c 100644
      if (!e.valid || e.size != size) return false;
      if (!e.stateOnly && (e.vcdLo != g.cpVcdLo || e.vcdHi != g.cpVcdHi)) return false;
      for (int v = 0; v < 8; v++)
-@@ -1144,12 +1357,19 @@ static bool dlReusable(DlEntry& e, const uint8_t* data, uint32_t size) {
+@@ -1144,12 +1359,19 @@ static bool dlReusable(DlEntry& e, const uint8_t* data, uint32_t size) {
      for (const DlArray& a : e.arrays)
          if (a.base != g.arrayBase[a.slot] || a.stride != g.arrayStride[a.slot] || a.be != g.arrayBigEndian[a.slot])
              return false;
@@ -3155,7 +3162,7 @@ index 2f9d083..5a2fa7c 100644
      for (size_t i = 0; same && i < e.arrays.size(); i++)
          same = hashBytes(e.arrays[i].base + e.arrays[i].lo, e.arrays[i].hi - e.arrays[i].lo) == e.arrays[i].hash;
      if (!same) {
-@@ -1158,6 +1378,23 @@ static bool dlReusable(DlEntry& e, const uint8_t* data, uint32_t size) {
+@@ -1158,6 +1380,23 @@ static bool dlReusable(DlEntry& e, const uint8_t* data, uint32_t size) {
      }
      e.checkedClock = clock;
      e.checkedFrame = g_displayFrames;
@@ -3179,7 +3186,7 @@ index 2f9d083..5a2fa7c 100644
      return true;
  }
  
-@@ -1183,6 +1420,7 @@ static bool dlCompileState(DlEntry& e, const uint8_t* p, uint32_t size) {
+@@ -1183,6 +1422,7 @@ static bool dlCompileState(DlEntry& e, const uint8_t* p, uint32_t size) {
              len = 5;
              if (avail < len) return false;
              s.v = be32(p + 1);
@@ -3187,7 +3194,7 @@ index 2f9d083..5a2fa7c 100644
          } else if (op == 0x10) {
              if (avail < 5) return false;
              uint32_t hdr = be32(p + 1), cnt = (hdr >> 16) + 1;
-@@ -1215,7 +1453,15 @@ static void dlReplayState(const DlEntry& e) {
+@@ -1215,7 +1455,15 @@ static void dlReplayState(const DlEntry& e) {
      for (const StateOp& s : e.ops) {
          switch (s.type) {
          case 0x08: writeCP(s.reg, s.v); break;
@@ -3204,7 +3211,7 @@ index 2f9d083..5a2fa7c 100644
          case 0x10:
              for (uint32_t i = 0; i < s.n;) {  // as parse: at most 64 words per writeXF
                  uint32_t m = s.n - i > 64 ? 64 : s.n - i;
-@@ -1237,19 +1483,30 @@ static void dlReplayState(const DlEntry& e) {
+@@ -1237,19 +1485,30 @@ static void dlReplayState(const DlEntry& e) {
      }
  }
  
@@ -3238,7 +3245,7 @@ index 2f9d083..5a2fa7c 100644
              dlReplayState(e);
              e.misses = 0;
              return;
-@@ -1257,7 +1514,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1257,7 +1516,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
          const bool arena = arenaEnabled() && !traceFile();  // traces list the batch's own vertices
          for (DlRun& r : e.runs) {
              const uint32_t nidx = uint32_t(r.idx.size());
@@ -3247,7 +3254,7 @@ index 2f9d083..5a2fa7c 100644
                  (r.arena.gen == arenaGeneration() ||
                   arenaUpload(r.verts.data(), r.nverts, r.stride, r.idx.data(), nidx, r.arena)))
                  appendArena(r.cls, r.fmt, r.stride, r.arena, r.nverts, nidx, r.verts.data());
-@@ -1265,6 +1522,8 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1265,6 +1524,8 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
                  appendDecoded(r.cls, r.fmt, r.stride, r.verts.data(), r.nverts, r.idx.data(), nidx);
          }
          s_vertsLoaded += e.verts;
@@ -3256,7 +3263,7 @@ index 2f9d083..5a2fa7c 100644
          g_traceLastVat = e.lastVat;
          e.misses = 0;
          return;
-@@ -1276,6 +1535,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1276,6 +1537,7 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
      uint32_t misses = e.misses;
      bool hashAlways = e.hashAlways;
      e = DlEntry();
@@ -3264,7 +3271,7 @@ index 2f9d083..5a2fa7c 100644
      e.misses = misses;
      e.hashAlways = hashAlways;
      if (misses >= 3) e.skip = 4u << (misses - 3 < 8 ? misses - 3 : 8);
-@@ -1299,7 +1559,9 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1299,7 +1561,9 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
      s_dlRec = &e;
      s_dlRecFail = false;
      uint32_t need = 0;
@@ -3274,7 +3281,7 @@ index 2f9d083..5a2fa7c 100644
      s_dlRec = nullptr;
      if (used < size) logmsg("display list ends inside a command (%u of %u bytes used)", used, size);
      if (s_dlRecFail || used < size) {  // not only draws: kept if it only sets state
-@@ -1333,6 +1595,661 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
+@@ -1333,6 +1597,667 @@ void callDisplayList(const uint8_t* data, uint32_t size) {
      e.bytes += e.ops.size() * sizeof(StateOp) + e.words.size() * 4;
      s_dlCacheBytes += e.bytes;
      e.valid = true;
@@ -3579,8 +3586,14 @@ index 2f9d083..5a2fa7c 100644
 +    }
 +}
 +// replaying: a state list's CP and XF writes (its BP writes are in the recorded state)
-+static void dlReplayStateNoBP(const DlEntry& e) {
-+    for (const StateOp& s : e.ops) {
++static void dlReplayStateNoBP(DlEntry& e) {
++    if (!e.opsNoBPMade) {
++        e.opsNoBP.clear();
++        for (const StateOp& s : e.ops)
++            if (s.type != 0x61 && s.type != 0x40) e.opsNoBP.push_back(s);
++        e.opsNoBPMade = true;
++    }
++    for (const StateOp& s : e.opsNoBP) {
 +        switch (s.type) {
 +        case 0x08: writeCP(s.reg, s.v); break;
 +        case 0x61: break;
@@ -3633,7 +3646,7 @@ index 2f9d083..5a2fa7c 100644
 +            pktCaptureCmd(p, len, op, fn);
 +            return false;
 +        }
-+        const DlEntry& e = *k.dls[s_pkDl].e;
++        DlEntry& e = *k.dls[s_pkDl].e;
 +        s_pkDl++;
 +        zoneCount(ZONE_N_DLCALL);
 +        if (e.stateOnly) dlReplayStateNoBP(e);
@@ -3936,7 +3949,7 @@ index 2f9d083..5a2fa7c 100644
  }
  
  // ------------------------------------------------------------------ write-gather pipe
-@@ -1350,7 +2267,11 @@ uint32_t GXPC_PipeLen = 0, GXPC_PipeFast = 0;
+@@ -1350,7 +2275,11 @@ uint32_t GXPC_PipeLen = 0, GXPC_PipeFast = 0;
  #define s_pipeBuf GXPC_PipeBuf
  #define s_pipeLen GXPC_PipeLen
  namespace gx {
@@ -3949,7 +3962,7 @@ index 2f9d083..5a2fa7c 100644
  
  // Writes through a redirected pipe go to memory directly (uncached on the
  // GameCube, so the game flushes nothing): stamp them when the redirect ends.
-@@ -1396,11 +2317,66 @@ static inline void pipePut(const uint8_t* bytes, uint32_t n) {
+@@ -1396,11 +2325,66 @@ static inline void pipePut(const uint8_t* bytes, uint32_t n) {
      if (s_pipeLen + n > s_pipeCap) pipeGrow(s_pipeLen + n);
      memcpy(s_pipeBuf + s_pipeLen, bytes, n);
      s_pipeLen += n;
@@ -4017,7 +4030,7 @@ index 2f9d083..5a2fa7c 100644
  }  // namespace gx
  
  // ------------------------------------------------------------------ C entry points
-@@ -1414,25 +2390,52 @@ void GXPC_SetMemoryWindow(void* base, uint32_t size) {
+@@ -1414,25 +2398,52 @@ void GXPC_SetMemoryWindow(void* base, uint32_t size) {
  }
  
  void GXPC_MemoryWritten(const void* p, uint32_t size) { memoryWritten(p, size); }
@@ -4070,7 +4083,7 @@ index 2f9d083..5a2fa7c 100644
      int slot;
      if (attr == 25) slot = 1;           // GX_VA_NBT shares the normal array
      else if (attr >= 9 && attr <= 24) slot = attr - 9;
-@@ -1441,6 +2444,10 @@ void GXPC_SetArrayBigEndian(int attr, int bigEndian) {
+@@ -1441,6 +2452,10 @@ void GXPC_SetArrayBigEndian(int attr, int bigEndian) {
      g_arrayGen++;
  }
  void GXPC_SetDefaultArrayBigEndian(int bigEndian) {
