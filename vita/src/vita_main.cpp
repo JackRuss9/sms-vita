@@ -25,14 +25,23 @@
 // the graphics layer's copies all come from the newlib heap. The app is built
 // with extended memory (ATTRIBUTE2=12 in the VPK's param.sfo), which leaves
 // room for this and, later, the GPU's own memory.
+// Both are read by name (newlib's start-up, the Vita's loader through the
+// module's exports), not by any code link-time optimisation sees: kept and
+// left global with used/externally_visible (SMS_VITA_LTO=2 dropped the
+// stack size, and the 16 MiB stack with it).
+#if defined(__GNUC__) && !defined(__clang__)
+#define SMS_VITA_KEEP __attribute__((used, externally_visible))
+#else
+#define SMS_VITA_KEEP __attribute__((used))
+#endif
 extern "C" {
-unsigned int _newlib_heap_size_user = 192u * 1024u * 1024u;
+SMS_VITA_KEEP unsigned int _newlib_heap_size_user = 192u * 1024u * 1024u;
 // The 32-bit port runs the game on the main thread (port_main.cpp), and the
 // game keeps large structures on its stack: 8 MiB, as the 64-bit builds give
 // their game thread. 8 MiB more under it hold FAST THREAD SWITCH's fiber
 // stacks (os_thread.cpp: the kernel ends a thread making a system call on a
 // stack outside its own).
-unsigned int sceUserMainThreadStackSize = 16u * 1024u * 1024u;
+SMS_VITA_KEEP unsigned int sceUserMainThreadStackSize = 16u * 1024u * 1024u;
 }
 
 #define SMS_VITA_DIR "ux0:data/sms"

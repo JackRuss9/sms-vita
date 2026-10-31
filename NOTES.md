@@ -1043,3 +1043,15 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
 - SMS_VITA_LTO=2, first try: "undefined reference to port_fiber_entry"
   (only sms_fiber_start's assembly calls it, which LTO does not see).
   Now used + externally_visible (PORT_ASM_CALLED, GCC).
+- RESOLUTION AUTO (38ff2b5): statue stayed 100% (~15.8 fps; render thread
+  ~63 ms, no more than the GPU: right not to step), the sea stepped 87 ->
+  75% (~25 fps there), Gelato stayed 100% (~15.0, render-bound). No hitch
+  reported.
+- SMS_VITA_LTO=1 (graphics only): statue ~15.4, Gelato ~14.65, render
+  thread a little slower than the plain build (62-68 ms): no gain.
+- SMS_VITA_LTO=2: crashed at start (data abort in the main thread right
+  after the settings): sceUserMainThreadStackSize is read by the loader by
+  name, not by code, so LTO dropped it; the main stack went back to its
+  default size and FAST THREAD SWITCH's fiber stacks (bottom 8 MiB of it)
+  landed outside. Now it and _newlib_heap_size_user are used +
+  externally_visible (SMS_VITA_KEEP).
