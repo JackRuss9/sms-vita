@@ -1385,3 +1385,10 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   (ROCKET_LANDING no longer locks the pump or rocketCheck), INFINITE YOSHI
   JUICE (TYoshi::unkC from unk8, the Yoshi nozzle's water from unkD4),
   INFINITE YOSHI FLUTTER (thinkHoldOut: state 2 back to 0 when let go).
+- Test (866c46b): cheats all work; save state load in the crashing zone
+  works; GPU BUFFERS x2: no crash in the grass zone (6 fps there); the goop
+  still vanishes at a resolution change, so the new texture name was not
+  it. Diagnostics: "goop copy" lines (the 8-bit copies to the goop maps,
+  the first four after each resolution change, with what their texture
+  held before: mean and texels not 0) and "goop map ... drawn from" lines
+  (the texture each goop map is drawn from, when that changes).
