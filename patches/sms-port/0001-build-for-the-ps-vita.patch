@@ -1145,6 +1145,258 @@ index 0000000..4a90bf7
 + 	}
 + }
 + 
+diff --git a/decomp-patches/zzzzzzzz-vita-A0-cheats-durian-nozzles-air-yoshi-god.patch b/decomp-patches/zzzzzzzz-vita-A0-cheats-durian-nozzles-air-yoshi-god.patch
+new file mode 100644
+index 0000000..81972d5
+--- /dev/null
++++ b/decomp-patches/zzzzzzzz-vita-A0-cheats-durian-nozzles-air-yoshi-god.patch
+@@ -0,0 +1,246 @@
++Reason: sms-vita cheats and cheat fixes (the Vita's cheat menu, platform/misc/port_cheats.cpp; all off by default). Fixes: INFINITE WATER no longer makes the rocket's trigger endless (Mario rose for ever), FREEZE TIMERS also holds coins on a countdown (the red coin switch's eight). New: GRAB DURIANS, ALL NOZZLES (the nozzle button cycles Spray, Hover, Rocket, Turbo), FLUDD IN AIR (hover or rocket again before landing), INFINITE YOSHI JUICE, INFINITE YOSHI FLUTTER, GOD MODE (isInvincible).
++diff -ru a/src/MoveBG/Item.cpp b/src/MoveBG/Item.cpp
++--- a/src/MoveBG/Item.cpp	2026-11-02 19:13:45.046868924 +0100
+++++ b/src/MoveBG/Item.cpp	2026-11-02 19:14:08.494914004 +0100
++@@ -219,6 +219,7 @@
++ 
++ #ifdef TARGET_PC
++ extern "C" int port_cheat_coin_multiplier;
+++extern "C" int port_cheat_freeze_timer;
++ #endif
++ 
++ void TCoin::taken(THitActor* param_1)
++@@ -333,6 +334,11 @@
++ 			return;
++ 
++ 		if (isStateTimerEngaged()) {
+++#ifdef TARGET_PC
+++			// sms-vita FREEZE TIMERS: coins on a countdown (the red coin switch's eight,
+++			// coins that fall out of things) stay until taken
+++			if (!(port_cheat_freeze_timer && checkMapObjFlag(MAP_OBJ_FLAG_DISAPPEARING)))
+++#endif
++ 			--mStateTimer;
++ 		} else {
++ 			if (checkHitFlag(HIT_FLAG_NO_COLLISION)) {
++diff -ru a/src/Player/MarioCheckCol.cpp b/src/Player/MarioCheckCol.cpp
++--- a/src/Player/MarioCheckCol.cpp	2026-11-02 19:13:45.056266029 +0100
+++++ b/src/Player/MarioCheckCol.cpp	2026-11-02 19:14:20.375180019 +0100
++@@ -135,6 +135,10 @@
++ 	}
++ }
++ 
+++#ifdef TARGET_PC
+++extern "C" int port_cheat_grab_durian;
+++#endif
+++
++ void TMario::hitWantToTake(THitActor* actor)
++ {
++ 	keepDistance(*actor, 0.0f);
++@@ -615,6 +619,13 @@
++ 
++ 		// durian fruit
++ 		case 0x40000393:
+++#ifdef TARGET_PC
+++			// sms-vita GRAB DURIANS: picked up like the other fruits
+++			if (port_cheat_grab_durian && isMario()) {
+++				hitWantToTake(getCollision(i));
+++				break;
+++			}
+++#endif
++ 			hitPushup(getCollision(i));
++ 			break;
++ 
++diff -ru a/src/Player/MarioJump.cpp b/src/Player/MarioJump.cpp
++--- a/src/Player/MarioJump.cpp	2026-11-02 19:13:45.084529347 +0100
+++++ b/src/Player/MarioJump.cpp	2026-11-02 19:14:08.496797230 +0100
++@@ -1051,12 +1051,21 @@
++ 	return 0;
++ }
++ 
+++#ifdef TARGET_PC
+++extern "C" int port_cheat_air_fludd;
+++#endif
+++
++ BOOL TMario::rocketCheck()
++ {
++ 	bool bVar2 = true;
++ 	if (getStatus() == MARIO_STATUS_ROCKET)
++ 		bVar2 = false;
++-	if (getStatus() == MARIO_STATUS_ROCKET_LANDING)
+++	if (getStatus() == MARIO_STATUS_ROCKET_LANDING
+++#ifdef TARGET_PC
+++	    // sms-vita FLUDD IN AIR: a new hover / rocket from the fall after one
+++	    && !(port_cheat_air_fludd && isMario())
+++#endif
+++	)
++ 		bVar2 = false;
++ 
++ 	if (checkFlag(MARIO_FLAG_HAS_FLUDD)) {
++diff -ru a/src/Player/MarioMove.cpp b/src/Player/MarioMove.cpp
++--- a/src/Player/MarioMove.cpp	2026-11-02 19:13:45.103462357 +0100
+++++ b/src/Player/MarioMove.cpp	2026-11-02 19:14:41.296407141 +0100
++@@ -75,10 +75,20 @@
++ 		return false;
++ }
++ 
+++#ifdef TARGET_PC
+++extern "C" int port_cheat_invincible;
+++#endif
+++
++ bool TMario::isInvincible() const
++ {
++ 	if (mInvincibilityFrames > 0)
++ 		return true;
+++#ifdef TARGET_PC
+++	// sms-vita GOD MODE: enemies, fire, electricity and the like no longer hurt or push
+++	// Mario back (pits and drowning still count)
+++	if (port_cheat_invincible && const_cast<TMario*>(this)->isMario())
+++		return true;
+++#endif
++ 
++ 	if (checkFlag(MARIO_FLAG_NPC_TALKING))
++ 		return true;
++diff -ru a/src/Player/MarioReceiveMsg.cpp b/src/Player/MarioReceiveMsg.cpp
++--- a/src/Player/MarioReceiveMsg.cpp	2026-11-02 19:13:45.066696399 +0100
+++++ b/src/Player/MarioReceiveMsg.cpp	2026-11-02 19:14:20.375537253 +0100
++@@ -103,6 +103,7 @@
++ 
++ #ifdef TARGET_PC
++ extern "C" int port_cheat_coin_multiplier;
+++extern "C" int port_cheat_grab_durian;
++ #endif
++ 
++ void TMario::getCoin()
++@@ -979,6 +980,11 @@
++ 
++ 	case 0x40000064:
++ 	case 0x40000393: // fruit kick targets (durian & smth else)
+++#ifdef TARGET_PC
+++		// sms-vita GRAB DURIANS: the durian no longer stuns Mario
+++		if (port_cheat_grab_durian && isMario() && sender->isActorType(0x40000393))
+++			return TRUE;
+++#endif
++ 		if (mFreezeImmunityTimer <= 0) {
++ 			mFreezeTimer = mDeParams.mKickFreezeTime.get();
++ 			rumbleStart(0x15, mMotorParams.mMotorWall.get());
++diff -ru a/src/Player/MarioUpper.cpp b/src/Player/MarioUpper.cpp
++--- a/src/Player/MarioUpper.cpp	2026-11-02 19:13:45.075724291 +0100
+++++ b/src/Player/MarioUpper.cpp	2026-11-02 19:14:41.293728537 +0100
++@@ -59,6 +59,11 @@
++ 	}
++ }
++ 
+++#ifdef TARGET_PC
+++extern "C" int port_cheat_air_fludd;
+++static inline bool portAirFludd(const TMario* mario) { return port_cheat_air_fludd && const_cast<TMario*>(mario)->isMario(); }
+++#endif
+++
++ BOOL TMario::checkPumpEnable()
++ {
++ 	if ((getFludd() != nullptr) && checkFlag(MARIO_FLAG_HAS_FLUDD)
++@@ -77,7 +82,8 @@
++ 	    // BetterSunshineEngine (checkAirNozzle, retail 0x80262580, with the
++ 	    // word at 0x80262584: cmpwi r3, 0): its result (it reads this from
++ 	    // r31) replaces the status test.
++-	    && ((SMS_MOD_SITE(0x80262580)
+++	    // sms-vita FLUDD IN AIR: the fall after a hover or a rocket no longer locks the pump
+++	    && (portAirFludd(this) || (SMS_MOD_SITE(0x80262580)
++ 	             ? (SMS_MOD_GPR(31, this),
++ 	                ((bool (*)())SMS_MOD_SITE(0x80262580))())
++ 	             : mStatus != MARIO_STATUS_ROCKET_LANDING)
++diff -ru a/src/Player/WaterGun.cpp b/src/Player/WaterGun.cpp
++--- a/src/Player/WaterGun.cpp	2026-11-02 19:13:45.035585125 +0100
+++++ b/src/Player/WaterGun.cpp	2026-11-02 19:14:08.493692254 +0100
++@@ -341,11 +341,14 @@
++ #endif
++ }
++ 
++-// the bombs keep their timers: while one is ACTIVE, TNozzleDeform::emit() stops its normal stream
+++// the bombs keep their timers: while one is ACTIVE, TNozzleDeform::emit() stops its normal stream.
+++// sms-vita: so does the rocket: TMario::rocketing() lifts Mario for as long as its trigger is
+++// ACTIVE, so with no end to it he rose for ever (and then fell for ever).
++ static bool infiniteTriggerDuration(TNozzleTrigger* trigger)
++ {
++ 	return infiniteFludd(trigger->mFludd) && trigger != &trigger->mFludd->mNozzleDeform.mBomb
++-	    && trigger != &trigger->mFludd->mNozzleYoshiDeform.mBomb;
+++	    && trigger != &trigger->mFludd->mNozzleYoshiDeform.mBomb
+++	    && trigger != &trigger->mFludd->mNozzleRocket;
++ }
++ 
++ #ifdef TARGET_PC
++@@ -2193,10 +2196,28 @@
++ 	return switchToSecondNozzleProgress;
++ }
++ 
+++#ifdef TARGET_PC
+++extern "C" int port_cheat_all_nozzles;
+++#endif
+++
++ void TWaterGun::changeBackup()
++ {
++ 	// TODO: Missing stack space
++ 	// volatile u32 unused2[5];
+++#ifdef TARGET_PC
+++	// sms-vita ALL NOZZLES: Spray -> Hover -> Rocket -> Turbo -> Spray. From the spray the
+++	// usual swing goes to the hover; between the second nozzles the change is made at once.
+++	if (port_cheat_all_nozzles && getMario()->isMario() && mSwitchToSecondNozzleSpeed == 0.0f) {
+++		if (mSwitchToSecondNozzleProgress == 0.0f && mCurrentNozzle == Spray) {
+++			mSecondNozzle = Hover;
+++		} else if (mSwitchToSecondNozzleProgress == 1.0f
+++		           && (mCurrentNozzle == Hover || mCurrentNozzle == Rocket)) {
+++			SMSGetMSound()->startSoundSystemSE(MSD_SE_SY_SELECT_POMP, 0, nullptr, 0);
+++			changeNozzle(mCurrentNozzle == Hover ? Rocket : Turbo, true);
+++			return;
+++		}
+++	}
+++#endif
++ 	if (WaterGunSwitchToSecondNozzleProgress(this) == 0.0f) {
++ 		SMSGetMSound()->startSoundSystemSE(MSD_SE_SY_SELECT_POMP_BACK, 0,
++ 		                                   nullptr, 0);
++diff -ru a/src/Player/Yoshi.cpp b/src/Player/Yoshi.cpp
++--- a/src/Player/Yoshi.cpp	2026-11-02 19:13:45.090784745 +0100
+++++ b/src/Player/Yoshi.cpp	2026-11-02 19:14:41.295445033 +0100
++@@ -904,6 +904,10 @@
++ // Retail reads Mario's velocity, pad and Yoshi's position through their
++ // accessors and binds both singletons: case 0's getVel() moves mMario to r4,
++ // and the eight accessor/binder sites together land the 0x80 frame.
+++#ifdef TARGET_PC
+++extern "C" int port_cheat_yoshi_flutter, port_cheat_yoshi_juice;
+++#endif
+++
++ void TYoshi::thinkHoldOut()
++ {
++ 	switch (mFlutterState) {
++@@ -930,6 +934,15 @@
++ 		break;
++ 	case 2:
++ 		mFlutterTimer = 0;
+++#ifdef TARGET_PC
+++		// sms-vita INFINITE YOSHI FLUTTER: let go of the button and press it again for a new
+++		// flutter, as many times as wanted before landing
+++		if (port_cheat_yoshi_flutter && mMario->isMario()
+++		    && !mMario->getGamePad()->checkMeaning(0x80)) {
+++			mFlutterState = 0;
+++			mFlutterTimer = mMaxFlutterTimer;
+++		}
+++#endif
++ 		break;
++ 	}
++ }
++@@ -992,6 +1005,16 @@
++ // three inlined disappear() sites match, so this one reads mMario earlier.
++ void TYoshi::movement()
++ {
+++#ifdef TARGET_PC
+++	// sms-vita INFINITE YOSHI JUICE: the juice timer (unkC, full at unk8) and the juice
+++	// Yoshi spits (the Yoshi nozzle's water, full at unkD4) stay full
+++	if (port_cheat_yoshi_juice && mMario->isMario()) {
+++		unkC = unk8;
+++		TWaterGun* fludd = mMario->mWaterGun;
+++		if (fludd != nullptr && fludd->mCurrentNozzle == TWaterGun::Yoshi)
+++			fludd->mCurrentWater = unkD4;
+++	}
+++#endif
++ 	if (!gpMarDirector->isDemoMode3() && !gpMarDirector->isDemoMode4()
++ 	    && !gpMarDirector->isTalkModeNow()) {
++ 		if (!mMario->checkStatusType(MARIO_STATUS_FLAG_UNK1000) && unkC > 0) {
 diff --git a/ext/multiplayer/net/mp_socket.cpp b/ext/multiplayer/net/mp_socket.cpp
 index 92fc44f..24d98c5 100644
 --- a/ext/multiplayer/net/mp_socket.cpp
@@ -5376,7 +5628,7 @@ index 86098b1..e47fd0d 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..d063665 100644
+index 0ec1bf2..96fdb04 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -50,10 +50,22 @@ static bool statsEnv() {
@@ -7776,10 +8028,11 @@ index 0ec1bf2..d063665 100644
          bool half = (ctrl >> 9) & 1;
          int ow = x1 - x0, oh = scaled(y + h) - scaled(y);
          if (half) {
-@@ -2570,18 +3912,35 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2570,18 +3912,46 @@ static void copyEfb(uint32_t ctrl) {
          int cw = 0, chh = 0;
          GLuint tex = efbCopyLookup(dest, &cw, &chh);
          if (!tex || cw != ow || chh != oh) {
+-            if (!tex) glGenTextures(1, &tex);
 +            if (tex) {  // (the resolution changed: logged, a few a change at most)
 +                static int logged = 0;
 +                if (logged < 200) {
@@ -7787,8 +8040,19 @@ index 0ec1bf2..d063665 100644
 +                    logmsg("texture copy %p made again at %dx%d (was %dx%d, %dx%d texels, format %u)", dest, ow, oh, cw,
 +                           chh, tw, th, fmt);
 +                }
++                // A new texture, not the old one made again: draws queued
++                // earlier this frame may still sample the old one (the goop
++                // map is drawn from its last copy into the EFB and copied
++                // back each frame; vitaGL freed the old storage at once, so
++                // the copy read nothing and the goop vanished at any
++                // resolution change). efbCopyRegister deletes the old one
++                // (vitaGL keeps it until the GPU is done with it).
++#ifdef __vita__
++                s_copyTexMem.erase(tex);
++#endif
++                tex = 0;
 +            }
-             if (!tex) glGenTextures(1, &tex);
++            glGenTextures(1, &tex);
              glBindTexture(GL_TEXTURE_2D, tex);
              glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, ow, oh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
              glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
@@ -7812,7 +8076,7 @@ index 0ec1bf2..d063665 100644
          glViewport(0, 0, ow, oh);
          glUseProgram(s_copyProg);
          glActiveTexture(GL_TEXTURE1);
-@@ -2591,11 +3950,17 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2591,11 +3961,17 @@ static void copyEfb(uint32_t ctrl) {
          float rect[4] = {fx / float(s_efbW), float(y) / EFB_H, fw / float(s_efbW), float(h) / EFB_H};
          glUniform4fv(s_copyURect, 1, rect);
          glUniform1i(s_copyUMode, GLint(mode));
@@ -7831,7 +8095,7 @@ index 0ec1bf2..d063665 100644
          writeBackCopy(dest, tex, ow, oh, tw, th, copyLayout(fmt, zcopy));
      }
      if (clear) clearRect(x0, x1, y, h);
-@@ -2614,17 +3979,79 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2614,17 +3990,79 @@ static void copyEfb(uint32_t ctrl) {
      }
  }
  
@@ -7913,7 +8177,7 @@ index 0ec1bf2..d063665 100644
      if (disp && glt::active()) {  // the frame is shown: the GL thread reads its results (see gx_glthread.h)
          prefetchWriteBacks();
          prefetchPeeks();
-@@ -2651,6 +4078,14 @@ void GXPC_PrefetchResource(const void* data, uint32_t size, const char* name) {
+@@ -2651,6 +4089,14 @@ void GXPC_PrefetchResource(const void* data, uint32_t size, const char* name) {
  }
  
  void GXPC_PreloadTextures(void) {
@@ -7928,7 +8192,7 @@ index 0ec1bf2..d063665 100644
      if (!s_ready) return;
      flushBatch();
      glcInvalidate();
-@@ -2658,6 +4093,14 @@ void GXPC_PreloadTextures(void) {
+@@ -2658,6 +4104,14 @@ void GXPC_PreloadTextures(void) {
  }
  
  void GXPC_PrepareStage(int stage) {
@@ -7943,7 +8207,7 @@ index 0ec1bf2..d063665 100644
      if (!s_ready) return;
      flushBatch();
      glcInvalidate();
-@@ -2666,6 +4109,7 @@ void GXPC_PrepareStage(int stage) {
+@@ -2666,6 +4120,7 @@ void GXPC_PrepareStage(int stage) {
  }
  
  void GXPC_Shutdown(void) {
@@ -7951,7 +8215,7 @@ index 0ec1bf2..d063665 100644
      if (!s_ready) return;
      textureShutdown();
      shaderShutdown();
-@@ -2685,6 +4129,13 @@ void GXPC_Shutdown(void) {
+@@ -2685,6 +4140,13 @@ void GXPC_Shutdown(void) {
  
  void GXPC_InvalidateRange(const void* p, uint32_t size) {
      memoryWritten(p, size);
@@ -7965,7 +8229,7 @@ index 0ec1bf2..d063665 100644
      if (copyWriteBackEnabled()) textureCpuWrote(p, size);
      else textureInvalidateRange(p, size);
  }
-@@ -2797,6 +4248,20 @@ static GLuint peekSource(bool depth) {
+@@ -2797,6 +4259,20 @@ static GLuint peekSource(bool depth) {
  
  // Returns the raw texel: RGBA bytes packed little-endian, or the 32-bit depth.
  static uint32_t peekRaw(int x, int y, bool depth) {
@@ -7986,7 +8250,7 @@ index 0ec1bf2..d063665 100644
      if (s_efbW != EFB_W && x >= 0) x = int((float(x) + 0.5f) * s_wide);  // the game camera's coordinates: stretched
      flushBatch();
      glcInvalidate();
-@@ -2853,12 +4318,28 @@ static uint32_t peekRaw(int x, int y, bool depth) {
+@@ -2853,12 +4329,28 @@ static uint32_t peekRaw(int x, int y, bool depth) {
  }
  
  uint32_t peekColor(int x, int y) {
@@ -8015,7 +8279,7 @@ index 0ec1bf2..d063665 100644
      uint32_t v = peekRaw(x, y, true);
      if (FILE* f = traceFile()) fprintf(f, "  GXPeekZ(%d,%d) = %06X\n", x, y, v >> 8);
      return v >> 8;
-@@ -2911,6 +4392,14 @@ void GXPC_EndPresent(void) {
+@@ -2911,6 +4403,14 @@ void GXPC_EndPresent(void) {
  }
  
  void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
@@ -8030,7 +8294,7 @@ index 0ec1bf2..d063665 100644
      flushBatch();
      glcInvalidate();
      *w = scaled(s_efbW);
-@@ -2922,6 +4411,15 @@ void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
+@@ -2922,6 +4422,15 @@ void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
  }
  
  int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
@@ -8046,7 +8310,7 @@ index 0ec1bf2..d063665 100644
      flushBatch();
      glcInvalidate();
      if (!xfb) xfb = s_lastXfb;
-@@ -2930,11 +4428,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
+@@ -2930,11 +4439,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
      *w = it->second.w;
      *h = it->second.h;
      if (!rgba) return 1;
@@ -8068,7 +8332,7 @@ index 0ec1bf2..d063665 100644
      return 1;
  }
  
-@@ -2944,7 +4452,28 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
+@@ -2944,7 +4463,28 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
      out->textureUploads = g_statTexUploads;
  }
  
@@ -8097,7 +8361,7 @@ index 0ec1bf2..d063665 100644
      if (!s_hudEdges || s_hud == (on != 0)) return;
      flushBatch();
      s_hud = on != 0;
-@@ -2968,24 +4497,49 @@ static void hudReanchor() {
+@@ -2968,24 +4508,49 @@ static void hudReanchor() {
  }
  
  void GXPC_HudPaneBegin(float x1, float x2) {
@@ -8147,7 +8411,7 @@ index 0ec1bf2..d063665 100644
      if (s_efbW == EFB_W || s_wide2D == (on != 0)) return;
      flushBatch();
      s_wide2D = on != 0;
-@@ -2997,6 +4551,9 @@ void GXPC_SetWidescreen(float widthOver43) {
+@@ -2997,6 +4562,9 @@ void GXPC_SetWidescreen(float widthOver43) {
  }
  float GXPC_GetWidescreen(void) { return s_wide; }
  
@@ -8157,7 +8421,7 @@ index 0ec1bf2..d063665 100644
  double GXPC_GxSeconds(void) { return s_gxSeconds + g_decodeSeconds; }
  
  void GXPC_GetTimes(GXPCTimes* out) {
-@@ -3020,11 +4577,48 @@ void GXPC_GetTimes(GXPCTimes* out) {
+@@ -3020,11 +4588,48 @@ void GXPC_GetTimes(GXPCTimes* out) {
  }
  
  void GXPC_SetDetailedTimers(int on) { g_gxStats = on || statsEnv(); }
@@ -8206,7 +8470,7 @@ index 0ec1bf2..d063665 100644
  
  }  // extern "C"
  
-@@ -3059,8 +4653,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
+@@ -3059,8 +4664,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
      }
  }
  
@@ -9903,17 +10167,24 @@ index c52d1de..707e55a 100644
  #define FMAS(a, c, b) fmaf(a, c, b)
  #endif
 diff --git a/platform/misc/port_cheats.cpp b/platform/misc/port_cheats.cpp
-index 00bde32..e168e46 100644
+index 00bde32..0d6d9f1 100644
 --- a/platform/misc/port_cheats.cpp
 +++ b/platform/misc/port_cheats.cpp
-@@ -7,4 +7,8 @@ int port_cheat_jump_height = 1;
+@@ -7,4 +7,15 @@ int port_cheat_jump_height = 1;
  int port_cheat_infinite_lives = 0;
  int port_cheat_infinite_fludd = 0;
  int port_cheat_coin_multiplier = 1;
-+int port_cheat_moon_jump = 0;
++int port_cheat_moon_jump = 0;      // sms-vita: A held in the air keeps Mario rising (decomp-patches/zzzzzzzz-vita-91)
 +int port_cheat_infinite_air = 0;   // sms-vita: Mario's air stays full (decomp-patches/zzzzzzzz-vita-9E)
 +int port_cheat_coins_99 = 0;       // sms-vita: gold coins brought up to 99 (the same)
-+int port_cheat_freeze_timer = 0;   // sms-vita: the timed levels' timer stands still (the same)  // sms-vita: A held in the air keeps Mario rising (decomp-patches/zzzzzzzz-vita-91)
++int port_cheat_freeze_timer = 0;   // sms-vita: the timed levels' timer and coin countdowns stand still (9E, A0)
++// sms-vita, decomp-patches/zzzzzzzz-vita-A0:
++int port_cheat_grab_durian = 0;    // durians are picked up like the other fruits, and do not stun
++int port_cheat_all_nozzles = 0;    // the nozzle button cycles Spray, Hover, Rocket, Turbo
++int port_cheat_air_fludd = 0;      // hover / rocket again in the fall after one, before landing
++int port_cheat_yoshi_juice = 0;    // Yoshi's juice never runs out
++int port_cheat_yoshi_flutter = 0;  // Yoshi's flutter jump can be started again in the air
++int port_cheat_invincible = 0;     // nothing hurts Mario or knocks him back (pits still count)
  }
 diff --git a/platform/mods/modhooks.cpp b/platform/mods/modhooks.cpp
 index 2dbb913..d19c47c 100644
@@ -11343,7 +11614,7 @@ index cf7b14a..bee138d 100644
  	void* p = map_exact(want, port_mem1_size);
  	if (p != want) {
 diff --git a/platform/savestate/savestate.cpp b/platform/savestate/savestate.cpp
-index 33a62af..3a70cda 100644
+index 33a62af..00f088b 100644
 --- a/platform/savestate/savestate.cpp
 +++ b/platform/savestate/savestate.cpp
 @@ -32,6 +32,7 @@
@@ -11398,7 +11669,7 @@ index 33a62af..3a70cda 100644
  	return png;
  }
  
-@@ -564,6 +581,41 @@ int port_savestate_save(const PortSaveStatePortable* portable)
+@@ -564,6 +581,43 @@ int port_savestate_save(const PortSaveStatePortable* portable)
  		job->small.push_back(savestate::make_chunk("THMB", png.data(), png.size(), false));
  	job->small.push_back(savestate::make_chunk("INFO", &info, sizeof info, false));
  	job->small.push_back(savestate::make_chunk("PORT", portable, sizeof *portable, false));
@@ -11408,17 +11679,19 @@ index 33a62af..3a70cda 100644
 +	// game's thread between two frames (the game waits a moment).
 +	// (no exceptions here: the profiling build has them off; the heap is
 +	// 192 MiB, far more than the compressed state)
++	// (MEM1 and ARAM, 40 MiB, compressed a block at a time straight into the
++	// file: a compressed copy of them in the heap (+40 MiB at its peak) left
++	// no room in large levels, and loading such a state ran out of memory)
++	std::vector<savestate::BigChunk> big;
 +	if (exact) {
 +		const std::vector<ThreadSig> threads = thread_sigs();
 +		job->small.push_back(
 +		    savestate::make_chunk("THRD", threads.data(), threads.size() * sizeof(ThreadSig), false));
-+		job->small.push_back(savestate::make_chunk("MEM1", port_mem1_base, port_mem1_size, true));
-+		job->small.back().stored.shrink_to_fit();
++		big.push_back(savestate::BigChunk{{'M', 'E', 'M', '1'}, (const uint8_t*)port_mem1_base, port_mem1_size});
 +		u32 aramSize;
 +		u32* alloc;
 +		const u8* aram = port_ar_memory(&aramSize, &alloc);
-+		job->small.push_back(savestate::make_chunk("ARAM", aram, aram ? aramSize : 0, true));
-+		job->small.back().stored.shrink_to_fit();
++		big.push_back(savestate::BigChunk{{'A', 'R', 'A', 'M'}, aram, aram ? (size_t)aramSize : 0});
 +		std::vector<uint8_t> globals;
 +		globals.reserve(info.globalsSize);
 +		for (uint32_t i = 0; i < range_count(); i++) {
@@ -11429,7 +11702,7 @@ index 33a62af..3a70cda 100644
 +		job->small.push_back(savestate::make_chunk("GLOB", globals.data(), globals.size(), true));
 +	}
 +	port_log("[savestate] saving %s (%s)\n", job->path.c_str(), exact ? "exact" : "position only");
-+	const bool ok = savestate::write_file(job->path, job->small);
++	const bool ok = savestate::write_file_streaming(job->path, job->small, big);
 +	set_message(ok ? "State saved" : "Could not save the state");
 +	if (!ok)
 +		port_log("[savestate] writing %s failed\n", job->path.c_str());
@@ -11440,7 +11713,7 @@ index 33a62af..3a70cda 100644
  	if (exact) {
  		const std::vector<ThreadSig> threads = thread_sigs();
  		job->small.push_back(
-@@ -575,8 +627,8 @@ int port_savestate_save(const PortSaveStatePortable* portable)
+@@ -575,8 +629,8 @@ int port_savestate_save(const PortSaveStatePortable* portable)
  			job->aram.assign(aram, aram + aramSize);
  		job->globals.reserve(info.globalsSize);
  		for (uint32_t i = 0; i < range_count(); i++) {
@@ -11451,18 +11724,48 @@ index 33a62af..3a70cda 100644
  			job->globals.insert(job->globals.end(), a, b);
  		}
  	}
-@@ -652,6 +704,10 @@ int port_savestate_load_exact(const char* path, PortSaveStatePortable* portable,
+@@ -633,18 +687,19 @@ int port_savestate_load_exact(const char* path, PortSaveStatePortable* portable,
+ 		port_log("[savestate] %s: the game's threads are not as they were; loading the position only\n", path);
+ 		return 0;
+ 	}
+-	// Everything decompressed and checked before any of it is copied in.
+-	std::vector<uint8_t> mem1(now.mem1Size), aram(now.aramSize), globals(now.globalsSize);
++	// Everything checked before any of it is copied in: every block
++	// decompressed once into a block's scratch (no 40 MiB of copies: the
++	// heap had no room for them in large levels), then MEM1 and ARAM
++	// decompressed straight into place.
++	std::vector<uint8_t> globals(now.globalsSize);
+ 	const Chunk* m = savestate::find_chunk(chunks, "MEM1");
+ 	const Chunk* a = savestate::find_chunk(chunks, "ARAM");
+ 	const Chunk* g = savestate::find_chunk(chunks, "GLOB");
+-	if (!m || !a || !g || !savestate::chunk_data(*m, mem1.data(), mem1.size())
+-	    || !savestate::chunk_data(*a, aram.data(), aram.size())
++	if (!m || !a || !g || !savestate::chunk_check(*m, now.mem1Size) || !savestate::chunk_check(*a, now.aramSize)
+ 	    || !savestate::chunk_data(*g, globals.data(), globals.size())) {
+ 		port_log("[savestate] %s: damaged; loading the position only\n", path);
+ 		return 0;
+ 	}
+-	chunks.clear();
+ 
+ 	OSThread* list[64];
+ 	const int n = std::min(port_os_thread_list(list, 64), 64);
+@@ -652,22 +707,28 @@ int port_savestate_load_exact(const char* path, PortSaveStatePortable* portable,
  	for (int i = 0; i < n; i++)
  		keep[i] = *list[i];
  
+-	memcpy(port_mem1_base, mem1.data(), mem1.size());
 +	// dual core: the render thread may still be drawing from the memory
 +	// about to be replaced
 +	if (GXPC_Sync)
 +		GXPC_Sync();
- 	memcpy(port_mem1_base, mem1.data(), mem1.size());
++	savestate::chunk_data(*m, (uint8_t*)port_mem1_base, now.mem1Size);  // (checked above)
  	u32 aramSize;
  	u32* alloc;
-@@ -661,7 +717,7 @@ int port_savestate_load_exact(const char* path, PortSaveStatePortable* portable,
+ 	if (u8* ar = port_ar_memory(&aramSize, &alloc)) {
+-		memcpy(ar, aram.data(), std::min<size_t>(aramSize, aram.size()));
++		if (aramSize == now.aramSize)
++			savestate::chunk_data(*a, ar, now.aramSize);
+ 		*alloc = saved.aramAlloc;
  	}
  	size_t at = 0;
  	for (uint32_t i = 0; i < range_count(); i++) {
@@ -11471,7 +11774,14 @@ index 33a62af..3a70cda 100644
  		const size_t len = (size_t)(kRanges.ranges[i][1] - kRanges.ranges[i][0]);
  		memcpy(start, globals.data() + at, len);
  		at += len;
-@@ -793,6 +849,8 @@ extern "C" const void* port_savestate_picture(int index, int slot, int* w, int*
+ 	}
+ 	for (int i = 0; i < n; i++)
+ 		*list[i] = keep[i];
++	chunks.clear();
+ 	// Textures and copies decoded from game memory are checked again.
+ 	if (GXPC_MemoryWritten)
+ 		GXPC_MemoryWritten(port_mem1_base, port_mem1_size);
+@@ -793,6 +854,8 @@ extern "C" const void* port_savestate_picture(int index, int slot, int* w, int*
  		}
  		if (rgba)
  			stbi_image_free(rgba);
@@ -11480,6 +11790,159 @@ index 33a62af..3a70cda 100644
  	}
  	if (!s.w)
  		return nullptr;
+diff --git a/platform/savestate/state_file.cpp b/platform/savestate/state_file.cpp
+index 7774b0e..abdd4ba 100644
+--- a/platform/savestate/state_file.cpp
++++ b/platform/savestate/state_file.cpp
+@@ -173,6 +173,31 @@ bool lz_decompress(const uint8_t* src, size_t srcLen, uint8_t* dst, size_t n)
+ 	return s == srcLen;
+ }
+ 
++// lz_decompress's checks, a block at a time into one block's scratch
++static bool lz_check(const uint8_t* src, size_t srcLen, size_t n)
++{
++	std::vector<uint8_t> scratch(n < kLzBlock ? n : kLzBlock);
++	size_t s = 0;
++	for (size_t at = 0; at < n; at += kLzBlock) {
++		const size_t len = n - at < kLzBlock ? n - at : kLzBlock;
++		if (srcLen - s < 4)
++			return false;
++		const uint32_t head = read32(src + s);
++		s += 4;
++		const size_t stored = head & 0x7FFFFFFFu;
++		if (stored > srcLen - s)
++			return false;
++		if (head & 0x80000000u) {
++			if (stored != len)
++				return false;
++		} else if (!decompress_block(src + s, stored, scratch.data(), len)) {
++			return false;
++		}
++		s += stored;
++	}
++	return s == srcLen;
++}
++
+ Chunk make_chunk(const char tag[4], const void* data, size_t n, bool compress)
+ {
+ 	Chunk c;
+@@ -221,6 +246,72 @@ bool write_file(const std::string& path, const std::vector<Chunk>& chunks)
+ 	return ok;
+ }
+ 
++bool write_file_streaming(const std::string& path, const std::vector<Chunk>& chunks,
++                          const std::vector<BigChunk>& big)
++{
++	const std::string temporary = path + ".partial";
++	FILE* f = fopen(temporary.c_str(), "wb");
++	if (!f)
++		return false;
++	uint8_t head[16];
++	memcpy(head, kMagic, 8);
++	le32(head + 8, kFileVersion);
++	le32(head + 12, (uint32_t)(chunks.size() + big.size()));
++	bool ok = write_all(f, head, sizeof head);
++	for (size_t i = 0; ok && i < chunks.size(); i++) {
++		const Chunk& c = chunks[i];
++		uint8_t h[24];
++		memcpy(h, c.tag, 4);
++		le32(h + 4, c.codec);
++		le64(h + 8, c.stored.size());
++		le64(h + 16, c.rawSize);
++		ok = write_all(f, h, sizeof h) && write_all(f, c.stored.data(), c.stored.size());
++	}
++	std::vector<uint8_t> block;
++	for (size_t i = 0; ok && i < big.size(); i++) {
++		const BigChunk& b = big[i];
++		const long at = ftell(f);
++		uint8_t h[24];
++		memcpy(h, b.tag, 4);
++		le32(h + 4, CODEC_LZ);
++		le64(h + 8, 0);  // the stored size, written once known
++		le64(h + 16, b.size);
++		ok = at >= 0 && write_all(f, h, sizeof h);
++		uint64_t stored = 0;
++		for (size_t off = 0; ok && off < b.size; off += kLzBlock) {
++			const size_t len = b.size - off < kLzBlock ? b.size - off : kLzBlock;
++			block.clear();
++			compress_block(b.data + off, len, block);
++			uint8_t lenHead[4];
++			if (block.size() >= len) {
++				le32(lenHead, (uint32_t)len | 0x80000000u);
++				ok = write_all(f, lenHead, 4) && write_all(f, b.data + off, len);
++				stored += 4 + len;
++			} else {
++				le32(lenHead, (uint32_t)block.size());
++				ok = write_all(f, lenHead, 4) && write_all(f, block.data(), block.size());
++				stored += 4 + block.size();
++			}
++		}
++		if (ok) {
++			uint8_t s8[8];
++			le64(s8, stored);
++			ok = fseek(f, at + 8, SEEK_SET) == 0 && write_all(f, s8, 8) && fseek(f, 0, SEEK_END) == 0;
++		}
++	}
++	std::vector<uint8_t>().swap(block);
++	ok = fclose(f) == 0 && ok;
++	if (ok) {
++#ifdef _WIN32
++		remove(path.c_str()); // rename does not replace on Windows
++#endif
++		ok = rename(temporary.c_str(), path.c_str()) == 0;
++	}
++	if (!ok)
++		remove(temporary.c_str());
++	return ok;
++}
++
+ bool read_file(const std::string& path, std::vector<Chunk>* chunks, const char* const* wanted, int wantedCount)
+ {
+ 	chunks->clear();
+@@ -282,4 +373,13 @@ bool chunk_data(const Chunk& c, uint8_t* dst, size_t n)
+ 	return c.codec == CODEC_LZ && lz_decompress(c.stored.data(), c.stored.size(), dst, n);
+ }
+ 
++bool chunk_check(const Chunk& c, size_t n)
++{
++	if (n != c.rawSize)
++		return false;
++	if (c.codec == CODEC_RAW)
++		return c.stored.size() == n;
++	return c.codec == CODEC_LZ && lz_check(c.stored.data(), c.stored.size(), n);
++}
++
+ } // namespace savestate
+diff --git a/platform/savestate/state_file.h b/platform/savestate/state_file.h
+index aa06e71..e9a795a 100644
+--- a/platform/savestate/state_file.h
++++ b/platform/savestate/state_file.h
+@@ -41,6 +41,15 @@ Chunk make_chunk(const char tag[4], const void* data, size_t n, bool compress);
+ // Writes to `path` through a temporary file, so a crash never leaves half a
+ // state under the real name.
+ bool write_file(const std::string& path, const std::vector<Chunk>& chunks);
++// The same with large chunks compressed block by block straight into the
++// file (no copy of them in memory: the Vita's heap had no room for one).
++struct BigChunk {
++	char tag[4];
++	const uint8_t* data;
++	size_t size;
++};
++bool write_file_streaming(const std::string& path, const std::vector<Chunk>& chunks,
++                          const std::vector<BigChunk>& big);
+ 
+ // Reads the chunk list; with `wanted`, keeps the data of those tags only (the
+ // rest are skipped on disk). False if the file is not a state.
+@@ -49,6 +58,9 @@ bool read_file(const std::string& path, std::vector<Chunk>* chunks, const char*
+ const Chunk* find_chunk(const std::vector<Chunk>& chunks, const char tag[4]);
+ // A chunk's data, decompressed into dst (rawSize bytes).
+ bool chunk_data(const Chunk& c, uint8_t* dst, size_t n);
++// Whether chunk_data would succeed for n bytes, decompressing a block at a
++// time into a scratch buffer (no n-byte buffer needed).
++bool chunk_check(const Chunk& c, size_t n);
+ 
+ } // namespace savestate
+ 
 diff --git a/platform/vi/vi.cpp b/platform/vi/vi.cpp
 index aa242bd..cce0894 100644
 --- a/platform/vi/vi.cpp

@@ -1361,3 +1361,27 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   made again"); test: Bianco at a fixed 100% against AUTO.
 - SHOW FPS smaller (2 px units) with "FPS" after the number; SHOW
   RESOLUTION (testing menu, on) shows the internal resolution top right.
+- Goop gone on any resolution change (user: 100 -> 86% by hand too). Cause:
+  copyEfb re-specified the goop's copy texture at the new size in place
+  (glTexImage2D on the same name); the goop's texture now points at
+  nothing valid. Now a copy that changes size gets a new texture name (the
+  old one deleted through efbCopyRegister, vitaGL defers the delete).
+- Crashes sms_1, sms_4 (abort in std::bad_alloc, heap at 135-164 MB of the
+  192 MB): a save state built the whole MEM1+ARAM image and its compressed
+  copy (+40 MB at the peak) and a load needed 40 MB in one piece. Now the
+  save compresses block by block straight into the file
+  (state_file write_file_streaming, BigChunk for MEM1/ARAM) and the load
+  checks the chunks (chunk_check: one block of scratch) and decompresses
+  straight into MEM1 and ARAM.
+- Crashes sms_2, sms_3: GPU crashes in very heavy scenes (270-290k
+  vertices a frame, grass): the parameter buffer (GPU BUFFERS x1, 16 MiB)
+  or LEAN DEPTH are the suspects; test GPU BUFFERS x2, then LEAN DEPTH off.
+- Cheats (decomp patch zzzzzzzz-vita-A0): INFINITE WATER no longer makes
+  the rocket's trigger endless (rocketing() lifted Mario for as long as it
+  was ACTIVE); FREEZE TIMERS also holds coins on a countdown (TCoin::perform,
+  MAP_OBJ_FLAG_DISAPPEARING: the red coin switch's eight). New: GOD MODE
+  (isInvincible), GRAB DURIANS (hitWantToTake, no kick freeze), ALL NOZZLES
+  (changeBackup cycles Spray, Hover, Rocket, Turbo), FLUDD IN AIR
+  (ROCKET_LANDING no longer locks the pump or rocketCheck), INFINITE YOSHI
+  JUICE (TYoshi::unkC from unk8, the Yoshi nozzle's water from unkD4),
+  INFINITE YOSHI FLUTTER (thinkHoldOut: state 2 back to 0 when let go).
