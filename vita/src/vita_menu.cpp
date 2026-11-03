@@ -59,6 +59,7 @@ extern "C" int sms_mtx_neon;  // sms-port mtx.cpp: NEON matrix routines (live)
 extern "C" int sms_vita_memo = 1;  // GX REINIT CACHE: ReInitializeGX's recorded results reused (live)
 extern "C" int sms_vita_lean_rec = 1;  // LEAN DRAW RECORDS: DRAW THREAD records written straight into the queue (live)
 extern "C" int sms_vita_skip_empty_emitters = 1;  // SKIP EMPTY EMITTERS: particle emitters with none not drawn (live)
+extern "C" int sms_vita_touch_capture = 0;  // FRAME CAPTURE (FRONT TOUCH): a front tap traces the next frame (vita_pad.cpp)
 extern "C" int sms_vita_zones = 0;  // PERF ZONES: SMS_GX_ZONES=1, the detailed timers (next start)
 extern "C" int sms_vita_direct_draw = 1;  // vitaGL's bigger program caches, no index scans (vita_gl.cpp)
 extern "C" int sms_vita_gpu_buffers = 1;  // GXM ring/parameter buffers x1, x2, x4 (next start)
@@ -170,6 +171,7 @@ const Item kTesting[] = {
 	{"gl_thread", "GL THREAD (NEXT START)", &sms_vita_glthread, kOnOff, 2, ON_OFF, nullptr},
 	{"draw_thread", "DRAW THREAD (NEXT START)", &sms_vita_draw_thread, kOnFirst, 2, ON_OFF, nullptr},
 	{"perf_zones", "PERF ZONES (NEXT START)", &sms_vita_zones, kOnOff, 2, ON_OFF, nullptr},
+	{"touch_capture", "FRAME CAPTURE (FRONT TOUCH)", &sms_vita_touch_capture, kOnOff, 2, ON_OFF, nullptr},
 };
 struct Menu {
 	const char* title;

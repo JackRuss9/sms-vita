@@ -88,6 +88,8 @@ int g_softRMode = 3;  // 0 always full, 1 always light, 2 by the stick, 3 full +
 } // namespace
 
 extern "C" int sms_vita_gx_debug = 0;
+extern "C" int sms_vita_touch_capture;  // vita_menu.cpp: FRAME CAPTURE (FRONT TOUCH)
+static bool g_frontSampling;
 extern "C" void GXPC_TraceNextFrame(const char* path);  // sms-port gx_trace.cpp
 extern "C" void port_savestate_hotkey(int action);       // sms-port platform/savestate
 extern "C" bool sms_vita_menu_pad(uint32_t buttons);     // vita_menu.cpp
@@ -122,7 +124,14 @@ extern "C" void sms_vita_pad_read(void* status)
 		g_touching = touching;
 	}
 	memset(&t, 0, sizeof t);
-	if (g_debugTouch && sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) >= 0) {
+	// a front tap traces the next frame: SMS_VITA_DEBUG_TOUCH, or FRAME
+	// CAPTURE (FRONT TOUCH) in the testing menu (the rear pad stays R's)
+	const bool frontCapture = g_debugTouch || sms_vita_touch_capture;
+	if (frontCapture && !g_frontSampling) {
+		sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
+		g_frontSampling = true;
+	}
+	if (frontCapture && sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) >= 0) {
 		const bool touching = t.reportNum > 0;
 		if (touching && !g_touchingFront) {
 			GXPC_TraceNextFrame("ux0:data/sms/gx_trace.txt");

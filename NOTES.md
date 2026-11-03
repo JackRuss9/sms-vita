@@ -409,7 +409,8 @@ SMS_VITA_DUALCORE, default on, Vita only):
 ## Debug tools on the Vita
 - Rear touch pad: cycles debug views (squares top-left): 0 normal,
   1 GPU skinning, 2 CPU skin to a non-default row, 3 no indirect offsets.
-- Front touch: traces the next frame to ux0:data/sms/gx_trace.txt, with
+- Front touch (SMS_VITA_DEBUG_TOUCH=1, or FRAME CAPTURE (FRONT TOUCH) in the
+  testing menu): traces the next frame to ux0:data/sms/gx_trace.txt, with
   pictures (gx_trace_*.ppm: copies, the EFB after draws sampling a copy, the
   final EFB; rows top first) and texture matrices.
 - sms.log: perf every 5 s, skinned matrix index histograms.
