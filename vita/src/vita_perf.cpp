@@ -91,6 +91,7 @@ extern "C" void GXPC_GetDualCoreTimes(double* busy, double* wait, double* megaby
 extern "C" float GXPC_GetScale(void);
 extern "C" void GXPC_SetScale(float scale);
 extern "C" double GXPC_GpuWaitSeconds(void);       // sms-port gx_render.cpp
+extern "C" void port_os_dump_threads(unsigned lo, unsigned hi);  // sms-port os_thread.cpp
 extern "C" double GXPC_GlThreadWaitSeconds(void);  // the same
 extern "C" int sms_vita_autores;        // vita_menu.cpp: RESOLUTION AUTO
 extern "C" int sms_vita_gl_ready(void);  // vita_gl.cpp
@@ -219,6 +220,20 @@ int report_thread(SceSize, void*)
 		const uint64_t now = sceKernelGetProcessTimeWide();
 		const uint32_t frames = GXPC_FrameCount();
 		const double seconds = (now - last) / 1e6;
+		{  // a hang (no frame for 10 s): where the game's threads wait, now and every 60 s
+			static int still = 0;
+			still = frames == lastFrames ? still + 1 : 0;
+			if (still == 2 || (still > 2 && still % 12 == 2)) {
+				const unsigned anchor = (unsigned)(uintptr_t)&sms_vita_prof_now;
+				const unsigned lo = anchor & 0xFF000000u, hi = lo + 0x01000000u;
+				fprintf(stderr, "[vita] no frame for %d s: the game's threads (sms_vita_prof_now at 0x%08x)\n", still * 5,
+				        anchor);
+				for (int k = 0; k < 3; k++) {
+					port_os_dump_threads(lo, hi);
+					sceKernelDelayThread(100 * 1000);
+				}
+			}
+		}
 		char line[768];
 		int used = snprintf(line, sizeof line, "[vita] perf over %.1f s: %.2f frames/s (resolution %.0f%%);", seconds,
 		                    seconds > 0 ? (frames - lastFrames) / seconds : 0.0, 100.0 * GXPC_GetScale());

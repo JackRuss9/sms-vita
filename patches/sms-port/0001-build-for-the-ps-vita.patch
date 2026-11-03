@@ -11167,7 +11167,7 @@ index b3a27d9..2ffd5fe 100644
  	localtime_r(&now, &lt);
  	s64 local = (s64)now + lt.tm_gmtoff - 946684800LL;
 diff --git a/platform/os/os_thread.cpp b/platform/os/os_thread.cpp
-index 61b058a..4e2975a 100644
+index 61b058a..4a8a515 100644
 --- a/platform/os/os_thread.cpp
 +++ b/platform/os/os_thread.cpp
 @@ -16,10 +16,18 @@
@@ -11766,7 +11766,48 @@ index 61b058a..4e2975a 100644
  }
  
  // For crash reports: every emulated thread, read without the CPU lock (the
-@@ -548,6 +997,25 @@ extern "C" void port_os_threads_init(void)
+@@ -532,6 +981,40 @@ extern "C" int port_os_thread_list(OSThread** out, int max)
+ }
+ extern "C" int port_os_irq_work_pending(void) { return !g_deferred.empty(); }
+ 
++// sms-vita's hang report (vita_perf.cpp: no frame shown for a while): each
++// game thread switched out (fiber mode), with the code addresses found on
++// its stack above the saved stack pointer (lo..hi: the executable's text),
++// newest first. Read without the lock: a diagnostic, from another thread.
++extern "C" void port_os_dump_threads(unsigned lo, unsigned hi)
++{
++	const OSThread* cur = g_cur;
++	for (size_t i = 0; i < g_threads.size(); i++) {
++		OSThread* t = g_threads[i];
++		Host* h = host_of(t);
++		if (!h || h->cancelled)
++			continue;
++		char line[1024];
++		int n = snprintf(line, sizeof line, "[os] thread %p: entry %p, state %d, priority %d, suspend %d%s; stack:",
++		                 (void*)t, (void*)h->func, (int)t->state, (int)t->priority, (int)t->suspend,
++		                 t == cur ? " (running)" : "");
++		if (g_fibers && t != cur && h->fiber_sp) {
++			const u32* p = (const u32*)h->fiber_sp;
++			const u32* end = h->fiber_stack ? (const u32*)(h->fiber_stack + kFiberStack) : p + 4096;
++			if (end > p + 4096)
++				end = p + 4096;
++			int found = 0;
++			for (; p < end && found < 40 && n < (int)sizeof line - 16; p++) {
++				const u32 v = *p;
++				if (v >= lo && v < hi && (v & 1)) {  // a Thumb return address
++					n += snprintf(line + n, sizeof line - n, " %08x", (unsigned)v);
++					found++;
++				}
++			}
++		}
++		port_log("%s\n", line);
++	}
++}
++
+ extern "C" void port_os_threads_init(void)
+ {
+ 	port_crash_set_thread_describer(describe_threads_for_crash);
+@@ -548,6 +1031,25 @@ extern "C" void port_os_threads_init(void)
  	g_cur            = t;
  	g_cur_spin.store(t);
  	__gCurrentThread = t;
@@ -11792,7 +11833,7 @@ index 61b058a..4e2975a 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -564,7 +1032,8 @@ extern "C" BOOL OSEnableInterrupts(void)
+@@ -564,7 +1066,8 @@ extern "C" BOOL OSEnableInterrupts(void)
  {
  	BOOL old      = g_irq_enabled;
  	g_irq_enabled = true;
@@ -11802,7 +11843,7 @@ index 61b058a..4e2975a 100644
  	return old;
  }
  
-@@ -572,8 +1041,9 @@ extern "C" BOOL OSRestoreInterrupts(BOOL level)
+@@ -572,8 +1075,9 @@ extern "C" BOOL OSRestoreInterrupts(BOOL level)
  {
  	BOOL old      = g_irq_enabled;
  	g_irq_enabled = level != 0;
@@ -11813,7 +11854,7 @@ index 61b058a..4e2975a 100644
  	return old;
  }
  
-@@ -620,6 +1090,13 @@ extern "C" void port_os_run_lower(double seconds)
+@@ -620,6 +1124,13 @@ extern "C" void port_os_run_lower(double seconds)
  		lower_restore();
  }
  
@@ -11827,7 +11868,7 @@ index 61b058a..4e2975a 100644
  extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, void* stack, u32 stackSize,
                                OSPriority prio, u16 attr)
  {
-@@ -646,6 +1123,7 @@ extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, vo
+@@ -646,6 +1157,7 @@ extern "C" int OSCreateThread(OSThread* t, void* (*func)(void*), void* param, vo
  		// Retire it and give the new incarnation a Host of its own.
  		h->cancelled = true;
  		pthread_cond_signal(&h->cv);
@@ -11835,7 +11876,7 @@ index 61b058a..4e2975a 100644
  		h          = new_host();
  		g_hosts[t] = h;
  	}
-@@ -680,7 +1158,7 @@ extern "C" void OSExitThread(OSThread* valArg)
+@@ -680,7 +1192,7 @@ extern "C" void OSExitThread(OSThread* valArg)
  		struct timespec ts;
  		clock_gettime(CLOCK_REALTIME, &ts);
  		ts.tv_nsec = (ts.tv_nsec + 1000000) % 1000000000;
@@ -11844,7 +11885,7 @@ index 61b058a..4e2975a 100644
  	}
  	switch_to(self, next, true);
  }
-@@ -699,6 +1177,7 @@ extern "C" void OSCancelThread(OSThread* t)
+@@ -699,6 +1211,7 @@ extern "C" void OSCancelThread(OSThread* t)
  		h->cancelled = true;
  		if (h->started)
  			pthread_cond_signal(&h->cv);
@@ -11852,7 +11893,7 @@ index 61b058a..4e2975a 100644
  	}
  	OSWakeupThread(&t->queueJoin);
  }
-@@ -910,3 +1389,53 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
+@@ -910,3 +1423,53 @@ extern "C" void OSWaitCond(OSCond* c, OSMutex* m)
  extern "C" void OSSignalCond(OSCond* c) { OSWakeupThread(&c->queue); }
  
  extern "C" double port_idle_seconds(void) { return g_idle_seconds; }

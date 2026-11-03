@@ -1491,3 +1491,10 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   port_cheat_water_seals): TSeal (the orange seals, gene_orange) dies to
   any water, not only when gpModelWaterManager->unk5D5F (the juice colour)
   is set.
+- Black screen after the final fight's film (f20f2e2 log, stage 52 then
+  the film): no frame, no draws, the main thread ~10% CPU and handing over
+  to one other game thread (entry 0x811970e1) ~880 times a second, for
+  minutes: a wait that never ends while loading the last stage. Hang
+  report added: after 10 s without a frame (then every 60 s) each game
+  thread's entry, state and the Thumb return addresses on its stack
+  (port_os_dump_threads, fiber mode), three samples 100 ms apart.
