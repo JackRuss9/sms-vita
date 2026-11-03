@@ -90,6 +90,8 @@ extern "C" void GXPC_GetDualCoreTimes(double* busy, double* wait, double* megaby
 
 extern "C" float GXPC_GetScale(void);
 extern "C" void GXPC_SetScale(float scale);
+extern "C" double GXPC_GpuWaitSeconds(void);       // sms-port gx_render.cpp
+extern "C" double GXPC_GlThreadWaitSeconds(void);  // the same
 extern "C" int sms_vita_autores;        // vita_menu.cpp: RESOLUTION AUTO
 extern "C" int sms_vita_gl_ready(void);  // vita_gl.cpp
 extern "C" void vglSmsGpuTimer(int on);
@@ -288,11 +290,16 @@ int report_thread(SceSize, void*)
 			GXPC_GetDualCoreTimes(&busy, &wait, &mb, &syncs);
 			if (busy > 0) {
 				const uint32_t nfr = frames - lastFrames ? frames - lastFrames : 1;
+				static double lastGpuWait = 0, lastGlWait = 0;
+				const double gpuWait = GXPC_GpuWaitSeconds(), glWait = GXPC_GlThreadWaitSeconds();
 				fprintf(stderr,
 				        "[vita] dual core: render thread %.0f%% busy, %.1f ms/frame; game waited %.1f ms/frame; "
-				        "%.0f KiB/frame of commands; %.1f syncs/frame\n",
+				        "%.0f KiB/frame of commands; %.1f syncs/frame; waits for the GL thread %.1f, for the GPU %.1f ms/frame\n",
 				        100 * (busy - lastBusy) / wall, 1000 * (busy - lastBusy) / nfr, 1000 * (wait - lastWait) / nfr,
-				        1024 * (mb - lastMb) / nfr, double(syncs - lastSyncs) / nfr);
+				        1024 * (mb - lastMb) / nfr, double(syncs - lastSyncs) / nfr, 1000 * (glWait - lastGlWait) / nfr,
+				        1000 * (gpuWait - lastGpuWait) / nfr);
+				lastGpuWait = gpuWait;
+				lastGlWait = glWait;
 			}
 			lastBusy = busy;
 			lastWait = wait;
@@ -681,7 +688,9 @@ int autores_thread(SceSize, void*)
 		const bool on = sms_vita_autores != 0;
 		const uint64_t now = sceKernelGetProcessTimeWide();
 		const uint32_t frames = GXPC_FrameCount();
-		const uint64_t swap = g_swapTotal.load(std::memory_order_relaxed);
+		// the swap's waits and the other waits for the GPU (pixel counts:
+		// Hotel Delfino's electric goop waited there, not in the swap)
+		const uint64_t swap = g_swapTotal.load(std::memory_order_relaxed) + uint64_t(GXPC_GpuWaitSeconds() * 1e6);
 		winSwap += swap - lastSwap;
 		winFrames += frames - lastFrames;
 		lastSwap = swap;

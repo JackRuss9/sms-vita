@@ -1464,3 +1464,14 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   RESOLUTION, x1 for GPU BUFFERS, ON for SHOW FPS...): now the value each
   had before the saved ones were read (g_testingDefaults); cheats keep
   their first choice (all OFF / x1).
+- Hotel Delfino, electric goop (a0bcadd log): 12-16 fps at 100% and AUTO
+  stayed at 100%: the game's thread ~50% (~30 ms of work), the render
+  thread 100% (~70-80 ms a frame), the swap 0.1 ms. The waits were not in
+  the swap, so AUTO saw nothing. Now the dual core line also prints the
+  waits for the GL thread and for the GPU (GXPC_GlThreadWaitSeconds,
+  GXPC_GpuWaitSeconds: pixel counts, copies read back, fences), and AUTO
+  counts the GPU waits with the swap's.
+- Electric goop sparks after cleaning: TPollutionLayer::getPollutedPosNear
+  (electric(), spread()) read the goop map in memory, which the Vita never
+  updates (no write-back): now through GXPC_GoopTexel (decomp patch
+  zzzzzzzz-vita-A5), like isPolluted and cleaned.
