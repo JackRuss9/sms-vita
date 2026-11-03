@@ -1643,6 +1643,37 @@ index 0000000..6bf1e9c
 + 			kill();
 + 			return;
 + 		}
+diff --git a/decomp-patches/zzzzzzzz-vita-A3-cheat-any-fruit.patch b/decomp-patches/zzzzzzzz-vita-A3-cheat-any-fruit.patch
+new file mode 100644
+index 0000000..f471cde
+--- /dev/null
++++ b/decomp-patches/zzzzzzzz-vita-A3-cheat-any-fruit.patch
+@@ -0,0 +1,25 @@
++Reason: sms-vita ANY FRUIT HATCHES YOSHI cheat (the Vita's cheat menu, off by default; platform/misc/port_cheats.cpp): a Yoshi egg takes any fruit, not only the one in its balloon.
++diff -ru a/src/MoveBG/Item.cpp b/src/MoveBG/Item.cpp
++--- a/src/MoveBG/Item.cpp	2026-11-03 10:42:19.095981685 +0100
+++++ b/src/MoveBG/Item.cpp	2026-11-03 10:42:19.138899413 +0100
++@@ -1173,6 +1173,10 @@
++ 	return sound;
++ }
++ 
+++#ifdef TARGET_PC
+++extern "C" int port_cheat_any_fruit;  // sms-vita: any fruit hatches Yoshi (cheat menu)
+++#endif
+++
++ void TEggYoshi::touchFruit(THitActor* fruit)
++ {
++ #ifdef TARGET_PC
++@@ -1196,7 +1200,8 @@
++ 	} else {
++ 		if (isState(0xE) || isState(STATE_HOLDING))
++ 			return;
++-		accept = unk14C == (u32)fruit->mActorType;
+++		accept = unk14C == (u32)fruit->mActorType
+++		         || port_cheat_any_fruit;  // sms-vita ANY FRUIT HATCHES YOSHI
++ 	}
++ 	if (accept) {
++ #else
 diff --git a/ext/multiplayer/net/mp_socket.cpp b/ext/multiplayer/net/mp_socket.cpp
 index 92fc44f..24d98c5 100644
 --- a/ext/multiplayer/net/mp_socket.cpp
@@ -10552,10 +10583,10 @@ index c52d1de..707e55a 100644
  #define FMAS(a, c, b) fmaf(a, c, b)
  #endif
 diff --git a/platform/misc/port_cheats.cpp b/platform/misc/port_cheats.cpp
-index 00bde32..e8eba3a 100644
+index 00bde32..8a41d36 100644
 --- a/platform/misc/port_cheats.cpp
 +++ b/platform/misc/port_cheats.cpp
-@@ -7,4 +7,16 @@ int port_cheat_jump_height = 1;
+@@ -7,4 +7,17 @@ int port_cheat_jump_height = 1;
  int port_cheat_infinite_lives = 0;
  int port_cheat_infinite_fludd = 0;
  int port_cheat_coin_multiplier = 1;
@@ -10571,6 +10602,7 @@ index 00bde32..e8eba3a 100644
 +int port_cheat_yoshi_flutter = 0;  // Yoshi's flutter jump can be started again in the air
 +int port_cheat_invincible = 0;     // nothing hurts Mario or knocks him back (pits still count)
 +int port_cheat_strong_melons = 0;  // the big watermelons do not burst (decomp-patches/zzzzzzzz-vita-A2)
++int port_cheat_any_fruit = 0;      // any fruit hatches Yoshi (decomp-patches/zzzzzzzz-vita-A3)
  }
 diff --git a/platform/mods/modhooks.cpp b/platform/mods/modhooks.cpp
 index 2dbb913..d19c47c 100644

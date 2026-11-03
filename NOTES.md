@@ -1443,3 +1443,5 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   port_cheat_strong_melons): TBigWatermelon::rebound no longer rots /
   bursts it, touchActor no longer bursts it falling onto something or on
   Mario; the water still bursts it (a new one grows).
+- ANY FRUIT HATCHES YOSHI cheat (decomp patch zzzzzzzz-vita-A3,
+  port_cheat_any_fruit): TEggYoshi::touchFruit accepts any fruit.
