@@ -1425,3 +1425,9 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   as position matrices (slots 0-1 feet, 2-9 swings; blades with swing 8-9
   in a second list): the port's DL cache keeps them decoded on the GPU.
   ~24 bytes a blade a distance (~4.6 MB for 95k blades).
+- FAST GRASS test (e93379c): the grass zone at ~29-30 fps (75%), commands
+  ~1970 -> ~230 KiB a frame, render thread 150 -> 11-35 ms; heap 101 ->
+  121 MB there (the DL cache's decoded copies).
+- Defaults now (user's choice): RESOLUTION AUTO, GPU BUFFERS x2, SHOW FPS
+  and SHOW RESOLUTION off; the rest as they were. Saved menu choices
+  (ux0:data/sms/cheats.txt) still win over them.

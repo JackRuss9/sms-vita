@@ -150,6 +150,7 @@ extern "C" int port_cheat_god_mode, port_cheat_infinite_fludd, port_cheat_infini
 extern "C" int sms_vita_show_fps;          // vita_gl.cpp
 extern "C" int sms_vita_scale_pct, sms_vita_dualcore, sms_vita_glthread, sms_vita_fastshade,
 	sms_vita_late_yield, sms_vita_widescreen, sms_vita_heat_haze, sms_vita_thread_layout, sms_vita_gpu_buffers, sms_vita_direct_draw;  // vita_menu.cpp
+extern "C" int sms_vita_autores;          // vita_menu.cpp: RESOLUTION AUTO
 extern "C" void sms_vita_menu_load(void);  // vita_menu.cpp
 extern "C" int sms_vita_sound_waits;              // vita_menu.cpp
 extern "C" void GXPC_SetYieldInWaits(int on);     // sms-port gx_dualcore.cpp
@@ -200,11 +201,12 @@ static void set_cheats()
 	port_cheat_moon_jump = env_int("SMS_CHEAT_MOON_JUMP", 0) != 0;
 	const int jump = env_int("SMS_CHEAT_JUMP_HEIGHT", 1);
 	port_cheat_jump_height = jump == 2 || jump == 4 || jump == 6 ? jump : 1;
-	sms_vita_show_fps = env_int("SMS_VITA_SHOW_FPS", 1) != 0;
+	sms_vita_show_fps = env_int("SMS_VITA_SHOW_FPS", 0) != 0;
+	sms_vita_scale_pct = 0;  // RESOLUTION AUTO by default
 	if (const char* s = getenv("SMS_GX_SCALE"))
 		sms_vita_scale_pct = int(atof(s) * 100.0 + 0.5);
 	if (env_int("SMS_VITA_AUTO_RES", 0))
-		sms_vita_scale_pct = 0;  // RESOLUTION AUTO
+		sms_vita_scale_pct = 0;
 	sms_vita_dualcore = env_int("SMS_VITA_DUALCORE", 1) != 0;
 	sms_vita_glthread = env_int("SMS_VITA_GL_THREAD", 0) != 0;
 	sms_vita_draw_thread = env_int("SMS_VITA_DRAW_THREAD", 1) != 0;
@@ -253,10 +255,11 @@ static void set_cheats()
 	sms_vita_gpu_scenes = env_int("SMS_VITA_GPU_SCENES", 8);
 	if (sms_vita_gpu_scenes != 1 && sms_vita_gpu_scenes != 4)
 		sms_vita_gpu_scenes = 8;
-	sms_vita_gpu_buffers = env_int("SMS_VITA_GPU_BUFFERS", 1);
-	if (sms_vita_gpu_buffers != 2 && sms_vita_gpu_buffers != 4)
-		sms_vita_gpu_buffers = 1;
+	sms_vita_gpu_buffers = env_int("SMS_VITA_GPU_BUFFERS", 2);  // x1 overflowed in the grass (GPU crash)
+	if (sms_vita_gpu_buffers != 1 && sms_vita_gpu_buffers != 4)
+		sms_vita_gpu_buffers = 2;
 	sms_vita_menu_load();  // the menus' saved choices win
+	sms_vita_autores = sms_vita_scale_pct == 0;  // AUTO (also when no saved choice set it)
 	GXPC_SetYieldInWaits(sms_vita_sound_waits);
 	GXPC_SetPreemptPoints(sms_vita_sound_preempt);
 	GXPC_SetPreemptGap(sms_vita_preempt_gap);

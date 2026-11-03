@@ -549,8 +549,8 @@ static void drawDebugMark(int n)
 // in env.txt hides it) and the internal resolution in the top-right one
 // ("87%", SHOW RESOLUTION): seven-segment characters drawn as a few dozen
 // scissored clears into the screen, right before the swap (well under 0.1 ms).
-extern "C" int sms_vita_show_fps = 1;  // vita_main.cpp (env.txt), the testing menu
-extern "C" int sms_vita_show_res = 1;  // the testing menu
+extern "C" int sms_vita_show_fps = 0;  // vita_main.cpp (env.txt), the testing menu
+extern "C" int sms_vita_show_res = 0;  // the testing menu
 extern "C" void sms_vita_menu_draw(void);  // vita_menu.cpp
 extern "C" float GXPC_GetScale(void);      // sms-port gx_render.cpp
 

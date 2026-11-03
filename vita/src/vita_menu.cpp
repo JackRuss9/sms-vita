@@ -37,7 +37,7 @@ extern "C" void GXPC_SetMemo(int on);           // sms-port gx_api.cpp
 extern "C" void GXPC_SetLeanRecords(int on);    // sms-port gx_render.cpp
 extern "C" void GXPC_SetSameStateSkip(int on);  // sms-port gx_render.cpp
 // Settings the menu also changes (vita_main.cpp reads them at start-up)
-extern "C" int sms_vita_scale_pct = 100;  // internal resolution, percent
+extern "C" int sms_vita_scale_pct = 0;  // internal resolution, percent (0: AUTO, the default)
 extern "C" int sms_vita_autores = 0;     // RESOLUTION AUTO (0 in the menu): vita_perf.cpp picks it
 extern "C" int sms_vita_dualcore = 1;     // takes effect at the next start
 extern "C" int sms_vita_overlap = 1;      // dual core: frame overlap (the next frame computed while this one is drawn)
@@ -63,7 +63,7 @@ extern "C" int sms_vita_fast_grass = 1;  // FAST GRASS: grass from display lists
 extern "C" int sms_vita_touch_capture = 0;  // FRAME CAPTURE (FRONT TOUCH): a front tap traces the next frame (vita_pad.cpp)
 extern "C" int sms_vita_zones = 0;  // PERF ZONES: SMS_GX_ZONES=1, the detailed timers (next start)
 extern "C" int sms_vita_direct_draw = 1;  // vitaGL's bigger program caches, no index scans (vita_gl.cpp)
-extern "C" int sms_vita_gpu_buffers = 1;  // GXM ring/parameter buffers x1, x2, x4 (next start)
+extern "C" int sms_vita_gpu_buffers = 2;  // GXM ring/parameter buffers x1, x2, x4 (next start)
 extern "C" int sms_vita_bilinear_mips = 0;  // trilinear textures read one mip level (next start)
 extern "C" int sms_vita_cmpr_dxt = 1;    // CMPR textures uploaded as DXT1 (next start)
 extern "C" int sms_vita_gpu_test = 0;    // a diagnostic: 1 flat pixels, 2 no texture reads, 3 no alpha-test discard, 4 no texture copies (next start)
