@@ -63,7 +63,7 @@ extern "C" int sms_vita_fast_grass = 1;  // FAST GRASS: grass from display lists
 extern "C" int sms_vita_touch_capture = 0;  // FRAME CAPTURE (FRONT TOUCH): a front tap traces the next frame (vita_pad.cpp)
 extern "C" int sms_vita_zones = 0;  // PERF ZONES: SMS_GX_ZONES=1, the detailed timers (next start)
 extern "C" int sms_vita_direct_draw = 1;  // vitaGL's bigger program caches, no index scans (vita_gl.cpp)
-extern "C" int sms_vita_gpu_buffers = 2;  // GXM ring/parameter buffers x1, x2, x4 (next start)
+extern "C" int sms_vita_gpu_buffers = 4;  // GXM ring/parameter buffers x1, x2, x4 (next start)
 extern "C" int sms_vita_bilinear_mips = 0;  // trilinear textures read one mip level (next start)
 extern "C" int sms_vita_cmpr_dxt = 1;    // CMPR textures uploaded as DXT1 (next start)
 extern "C" int sms_vita_gpu_test = 0;    // a diagnostic: 1 flat pixels, 2 no texture reads, 3 no alpha-test discard, 4 no texture copies (next start)
@@ -223,7 +223,8 @@ bool g_waitRelease;  // after closing: the buttons stay away from the game until
 // or later: a version with new defaults raises it, so an update's defaults
 // replace the testing choices saved before it (the cheats are always kept).
 // 2: AUTO, GPU BUFFERS x2, SHOW FPS / SHOW RESOLUTION off.
-const int kSettingsVersion = 2;
+// 3: GPU BUFFERS x4 (x2 still crashed the GPU in Noki Bay).
+const int kSettingsVersion = 3;
 
 void save()
 {

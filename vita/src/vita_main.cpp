@@ -255,9 +255,9 @@ static void set_cheats()
 	sms_vita_gpu_scenes = env_int("SMS_VITA_GPU_SCENES", 8);
 	if (sms_vita_gpu_scenes != 1 && sms_vita_gpu_scenes != 4)
 		sms_vita_gpu_scenes = 8;
-	sms_vita_gpu_buffers = env_int("SMS_VITA_GPU_BUFFERS", 2);  // x1 overflowed in the grass (GPU crash)
-	if (sms_vita_gpu_buffers != 1 && sms_vita_gpu_buffers != 4)
-		sms_vita_gpu_buffers = 2;
+	sms_vita_gpu_buffers = env_int("SMS_VITA_GPU_BUFFERS", 4);  // x1 overflowed in the grass, x2 in Noki Bay (GPU crashes)
+	if (sms_vita_gpu_buffers != 1 && sms_vita_gpu_buffers != 2)
+		sms_vita_gpu_buffers = 4;
 	sms_vita_menu_load();  // the menus' saved choices win
 	sms_vita_autores = sms_vita_scale_pct == 0;  // AUTO (also when no saved choice set it)
 	GXPC_SetYieldInWaits(sms_vita_sound_waits);

@@ -1482,3 +1482,8 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   down taken for them: unless the fps rose 5% two readings (4 s) later it
   is undone and they are ignored for 60 s. Quiet (for a step up): swap
   < 0.5 ms and GL waits < 2 ms.
+- Noki Bay GPU crash with GPU BUFFERS x2 (326bb31); no crash with x4 in the
+  same place (64 MiB parameter buffer, ~107 MB of GPU memory still free).
+  Default now x4, settings version 3 (the testing menu's saved choices
+  give way to the defaults once more). Hotel with the new AUTO: 75%,
+  19-21 fps (12-15 at 100% before).
