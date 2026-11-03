@@ -528,7 +528,10 @@ extern "C" void sms_vita_menu_draw(void)
 				snprintf(v, sizeof v, "%d%%", *it.value);
 			else
 				snprintf(v, sizeof v, "X%d", *it.value);
-			if (*it.value != it.choices[0])  // changed from the default
+			// green: changed from the default (the testing items' own defaults,
+			// as sms_vita_menu_load found them; a cheat's is its first choice)
+			const int def = m.items == kTesting ? g_testingDefaults[i] : it.choices[0];
+			if (*it.value != def)
 				color(0.4f, 1.0f, 0.4f);
 			else
 				color(0.6f, 0.6f, 0.6f);

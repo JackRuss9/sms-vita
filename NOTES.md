@@ -1459,3 +1459,8 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   x4 -> x1), so most likely rows were stepped while looking. Added RESET
   TO DEFAULTS (X) as the testing menu's last row: every testing item back
   to the values it had before the saved ones were read.
+- Menu colours: a value is grey at its default, green when changed. The
+  testing items' default was their first choice (ON for kOnFirst, 100% for
+  RESOLUTION, x1 for GPU BUFFERS, ON for SHOW FPS...): now the value each
+  had before the saved ones were read (g_testingDefaults); cheats keep
+  their first choice (all OFF / x1).
