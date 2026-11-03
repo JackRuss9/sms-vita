@@ -1514,3 +1514,10 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   now read as 0?). Diagnostics: "depth copy" lines (the depth buffer's row
   width, the depth range read per copy); a copy that read nothing (all 0)
   is written back as the far plane, as before.
+- Bath test (2570289): the depth buffer as a texture works (rows of 864 for
+  854), but every depth read was 0..0x00FFE0: 65504, half precision's
+  largest number (the shader compiler's fast maths): depth * 16777215
+  stopped there, the high byte was always 0, so every height ~0 (no water
+  in the tub; the water running out after each stone was the particles,
+  fine). The shader now takes the 24 bits a byte at a time from the
+  fraction left, no number above 256.
