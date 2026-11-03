@@ -1452,3 +1452,10 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
 - Defaults check (5e18af7 log): "settings saved before version 2" then
   AUTO, GPU buffers x2, fps/resolution shown 0; the user turned SHOW FPS and
   SHOW RESOLUTION on in the menu afterwards (saved since).
+- Photo (11:53) of the testing menu: RESOLUTION 100%, SHOW FPS/RES on, and
+  (user) GPU BUFFERS x1, after a session (log 86d74f36, build 5e18af7) that
+  started at AUTO / x2 and changed only show_fps and show_res. Only
+  vita_menu.cpp writes cheats.txt, and X steps a row (AUTO -> 100%, x2 ->
+  x4 -> x1), so most likely rows were stepped while looking. Added RESET
+  TO DEFAULTS (X) as the testing menu's last row: every testing item back
+  to the values it had before the saved ones were read.

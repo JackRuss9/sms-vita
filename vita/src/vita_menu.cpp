@@ -89,6 +89,9 @@ struct Item {
 	Shown shown;
 	void (*changed)(int);  // applies a change now (null: read where it is used)
 };
+void resetChanged(int on);  // RESET TO DEFAULTS (below kTesting)
+int g_reset = 0;
+
 void scaleChanged(int pct)
 {
 	sms_vita_autores = pct == 0;  // AUTO starts at 100% (vita_perf.cpp's controller moves it)
@@ -177,7 +180,28 @@ const Item kTesting[] = {
 	{"draw_thread", "DRAW THREAD (NEXT START)", &sms_vita_draw_thread, kOnFirst, 2, ON_OFF, nullptr},
 	{"perf_zones", "PERF ZONES (NEXT START)", &sms_vita_zones, kOnOff, 2, ON_OFF, nullptr},
 	{"touch_capture", "FRAME CAPTURE (FRONT TOUCH)", &sms_vita_touch_capture, kOnOff, 2, ON_OFF, nullptr},
+	{"reset_defaults", "RESET TO DEFAULTS (X)", &g_reset, kOnOff, 2, ON_OFF, resetChanged},
 };
+const int kTestingCount = int(sizeof kTesting / sizeof kTesting[0]);
+int g_testingDefaults[kTestingCount];  // the testing menu's values before the saved ones (sms_vita_menu_load)
+
+// RESET TO DEFAULTS: X puts every testing item back to its default (the
+// "next start" ones take effect at the next start), then the row reads OFF again.
+void resetChanged(int on)
+{
+	if (!on)
+		return;
+	for (int i = 0; i < kTestingCount; i++) {
+		const Item& it = kTesting[i];
+		if (it.value == &g_reset)
+			continue;
+		*it.value = g_testingDefaults[i];
+		if (it.changed)
+			it.changed(*it.value);
+	}
+	g_reset = 0;
+	fprintf(stderr, "[vita] testing menu reset to its defaults\n");
+}
 struct Menu {
 	const char* title;
 	const char* opened;  // for the log
@@ -403,6 +427,8 @@ extern "C" bool sms_vita_menu_pad(uint32_t buttons)
 // The saved choices (after env.txt's, which they override).
 extern "C" void sms_vita_menu_load(void)
 {
+	for (int i = 0; i < kTestingCount; i++)
+		g_testingDefaults[i] = *kTesting[i].value;
 	FILE* f = fopen(kFile, "r");
 	if (!f)
 		return;
