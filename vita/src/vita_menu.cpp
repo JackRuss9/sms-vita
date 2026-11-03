@@ -19,7 +19,7 @@
 extern "C" int port_cheat_god_mode, port_cheat_infinite_fludd, port_cheat_infinite_lives, port_cheat_moon_jump,
 	port_cheat_jump_height, port_cheat_infinite_air, port_cheat_coins_99, port_cheat_freeze_timer,
 	port_cheat_grab_durian, port_cheat_all_nozzles, port_cheat_air_fludd, port_cheat_yoshi_juice,
-	port_cheat_yoshi_flutter, port_cheat_invincible, port_cheat_strong_melons, port_cheat_any_fruit, port_cheat_boo_fruit;
+	port_cheat_yoshi_flutter, port_cheat_invincible, port_cheat_strong_melons, port_cheat_any_fruit, port_cheat_boo_fruit, port_cheat_water_seals;
 extern "C" int sms_vita_show_fps;
 extern "C" int sms_vita_show_res;  // vita_gl.cpp
 extern "C" void GXPC_SetScale(float scale);  // sms-port gx_render.cpp
@@ -137,6 +137,7 @@ const Item kCheats[] = {
 	{"strong_melons", "UNBREAKABLE WATERMELONS", &port_cheat_strong_melons, kOnOff, 2, ON_OFF, nullptr},
 	{"any_fruit", "ANY FRUIT HATCHES YOSHI", &port_cheat_any_fruit, kOnOff, 2, ON_OFF, nullptr},
 	{"boo_fruit", "KING BOO ALWAYS FRUIT", &port_cheat_boo_fruit, kOnOff, 2, ON_OFF, nullptr},
+	{"water_seals", "WATER DISSOLVES SEALS", &port_cheat_water_seals, kOnOff, 2, ON_OFF, nullptr},
 	{"moon_jump", "MOON JUMP (HOLD CROSS)", &port_cheat_moon_jump, kOnOff, 2, ON_OFF, nullptr},
 	{"jump_height", "JUMP HEIGHT", &port_cheat_jump_height, kHeights, 4, TIMES, nullptr},
 };

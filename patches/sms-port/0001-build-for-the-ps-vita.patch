@@ -1771,6 +1771,42 @@ index 0000000..b6284f8
 + 			}
 + 		}
 + 	}
+diff --git a/decomp-patches/zzzzzzzz-vita-A6-cheat-water-seals.patch b/decomp-patches/zzzzzzzz-vita-A6-cheat-water-seals.patch
+new file mode 100644
+index 0000000..5510b23
+--- /dev/null
++++ b/decomp-patches/zzzzzzzz-vita-A6-cheat-water-seals.patch
+@@ -0,0 +1,30 @@
++Reason: sms-vita WATER DISSOLVES SEALS cheat (the Vita's cheat menu, off by default; platform/misc/port_cheats.cpp): FLUDD's water melts the orange seals that only Yoshi's juice melts.
++diff -ru a/src/Enemy/seal.cpp b/src/Enemy/seal.cpp
++--- a/src/Enemy/seal.cpp	2026-11-03 14:07:01.936264098 +0100
+++++ b/src/Enemy/seal.cpp	2026-11-03 14:07:01.991474428 +0100
++@@ -57,6 +57,10 @@
++ 	mSpine->initWith(&TNerveSealSleep::theNerve());
++ }
++ 
+++#ifdef TARGET_PC
+++extern "C" int port_cheat_water_seals;  // sms-vita: platform/misc/port_cheats.cpp
+++#endif
+++
++ BOOL TSeal::receiveMessage(THitActor* sender, u32 message)
++ {
++ 	if (sender->mActorType == 0x01000001 && message == 0xF) {
++@@ -64,7 +68,14 @@
++ 		gpMSound->startSoundSet(MSD_SE_EN_COMMON_W_HIT_OK, &sender->mPosition,
++ 		                        0, 0.0f, 0, 0, 4);
++ 
+++#ifdef TARGET_PC
+++		// sms-vita WATER DISSOLVES SEALS (cheat menu): FLUDD's water melts the
+++		// orange seals as Yoshi's juice does (unk5D5F: the juice's colour, 0
+++		// for water)
+++		if (gpModelWaterManager->unk5D5F || port_cheat_water_seals) {
+++#else
++ 		if (gpModelWaterManager->unk5D5F) {
+++#endif
++ 			gpMSound->startSoundSet(MSD_SE_ERASE_SCRAWL, &sender->mPosition,
++ 			                        0, 0.0f, 0, 0, 4);
++ 
 diff --git a/ext/multiplayer/net/mp_socket.cpp b/ext/multiplayer/net/mp_socket.cpp
 index 92fc44f..24d98c5 100644
 --- a/ext/multiplayer/net/mp_socket.cpp
@@ -10698,10 +10734,10 @@ index c52d1de..707e55a 100644
  #define FMAS(a, c, b) fmaf(a, c, b)
  #endif
 diff --git a/platform/misc/port_cheats.cpp b/platform/misc/port_cheats.cpp
-index 00bde32..46b5e24 100644
+index 00bde32..b617822 100644
 --- a/platform/misc/port_cheats.cpp
 +++ b/platform/misc/port_cheats.cpp
-@@ -7,4 +7,18 @@ int port_cheat_jump_height = 1;
+@@ -7,4 +7,19 @@ int port_cheat_jump_height = 1;
  int port_cheat_infinite_lives = 0;
  int port_cheat_infinite_fludd = 0;
  int port_cheat_coin_multiplier = 1;
@@ -10719,6 +10755,7 @@ index 00bde32..46b5e24 100644
 +int port_cheat_strong_melons = 0;  // the big watermelons do not burst (decomp-patches/zzzzzzzz-vita-A2)
 +int port_cheat_any_fruit = 0;      // any fruit hatches Yoshi (decomp-patches/zzzzzzzz-vita-A3)
 +int port_cheat_boo_fruit = 0;      // King Boo's slot machine always gives fruit (decomp-patches/zzzzzzzz-vita-A4)
++int port_cheat_water_seals = 0;    // FLUDD's water melts the orange seals (decomp-patches/zzzzzzzz-vita-A6)
  }
 diff --git a/platform/mods/modhooks.cpp b/platform/mods/modhooks.cpp
 index 2dbb913..d19c47c 100644

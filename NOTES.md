@@ -1487,3 +1487,7 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   Default now x4, settings version 3 (the testing menu's saved choices
   give way to the defaults once more). Hotel with the new AUTO: 75%,
   19-21 fps (12-15 at 100% before).
+- WATER DISSOLVES SEALS cheat (decomp patch zzzzzzzz-vita-A6,
+  port_cheat_water_seals): TSeal (the orange seals, gene_orange) dies to
+  any water, not only when gpModelWaterManager->unk5D5F (the juice colour)
+  is set.
