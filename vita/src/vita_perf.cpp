@@ -691,8 +691,8 @@ extern "C" int __wrap_pthread_create(pthread_t* th, const pthread_attr_t* attr, 
 // limit (Gelato: 75 and 50% as slow as 100%).
 int autores_thread(SceSize, void*)
 {
-	static const int kSteps[] = {100, 87, 75};
-	const int nSteps = 3;
+	static const int kSteps[] = {100, 87, 75, 62};  // 62: the heaviest scenes (Bowser's bath: ~13 fps at 75%)
+	const int nSteps = 4;
 	int step = 0, down = 0, slices = 0;
 	bool was = false;
 	uint64_t lastChange = 0, lastUp = 0, quietSince = 0, cooldown = 15000000;

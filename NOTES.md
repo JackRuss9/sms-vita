@@ -1498,3 +1498,15 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   report added: after 10 s without a frame (then every 60 s) each game
   thread's entry, state and the Thumb return addresses on its stack
   (port_os_dump_threads, fiber mode), three samples 100 ms apart.
+- Final fight (8124298 log): loaded (shader warm-up 7.5 s for stage 60);
+  12-16 fps at 75% (AUTO's lowest), the render thread 100% busy, waits for
+  the GL thread 23-50 ms a frame. "Strange water physics" in Bowser's bath:
+  TBathWaterMeshRenderer makes the water's height map from a 24-bit depth
+  copy (GX_TF_Z24X8, meshTexWidth^2 texels) that the CPU decodes
+  (makeHeightMap) and getHeight uses; on the Vita depth copies read as the
+  far plane and were never written back, so the heights were wrong. Now:
+  vitaGL patch 0011 (vglTexImageDepthBufferFb: a framebuffer's linear DF32M
+  depth buffer as a texture, rows of the width aligned to 32), the Vita copy
+  shader encodes depth copies like the PC's, depth copies are made at their
+  texel size, and are written back from the copy texture's memory (the
+  frame before's copy, no GPU wait). AUTO gets a 62% step.

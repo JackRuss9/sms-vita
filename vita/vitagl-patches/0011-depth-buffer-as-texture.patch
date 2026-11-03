@@ -1,0 +1,56 @@
+From cec7c8043fe7599308ec7634a448bb988afc7680 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 3 Nov 2026 15:10:30 +0100
+Subject: [PATCH] 0011
+
+---
+ source/framebuffers.c | 19 +++++++++++++++++++
+ source/vitaGL.h       |  2 ++
+ 2 files changed, 21 insertions(+)
+
+diff --git a/source/framebuffers.c b/source/framebuffers.c
+index 3d41c00..88a6cf9 100644
+--- a/source/framebuffers.c
++++ b/source/framebuffers.c
+@@ -975,6 +975,25 @@ void vglTexImageDepthBuffer(GLenum target) {
+ 	}
+ }
+ 
++// sms-vita: the depth buffer of framebuffer `fb` as the bound GL_TEXTURE_2D of
++// the active unit, as stored (DF32M, linear; rows of the width aligned to the
++// tile size). Returns that row width (0: the framebuffer has no depth buffer
++// yet), so the caller samples u * width / returned. The framebuffer's depth
++// must be stored at its scenes' ends (not a depth scratch framebuffer).
++GLsizei vglTexImageDepthBufferFb(GLuint fb) {
++	THREAD_SAFE()
++
++	texture_unit *tex_unit = &texture_units[server_texture_unit];
++	texture *tex = &texture_slots[tex_unit->tex_id[0]];
++	framebuffer *f = (framebuffer *)fb;
++	if (!f || !(f->depthbuffer_state & DEPTHBUFFER_READY) || !f->depthbuffer_ptr || !f->depthbuffer_ptr->depthData)
++		return 0;
++	const uint32_t aligned = VGL_ALIGN(f->width, SCE_GXM_TILE_SIZEX);
++	sceGxmTextureInitLinear(&tex->gxm_tex, f->depthbuffer_ptr->depthData, SCE_GXM_TEXTURE_FORMAT_DF32M, aligned, f->height, 0);
++	tex->status = TEX_VALID;
++	return (GLsizei)aligned;
++}
++
+ GLboolean glIsFramebuffer(GLuint fb) {
+ 	framebuffer *p = (framebuffer *)fb;
+ 	return (p && p->active);
+diff --git a/source/vitaGL.h b/source/vitaGL.h
+index cce7b7a..a4bdbe4 100644
+--- a/source/vitaGL.h
++++ b/source/vitaGL.h
+@@ -1318,6 +1318,8 @@ GLboolean vglSwapResolution(int width, int height);
+ 
+ // Loads the depth buffer of the currently bound renderbuffer into the currently bound GL texture.
+ void vglTexImageDepthBuffer(GLenum target);
++// sms-vita: a framebuffer's depth buffer as the bound texture (DF32M); returns its row width (0: none).
++GLsizei vglTexImageDepthBufferFb(GLuint fb);
+ // sms-vita: a framebuffer's (0: the screen's) depth is neither loaded nor stored at scene boundaries.
+ void vglFramebufferDepthScratch(GLuint fb, GLboolean scratch);
+ 
+-- 
+2.43.0
+
