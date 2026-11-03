@@ -59,6 +59,7 @@ extern "C" int sms_mtx_neon;  // sms-port mtx.cpp: NEON matrix routines (live)
 extern "C" int sms_vita_memo = 1;  // GX REINIT CACHE: ReInitializeGX's recorded results reused (live)
 extern "C" int sms_vita_lean_rec = 1;  // LEAN DRAW RECORDS: DRAW THREAD records written straight into the queue (live)
 extern "C" int sms_vita_skip_empty_emitters = 1;  // SKIP EMPTY EMITTERS: particle emitters with none not drawn (live)
+extern "C" int sms_vita_fast_grass = 1;  // FAST GRASS: grass from display lists built once (decomp-patches/zzzzzzzz-vita-A1)
 extern "C" int sms_vita_touch_capture = 0;  // FRAME CAPTURE (FRONT TOUCH): a front tap traces the next frame (vita_pad.cpp)
 extern "C" int sms_vita_zones = 0;  // PERF ZONES: SMS_GX_ZONES=1, the detailed timers (next start)
 extern "C" int sms_vita_direct_draw = 1;  // vitaGL's bigger program caches, no index scans (vita_gl.cpp)
@@ -158,6 +159,7 @@ const Item kTesting[] = {
 	{"gx_memo", "GX REINIT CACHE", &sms_vita_memo, kOnFirst, 2, ON_OFF, memoChanged},
 	{"lean_rec", "LEAN DRAW RECORDS", &sms_vita_lean_rec, kOnFirst, 2, ON_OFF, leanRecChanged},
 	{"skip_empty_emitters", "SKIP EMPTY EMITTERS", &sms_vita_skip_empty_emitters, kOnFirst, 2, ON_OFF, nullptr},
+	{"fast_grass", "FAST GRASS", &sms_vita_fast_grass, kOnFirst, 2, ON_OFF, nullptr},
 	{"pkt_replay", "PACKET REPLAY (NEXT START)", &sms_vita_pkt_replay, kOnOff, 2, ON_OFF, nullptr},
 	{"gpu_buffers", "GPU BUFFERS (NEXT START)", &sms_vita_gpu_buffers, kGpuBuffers, 3, TIMES, nullptr},
 	{"gpu_scenes", "GPU SCENES (NEXT START)", &sms_vita_gpu_scenes, kGpuScenes, 3, NUMBER, nullptr},

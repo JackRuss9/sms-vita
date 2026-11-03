@@ -1408,3 +1408,20 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
 - Grass zone (stage 23?, GPU BUFFERS x2, no crash, ~6 fps): ~285k vertices
   and 450 texture uploads a frame; game thread "gx list" 63 ms, render
   thread 148-152 ms a frame (100% busy). To look at.
+- Blue box in Delfino (by the log in the river): the game's square shadow
+  volume (TMBindShadowManager::drawShadow, shadowCube.bmd, colour
+  1E3273B4), the whole front of the box coloured instead of where it meets
+  the ground. Trace (DRAW THREAD off) shows the GX state as the game sets
+  it; not changed by SAME-STATE DRAWS, LEAN DRAW RECORDS, UNIFORM CACHE,
+  DL REUSE, MAT DL REUSE, GX REINIT CACHE. Left for later (user: minor).
+  (A trace taken with DRAW THREAD on prints the front end's state, not the
+  draws': take traces with it off.)
+- Grass zone (stage 23): TMapObjGrassManager draws ~95,000 blades a frame
+  as immediate triangles (GXPosition3f32/s16 + GXColor1x8 per vertex):
+  ~285k vertices, game thread "gx list" 63 ms, render thread ~150 ms.
+  FAST GRASS (testing menu, live, on; decomp patch zzzzzzzz-vita-A1): each
+  group's blades built once at load into display lists (PNMTXIDX, s16
+  position, colour index), the camera-facing feet and the 10 swing offsets
+  as position matrices (slots 0-1 feet, 2-9 swings; blades with swing 8-9
+  in a second list): the port's DL cache keeps them decoded on the GPU.
+  ~24 bytes a blade a distance (~4.6 MB for 95k blades).
