@@ -5628,7 +5628,7 @@ index 86098b1..e47fd0d 100644
      if (s_mode == MODE_WINDOW && s_window) {
          int w = 0, h = 0;
 diff --git a/platform/gx/src/gx_render.cpp b/platform/gx/src/gx_render.cpp
-index 0ec1bf2..df2fdc2 100644
+index 0ec1bf2..60c3599 100644
 --- a/platform/gx/src/gx_render.cpp
 +++ b/platform/gx/src/gx_render.cpp
 @@ -50,10 +50,22 @@ static bool statsEnv() {
@@ -7291,7 +7291,8 @@ index 0ec1bf2..df2fdc2 100644
 +        pc[np - 1].baseOf = np - 2;  // absolute indices: no base vertex
 +        pc[np - 1].baseStride = BT.stride;
 +#endif
-+    }
+     }
+-    if (np) s_stream.appendAll(pc, np);
 +    if (np) {
 +        if (g_zonesOn) {
 +            size_t bytes = 0;
@@ -7307,8 +7308,7 @@ index 0ec1bf2..df2fdc2 100644
 +        if (xfPiece[sec] >= 0 || rebindAll)
 +            glBindBufferRange(GL_UNIFORM_BUFFER, GLuint(sec), s_stream.buf, GLintptr(s_xfOffset[sec]),
 +                              GLsizeiptr(kXfBytes[sec]));
-     }
--    if (np) s_stream.appendAll(pc, np);
++    }
 +    if (rebindAll || (xfWritten & kXfAllMask)) g_glc.uniformBuffer = s_stream.buf;
 +#else
      if (xfWritten) s_xfOffset = pc[0].at;
@@ -8092,7 +8092,25 @@ index 0ec1bf2..df2fdc2 100644
          bool half = (ctrl >> 9) & 1;
          int ow = x1 - x0, oh = scaled(y + h) - scaled(y);
          if (half) {
-@@ -2569,19 +3968,51 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2565,23 +3964,69 @@ static void copyEfb(uint32_t ctrl) {
+             oh /= 2;
+         }
+         int tw = half ? gw / 2 : gw, th = half ? h / 2 : h;
++        // 8-bit colour copies (the goop maps) are made at their own size in
++        // texels, each texel the EFB pixel under its centre (no filtering).
++        // The goop map is drawn into the EFB from its last copy and copied
++        // back every frame: below 100% the copy, smaller than the map and
++        // read with the EFB's linear filter half a pixel off the drawing,
++        // shifted and blurred it a little every frame until it was gone
++        // (the goop slid away and vanished; a resolution change started it).
++        // Now one pass through a smaller EFB loses what it cannot hold, and
++        // the passes after it give back the same map.
++        const bool texelCopy = copyLayout(fmt, zcopy) == 1 && !zcopy && tw > 0 && th > 0;
++        if (texelCopy) {
++            ow = tw;
++            oh = th;
++        }
+         if (ow < 1) ow = 1;
          if (oh < 1) oh = 1;
          int cw = 0, chh = 0;
          GLuint tex = efbCopyLookup(dest, &cw, &chh);
@@ -8145,15 +8163,23 @@ index 0ec1bf2..df2fdc2 100644
          glViewport(0, 0, ow, oh);
          glUseProgram(s_copyProg);
          glActiveTexture(GL_TEXTURE1);
-@@ -2591,11 +4022,17 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2591,11 +4036,25 @@ static void copyEfb(uint32_t ctrl) {
          float rect[4] = {fx / float(s_efbW), float(y) / EFB_H, fw / float(s_efbW), float(h) / EFB_H};
          glUniform4fv(s_copyURect, 1, rect);
          glUniform1i(s_copyUMode, GLint(mode));
 -        glUniform1i(s_copyUAlphaOne, (g.bp[BP_PE_CONTROL] & 7) != 1);
 +        glUniform1i(s_copyUAlphaOne, (gd.bp[BP_PE_CONTROL] & 7) != 1);
++        if (texelCopy) {  // the pixel under each texel's centre, as it is
++            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++        }
          glBindVertexArray(s_copyVao);
          glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
          glBindVertexArray(s_vao);
++        if (texelCopy) {
++            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++        }
          s_stats.efbCopies++;
 +        if (traceFile()) {
 +            static int n = 0;
@@ -8164,7 +8190,7 @@ index 0ec1bf2..df2fdc2 100644
          writeBackCopy(dest, tex, ow, oh, tw, th, copyLayout(fmt, zcopy));
      }
      if (clear) clearRect(x0, x1, y, h);
-@@ -2614,17 +4051,80 @@ static void copyEfb(uint32_t ctrl) {
+@@ -2614,17 +4073,80 @@ static void copyEfb(uint32_t ctrl) {
      }
  }
  
@@ -8247,7 +8273,7 @@ index 0ec1bf2..df2fdc2 100644
      if (disp && glt::active()) {  // the frame is shown: the GL thread reads its results (see gx_glthread.h)
          prefetchWriteBacks();
          prefetchPeeks();
-@@ -2651,6 +4151,14 @@ void GXPC_PrefetchResource(const void* data, uint32_t size, const char* name) {
+@@ -2651,6 +4173,14 @@ void GXPC_PrefetchResource(const void* data, uint32_t size, const char* name) {
  }
  
  void GXPC_PreloadTextures(void) {
@@ -8262,7 +8288,7 @@ index 0ec1bf2..df2fdc2 100644
      if (!s_ready) return;
      flushBatch();
      glcInvalidate();
-@@ -2658,6 +4166,14 @@ void GXPC_PreloadTextures(void) {
+@@ -2658,6 +4188,14 @@ void GXPC_PreloadTextures(void) {
  }
  
  void GXPC_PrepareStage(int stage) {
@@ -8277,7 +8303,7 @@ index 0ec1bf2..df2fdc2 100644
      if (!s_ready) return;
      flushBatch();
      glcInvalidate();
-@@ -2666,6 +4182,7 @@ void GXPC_PrepareStage(int stage) {
+@@ -2666,6 +4204,7 @@ void GXPC_PrepareStage(int stage) {
  }
  
  void GXPC_Shutdown(void) {
@@ -8285,7 +8311,7 @@ index 0ec1bf2..df2fdc2 100644
      if (!s_ready) return;
      textureShutdown();
      shaderShutdown();
-@@ -2685,6 +4202,13 @@ void GXPC_Shutdown(void) {
+@@ -2685,6 +4224,13 @@ void GXPC_Shutdown(void) {
  
  void GXPC_InvalidateRange(const void* p, uint32_t size) {
      memoryWritten(p, size);
@@ -8299,7 +8325,7 @@ index 0ec1bf2..df2fdc2 100644
      if (copyWriteBackEnabled()) textureCpuWrote(p, size);
      else textureInvalidateRange(p, size);
  }
-@@ -2797,6 +4321,20 @@ static GLuint peekSource(bool depth) {
+@@ -2797,6 +4343,20 @@ static GLuint peekSource(bool depth) {
  
  // Returns the raw texel: RGBA bytes packed little-endian, or the 32-bit depth.
  static uint32_t peekRaw(int x, int y, bool depth) {
@@ -8320,7 +8346,7 @@ index 0ec1bf2..df2fdc2 100644
      if (s_efbW != EFB_W && x >= 0) x = int((float(x) + 0.5f) * s_wide);  // the game camera's coordinates: stretched
      flushBatch();
      glcInvalidate();
-@@ -2853,12 +4391,28 @@ static uint32_t peekRaw(int x, int y, bool depth) {
+@@ -2853,12 +4413,28 @@ static uint32_t peekRaw(int x, int y, bool depth) {
  }
  
  uint32_t peekColor(int x, int y) {
@@ -8349,7 +8375,7 @@ index 0ec1bf2..df2fdc2 100644
      uint32_t v = peekRaw(x, y, true);
      if (FILE* f = traceFile()) fprintf(f, "  GXPeekZ(%d,%d) = %06X\n", x, y, v >> 8);
      return v >> 8;
-@@ -2911,6 +4465,14 @@ void GXPC_EndPresent(void) {
+@@ -2911,6 +4487,14 @@ void GXPC_EndPresent(void) {
  }
  
  void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
@@ -8364,7 +8390,7 @@ index 0ec1bf2..df2fdc2 100644
      flushBatch();
      glcInvalidate();
      *w = scaled(s_efbW);
-@@ -2922,6 +4484,15 @@ void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
+@@ -2922,6 +4506,15 @@ void GXPC_ReadEFB(uint8_t* rgba, int* w, int* h) {
  }
  
  int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
@@ -8380,7 +8406,7 @@ index 0ec1bf2..df2fdc2 100644
      flushBatch();
      glcInvalidate();
      if (!xfb) xfb = s_lastXfb;
-@@ -2930,11 +4501,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
+@@ -2930,11 +4523,21 @@ int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {
      *w = it->second.w;
      *h = it->second.h;
      if (!rgba) return 1;
@@ -8402,7 +8428,7 @@ index 0ec1bf2..df2fdc2 100644
      return 1;
  }
  
-@@ -2944,7 +4525,28 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
+@@ -2944,7 +4547,28 @@ void GXPC_GetLastFrameStats(GXPCStats* out) {
      out->textureUploads = g_statTexUploads;
  }
  
@@ -8431,7 +8457,7 @@ index 0ec1bf2..df2fdc2 100644
      if (!s_hudEdges || s_hud == (on != 0)) return;
      flushBatch();
      s_hud = on != 0;
-@@ -2968,24 +4570,49 @@ static void hudReanchor() {
+@@ -2968,24 +4592,49 @@ static void hudReanchor() {
  }
  
  void GXPC_HudPaneBegin(float x1, float x2) {
@@ -8481,7 +8507,7 @@ index 0ec1bf2..df2fdc2 100644
      if (s_efbW == EFB_W || s_wide2D == (on != 0)) return;
      flushBatch();
      s_wide2D = on != 0;
-@@ -2997,6 +4624,9 @@ void GXPC_SetWidescreen(float widthOver43) {
+@@ -2997,6 +4646,9 @@ void GXPC_SetWidescreen(float widthOver43) {
  }
  float GXPC_GetWidescreen(void) { return s_wide; }
  
@@ -8491,7 +8517,7 @@ index 0ec1bf2..df2fdc2 100644
  double GXPC_GxSeconds(void) { return s_gxSeconds + g_decodeSeconds; }
  
  void GXPC_GetTimes(GXPCTimes* out) {
-@@ -3020,11 +4650,48 @@ void GXPC_GetTimes(GXPCTimes* out) {
+@@ -3020,11 +4672,48 @@ void GXPC_GetTimes(GXPCTimes* out) {
  }
  
  void GXPC_SetDetailedTimers(int on) { g_gxStats = on || statsEnv(); }
@@ -8540,7 +8566,7 @@ index 0ec1bf2..df2fdc2 100644
  
  }  // extern "C"
  
-@@ -3059,8 +4726,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
+@@ -3059,8 +4748,78 @@ void gx::captureWindow(uint32_t frame, int w, int h) {
      }
  }
  

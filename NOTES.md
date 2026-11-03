@@ -1392,3 +1392,18 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   the first four after each resolution change, with what their texture
   held before: mean and texels not 0) and "goop map ... drawn from" lines
   (the texture each goop map is drawn from, when that changes).
+- Goop diagnostics test (e1551b6): the goop slid away and vanished at a
+  steady 87% (in the stage's opening film), no resolution change needed:
+  a Bianco map (512x512 texels at 0x8397c360) went from mean 55 / 14 of 64
+  texels set to 0 in ~650 frames. Cause: below 100% the map's copy was
+  446x445 and read the EFB with linear filtering half a pixel off where the
+  map had been drawn, and the map is drawn from its last copy and copied
+  back every frame: a little shift and blur each frame. Fix: 8-bit colour
+  copies are made at their size in texels, each texel the EFB pixel under
+  its centre (nearest): one pass loses what the smaller EFB cannot hold,
+  later passes give back the same map; no copy remade at a resolution
+  change. GOOP READBACK off: the goop felt but not seen (expected: the
+  game's checks then read the map in memory, never updated).
+- Grass zone (stage 23?, GPU BUFFERS x2, no crash, ~6 fps): ~285k vertices
+  and 450 texture uploads a frame; game thread "gx list" 63 ms, render
+  thread 148-152 ms a frame (100% busy). To look at.
