@@ -1,27 +1,56 @@
 # Super Mario Sunshine for the PS Vita
 
 A PS Vita build of the [Super Mario Sunshine PC port](https://github.com/chasem-dev/sms-pc-port)
-(a native port of the decompiled game). No game data is included: it reads your
-own disc image (GMSE01, North America, Rev 0; `.iso`, `.gcm` or Dolphin `.ciso`).
+(a native port of the community decompilation of the game). **No game data is
+included**: you build it yourself and it reads your own disc image (GMSE01,
+North America, Rev 0; `.iso`, `.gcm` or Dolphin `.ciso`).
 
-**Status: playable from start to Delfino and beyond, but slow.** The game
-draws through vitaGL (OpenGL on the Vita's GPU) with shaders generated in Cg,
-with sound (sceAudioOut, 32 kHz), movies, save states and the original
-controls (FLUDD standing and running).
+**Status (v1.0): playable from start to finish.** Every level, boss and
+movie has been played through on a real Vita, including the final fight in
+Bowser's bath. With the default settings (RESOLUTION AUTO, 16:9) the game
+runs at **18-30 fps** almost everywhere:
 
-| Where (16:9) | Frame rate |
+| Where (16:9, default settings) | Frame rate |
 | --- | --- |
-| menus, file select | 30 fps |
-| the airport (opening) | ~10-16 fps |
-| Delfino Plaza, busy view | ~6 fps |
+| menus, file select, quiet areas | 30 fps |
+| most levels (Delfino Plaza, Bianco Hills, Gelato, Pinna, Noki...) | 18-30 fps |
+| the grass area (once ~6 fps) | ~30 fps |
+| Hotel Delfino, cleaning electric goop | ~19-21 fps |
+| Corona Mountain | ~26 fps |
+| the final fight with Bowser | ~19-22 fps |
 
-Why, and what was tried: see [Performance](#performance).
+The game has sound, movies, the original controls (FLUDD standing and while
+running), save states, a cheat menu and a settings menu.
 
-**Needed on the Vita:** `ur0:data/libshacccg.suprx`, the system's shader
-compiler, which homebrew may not ship: install it once with
-[ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D). Compiled shaders
-are kept in `ux0:data/sms/shader_cache/`, so the first visit to a place is the
-slow one.
+- [Install and play](#install-and-play)
+- [Controls](#controls)
+- [Save states](#save-states)
+- [Cheat menu](#cheat-menu-d-pad-left--circle)
+- [Settings menu](#settings-menu-d-pad-right--square)
+- [Building](#building)
+- [What's new](CHANGELOG.md)
+- [Legal](#legal)
+
+## Install and play
+
+1. **Shader compiler.** The Vita needs `ur0:data/libshacccg.suprx`, the
+   system's shader compiler, which homebrew does not ship: install it once with
+   [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D).
+2. **Build the VPK** (see [Building](#building)) and install it with VitaShell.
+3. **Your disc image.** Put your own dump of the game (GMSE01, North America,
+   Rev 0) in `ux0:data/sms/` as `.iso`, `.gcm` or `.ciso` (Dolphin's
+   compressed format saves space). Any file name works.
+4. Start the game from its bubble.
+
+Everything the game writes lives in `ux0:data/sms/`: memory card saves in
+`save/`, save states in `savestates/`, compiled shaders in `shader_cache/`,
+the menus' choices in `cheats.txt` and the log of the last run, `sms.log`.
+The first visit to a place is the slowest, as its shaders are compiled
+(after that they come from the cache).
+
+Nothing has to be edited by hand: every option is in the in-game menus.
+(`vita/data/env.txt` lists the extra start-up switches for those who want
+them, copied to `ux0:data/sms/env.txt`.)
 
 ## Controls
 
@@ -30,115 +59,197 @@ slow one.
 | left stick / right stick | control stick / C stick |
 | Cross / Circle | A / B |
 | Square / Triangle | X / Y |
-| R / L | R / L (full press: FLUDD stands and aims) |
-| touch held on the rear pad | R light press (FLUDD sprays while Mario runs) |
-| Up + R / Down + L | save a state (in the pause menu: the state menu) / load the newest state |
+| R / L | R / L (full press: FLUDD stands still and aims) |
+| a touch held on the rear touch pad | R light press (FLUDD sprays while Mario runs) |
 | Start / Select | Start / Z |
-| D-pad Left + Circle | the cheat menu |
-| D-pad Right + Square | the testing menu (speed settings) |
 | D-pad | D-pad |
 
-**Cheat menu: D-pad Left + Circle**: infinite health, water and lives, moon
-jump (hold Cross in the air) and jump height.
-**Testing menu: D-pad Right + Square**: the FPS counter, the internal
-resolution (100% to 50%, changed at once), the screen (16:9 or 4:3), fast
-shading (ON, OFF, or HALF: the same in half precision), the heat-wave
-shimmer, dual core and the GL thread (these at the next start), frame
-overlap (on: the next frame is computed while this one is drawn), the share of a late frame given to background threads (0%,
-10%, 25%) and "sound in draw waits" (the game's sound code runs while the
-game waits for the drawing; these three changed at once). In both: Up/Down choose, Cross changes, Circle
-closes; the game gets no input while one is open; values that differ from
-the default are green. The choices are kept in
-`ux0:data/sms/cheats.txt` (they win over env.txt). The same cheats
-can be set in env.txt: `SMS_CHEAT_HEALTH=1` (health never goes
-down), `SMS_CHEAT_WATER=1` (FLUDD's tank stays full), `SMS_CHEAT_LIVES=1`,
-`SMS_CHEAT_MOON_JUMP=1` (hold Cross in the air to keep rising) and
-`SMS_CHEAT_JUMP_HEIGHT=2` (or 4, 6).
+Shortcuts:
 
-The frames per second show in the top-left corner (`SMS_VITA_SHOW_FPS=0`
-in env.txt hides them).
+| Buttons | What it does |
+| --- | --- |
+| D-pad Up + R | save a state |
+| D-pad Down + L | load the most recent state |
+| D-pad Up + R in the pause (Start) menu | open the state menu: choose any saved state to load |
+| D-pad Left + Circle | open the cheat menu |
+| D-pad Right + Square | open the settings menu |
 
-Save states are kept in `ux0:data/sms/savestates/`; saving one pauses the
-game for a moment while it is compressed and written.
+In both menus: Up/Down choose, Cross (or Left/Right) changes the value,
+Circle closes. The game is paused while a menu is open. A value shown in
+**grey** is the default; **green** means you changed it. Choices are kept in
+`ux0:data/sms/cheats.txt` and come back at the next start.
 
-Settings go in `ux0:data/sms/env.txt`; `vita/data/env.txt` lists them all.
-The defaults are the most playable ones: 16:9 (`SMS_WIDESCREEN=0` for 4:3,
-about 15% faster; `SMS_ASPECT=stretch` stretches 4:3 over the screen), movies
-on, and the heat-wave shimmer off (`SMS_HEAT_HAZE=1` brings it back).
-SMS_GX_SCALE=0.75 (0.5 to 1) draws fewer pixels: faster where the GPU is the
-limit (the airport), softer picture.
+## Save states
 
-SMS_VITA_SOFT_R=1 makes R the light press (L + R full), SMS_VITA_SOFT_R=2
-picks by the left stick as R goes down (held: light, centred: full), and
-SMS_VITA_SOFT_R=0 leaves the rear pad unused.
+- **Save:** D-pad Up + R, anywhere in the game. The game pauses for a
+  moment while the state is compressed and written to
+  `ux0:data/sms/savestates/` (named with the date, time and level, with a
+  picture).
+- **Load the latest:** D-pad Down + L.
+- **Load any state:** press Start to pause, then D-pad Up + R: the state
+  menu lists every saved state with its picture; pick one.
 
-With SMS_VITA_DEBUG_TOUCH=1, a tap on the rear touch pad cycles the renderer's
-debug views (their number shows as small squares in the top-left corner) and a
-tap on the front screen traces the next frame's draws to
-`ux0:data/sms/gx_trace.txt` (see `vita/src/vita_pad.cpp`).
+A state saved by a different build of the game (after you rebuild) still
+loads, but only Mario's level and position: the game starts that level and
+puts him there. Your memory card saves are not affected by states.
 
-## Home screen pictures
+## Cheat menu (D-pad Left + Circle)
 
-`vita/livearea/` holds the bubble and LiveArea pictures (the Shine Sprite icon, the
-Mario and Yoshi background and the logo, from Nintendo's artwork).
-To use your own: `python3 vita/livearea/make.py icon.png background.png`
-(any picture format; it crops and converts them into `livearea/`), then
-`./build.sh`.
+All cheats are off by default and can be switched on and off at any time.
 
-## Layout
+| Cheat | What it does |
+| --- | --- |
+| GOD MODE | Nothing hurts Mario or knocks him back: enemies, fire, electricity, goop. (Falling into a pit still counts.) |
+| INFINITE HEALTH | Mario can still be hit, but his health never goes down. |
+| INFINITE WATER | FLUDD's tank stays full. |
+| INFINITE LIVES | The life counter never goes down. |
+| INFINITE AIR | Mario's air never runs out under water. |
+| 99 COINS | Gold coins are kept at 99 or more: the next coin gives a level's 100-coin Shine. |
+| FREEZE TIMERS | Timed missions' countdowns stand still, and coins that would vanish after a while (e.g. from enemies) stay. |
+| ALL NOZZLES | FLUDD's nozzle button cycles through every nozzle: Spray, Hover, Rocket and Turbo, without picking up a nozzle box. |
+| FLUDD IN AIR | Hover and Rocket can be used again in the air after one use, before Mario lands. |
+| GRAB DURIANS | Durians (the spiky fruit) can be picked up and carried like the other fruits, and kicking one does not stun Mario. |
+| INFINITE YOSHI JUICE | Yoshi's juice never runs out (and his juice nozzle stays full), so he never disappears. |
+| INFINITE YOSHI FLUTTER | Yoshi's flutter jump can be started again in the air, as many times as you like. |
+| UNBREAKABLE WATERMELONS | The giant watermelons in Gelato Beach do not burst when they fall or crash into something. |
+| ANY FRUIT HATCHES YOSHI | Yoshi's egg accepts any fruit, not just the one in its thought bubble. |
+| KING BOO ALWAYS FRUIT | King Boo's slot machine always lands on fruit. |
+| WATER DISSOLVES SEALS | FLUDD's plain water melts the juice seals that normally only Yoshi can dissolve. |
+| MOON JUMP (HOLD CROSS) | Hold Cross in the air to keep rising. |
+| JUMP HEIGHT | Jumps x1 (normal), x2, x4 or x6 as high. |
+
+## Settings menu (D-pad Right + Square)
+
+The defaults are the fastest settings found in testing on a real Vita, so
+there should be no need to change anything. **RESET TO DEFAULTS** at the
+bottom puts every setting back. Settings marked *(next start)* take effect
+when the game is started again; the others change at once.
+
+Most of these are switches added while making the game faster: each was
+tested on and off on the Vita and left at whichever played better. They are
+kept in the menu so they can be compared, or switched off if one ever
+causes a problem.
+
+### Display
+
+| Setting | Default | What it does, and why that default |
+| --- | --- | --- |
+| SHOW FPS | OFF | The frames per second in the top-left corner. Off to keep the screen clean. |
+| SHOW RESOLUTION | OFF | The current internal resolution next to the FPS (useful with AUTO). Off to keep the screen clean. |
+| RESOLUTION | AUTO | How many pixels the game draws: 100%, 87%, 75%, 62%, 50% of the GameCube's resolution, or AUTO. AUTO watches whether the GPU (the graphics chip) is what slows a scene down: if it is, it lowers the resolution a step (down to 62%); when the GPU has been idle for a while, it raises it again. Fewer pixels only help where the GPU is the limit, so AUTO keeps the sharpest picture that does not cost frames. |
+| SCREEN *(next start)* | 16:9 | Widescreen (the game is drawn wider, not stretched) or the original 4:3. 4:3 draws less and is ~15% faster, but the Vita's screen is 16:9. |
+| FAST SHADING *(next start)* | ON | ON: simpler pixel shaders (colour maths not rounded exactly like the GameCube's; the difference is at most one step in 255 and not visible). OFF: exact. HALF: also in half precision (no faster in tests). ON is much faster than OFF. |
+| HEAT SHIMMER *(next start)* | OFF | The heat-wave distortion around the sun in some places. It costs a few fps for a subtle effect. |
+
+### Sound and timing
+
+| Setting | Default | What it does, and why that default |
+| --- | --- | --- |
+| LATE FRAME: BACKGROUND | 0% | When a frame is late, the share of a frame given to the game's lower-priority threads before going on (0%, 10%, 25%). The PC port uses 25%; on the Vita every frame was late at first, so it only slowed the game. 0% is faster with no sound problems. |
+| SOUND IN DRAW WAITS | ON | Lets the game's sound code run while the game waits for the graphics, instead of in the middle of the next frame. Smoother music. |
+| SOUND PREEMPTION | ON | The graphics calls double as moments where the sound may take its turn, as on the GameCube, where the sound runs on interrupts. Without it the music stuttered a lot. |
+| SOUND CHECKS IN OBJECTS | ON | The same check also after each object is updated, so long busy frames do not starve the sound. |
+| SOUND CHECK GAP (US) | 0 | The shortest time between two of those checks (0 to 2000 microseconds). Larger gaps made no difference to speed and the music stuttered at 2000. |
+| LEAN IRQ CHECKS | ON | The sound layer waits for the mixer to say it is ready instead of asking again at every check. Less work, no sound difference. |
+| THREAD LAYOUT *(next start)* | 1 | How the game's threads are spread over the Vita's cores. 1: the sound mixer away from the game's core and above the drawing thread. 0: everything on default cores (more music stutter). 2 and 3: other arrangements that were tested and found slower or with worse sound. |
+| FAST THREAD SWITCH *(next start)* | ON | Runs the game's own threads as lightweight "fibers" on one Vita thread, as the GameCube switched between them, instead of as Vita threads. Switching becomes almost free: faster and smoother sound. |
+
+### Graphics engine
+
+| Setting | Default | What it does, and why that default |
+| --- | --- | --- |
+| GOOP READBACK | ON | The goop (pollution) is drawn by the graphics chip, but the game also needs to know where it is (for sliding, cleaning, damage and the electric sparks). This copies the goop maps back where the game can read them. Off: goop is still drawn but the game forgets where it is (no sliding, sparks that stay). |
+| DIRECT DRAW | ON | Larger caches in the graphics library (vitaGL) and no scanning of index data on each draw. Faster. |
+| DL REUSE | ON | Display lists (prepared lists of drawing commands) that did not change are sent by address instead of being copied again. Faster. |
+| MAT DL REUSE | ON | The same for model materials, which the game rebuilds every frame identically: the last one is kept. Faster (needs DL REUSE). |
+| UNIFORM CACHE | ON | Shader values that are the same as last time are not uploaded again. Faster. |
+| SAME-STATE DRAWS | ON | A draw that uses exactly the same settings as the one before skips setting them up again. Faster. |
+| NEON MATRICES | ON | The game's matrix maths with the Vita CPU's vector (NEON) instructions. Faster. |
+| GX REINIT CACHE | ON | The game resets the whole graphics state many times a frame, always to the same values: the result is recorded once and reused. Faster. |
+| LEAN DRAW RECORDS | ON | With DRAW THREAD, drawing commands are written straight into the queue for the drawing thread instead of being copied. Faster. |
+| SKIP EMPTY EMITTERS | ON | Particle emitters that currently have no particles are not drawn. Faster, no visible difference. |
+| FAST GRASS | ON | The tall grass is built into ready-made display lists once when a level loads, and only its sway is updated each frame. The grass area went from ~6 to ~30 fps. |
+| PACKET REPLAY *(next start)* | OFF | An experiment: model materials drawn again from a recording. It turned out slower in the final build, so it is off. |
+
+### GPU and threads
+
+| Setting | Default | What it does, and why that default |
+| --- | --- | --- |
+| GPU BUFFERS *(next start)* | x4 | The size of the GPU's command and geometry buffers: x1, x2 or x4. Busy scenes overflowed the smaller ones (x1 crashed in the grass area, x2 crashed in Noki Bay), so x4. |
+| GPU SCENES *(next start)* | 8 | How many separate passes per frame the GPU may use for each copy target (8, 4, 1). 8, the most, avoids waits between screen copies. |
+| BILINEAR MIPS *(next start)* | OFF | Textures read from one size level instead of blending two (cheaper filtering). No measurable gain, so the original filtering is kept. |
+| CMPR AS DXT1 *(next start)* | ON | The GameCube's compressed textures are kept compressed on the Vita (its DXT1 format is the same idea) instead of being expanded. Less memory and faster. |
+| LEAN DEPTH *(next start)* | ON | Screen copies, the final screen and the post-processing passes do not keep a depth buffer between passes, since they do not need one. Less GPU memory traffic. |
+| GPU TEST *(next start)* | 0 | A diagnostic for developers: 1 flat pixels, 2 no texture reads, 3 no alpha tests, 4 no screen copies. Shows what costs GPU time; the picture is wrong when it is not 0. |
+| DUAL CORE *(next start)* | ON | The game runs on one CPU core while its graphics are translated on a second core, like Dolphin's dual-core mode. Much faster. |
+| FRAME OVERLAP | ON | With DUAL CORE: the game computes the next frame while the current one is still being drawn. Faster. |
+| GL THREAD *(next start)* | OFF | The graphics library on a thread of its own. On its own it was slightly slower; DRAW THREAD (below) uses this thread and turns it on by itself. |
+| DRAW THREAD *(next start)* | ON | The actual drawing runs on a third core, so the Vita's three cores share the work: game, graphics translation, drawing. Faster. |
+
+### Diagnostics
+
+| Setting | Default | What it does, and why that default |
+| --- | --- | --- |
+| PERF ZONES *(next start)* | OFF | Detailed timers in `sms.log`, for finding what is slow. They slow the game down themselves. |
+| FRAME CAPTURE (FRONT TOUCH) | OFF | When on, a tap on the front touch screen writes everything drawn in the next frame to `ux0:data/sms/gx_trace.txt`, for debugging graphics bugs. |
+| RESET TO DEFAULTS (X) | | Puts every setting in this menu back to its default (the cheats are not touched). |
+
+## Building
+
+You need a Linux shell (Ubuntu, or WSL on Windows) with
+[VitaSDK](https://vitasdk.org) installed and `VITASDK` set, plus `git`,
+`cmake`, `ninja` and `python3`.
+
+```
+git clone https://github.com/<you>/sms-vita.git && cd sms-vita
+SMS_VITA_LTO=2 ./build.sh
+```
+
+The VPK is `build-lto-all/sms.vpk` (`SMS_VITA_LTO=2` is the fastest build,
+used for all testing; a plain `./build.sh` makes `build/sms.vpk`). The first
+run downloads the PC port at the version this project was made for, applies
+`patches/sms-port/`, and downloads and builds vitaGL and the other
+libraries; later runs only rebuild what changed. `./build.sh --clean`
+starts again.
+
+### Home screen pictures
+
+`vita/livearea/` holds simple original pictures (a tropical sunset). To use
+your own: `python3 vita/livearea/make.py icon.png background.png [start.png]`
+(any picture format, needs Pillow: `sudo apt install python3-pil`; it crops
+and converts them into `livearea/` at the top of the project, which git
+ignores), then build again.
+
+### Layout
 
 | Path | What it is |
 | --- | --- |
 | `sms-port/` | the PC port, downloaded by `build.sh` at a pinned version (not in this repository) |
-| `patches/sms-port/` | our changes to it, applied by `build.sh` |
-| `vita/src/` | the Vita runtime: start-up and paths, POSIX shims, vitaGL set-up and stand-ins, the controls, the null OpenGL, the performance report |
+| `patches/sms-port/` | all of this project's changes to it (the graphics layer, the game's code, sound, threads), applied by `build.sh` |
+| `vita/src/` | the Vita side: start-up and paths, the controls, the menus, vitaGL set-up, the performance report and RESOLUTION AUTO |
 | `vita/deps.sh` | builds vitaGL, vitaShaRK, SceShaccCgExt and math-neon at pinned versions into `deps/` (run by `build.sh`) |
-| `vita/vitagl-patches/` | our changes to vitaGL |
-| `vita/include/` | headers newlib lacks (dlfcn.h, execinfo.h, sys/mman.h) |
-| `vita/data/` | files for `ux0:data/sms/`: `env.txt` (all settings), a test script |
-| `LICENSE` | this project's licence, with the notices of the projects it builds on |
-| `vita/livearea/` | the home screen pictures (Nintendo artwork), and `make.py` for others |
+| `vita/vitagl-patches/` | this project's changes to vitaGL |
+| `vita/include/` | headers VitaSDK's C library lacks |
+| `vita/data/` | `env.txt`, the optional start-up switches |
+| `vita/livearea/` | the home screen pictures, and `make.py` for your own |
+| `NOTES.md` | the development log: every change, measurement and why |
+| `CHANGELOG.md` | what each release brings |
 
 The structure and parts of `vita/` follow [sms-switch](https://github.com/chasem-dev/sms-switch)
-(MIT licence), and the MEM1 relocation patches come from the PC port's Android branch.
+(MIT licence), and the MEM1 relocation patches come from the PC port's
+Android branch.
 
-## Build
+### How it runs
 
-With VitaSDK installed and `VITASDK` set: `./build.sh` makes `build/sms.vpk`
-(the first run also downloads and builds the graphics libraries).
-
-## On the Vita
-
-Everything lives in `ux0:data/sms/`: the disc image, `env.txt` (the PC port's
-`SMS_...` switches, one `NAME=value` per line), saves in `save/`, and the log of
-the last run, `sms.log`.
-
-## Performance
-
-Measured in sms.log (a perf line every 5 s; `SMS_GX_ZONES=1` adds the
-graphics layer's parts). A busy Delfino Plaza frame takes ~160 ms on one
-core at the Vita's top clocks (444 MHz):
-
-- ~70 ms is the GameCube's graphics translated as it runs: the commands read
-  back from an emulated command pipe, display lists replayed, then ~800 draws
-  through vitaGL, whose per-draw cost (state, uniforms, textures, the draw)
-  is the largest single part;
-- ~60 ms is the game's own code (logic, animation, building the scene; at
-  ~6 fps it runs ~4 logic ticks per drawn frame);
-- the rest is screen copies and waiting.
-
-The GPU is not the limit in Delfino (it is at the airport). Done: XF data
-streamed by section, vitaGL's vertex layout cache, mipmaps, uncached-memory
-and GL-thread experiments (no gain).
-
-**Dual core (new, not yet measured on the Vita):** the game's thread now
-only records its graphics commands; a render thread on a second core
-translates and draws them while the game computes the next frame (as
-Dolphin's dual-core mode does), at most one frame behind. `SMS_VITA_DUALCORE=0`
-in env.txt goes back to one core. Expected: Delfino from ~6 to ~10-12 fps.
-Next: the shaders compiled ahead of time (no stutter on a first visit, no
-`libshacccg.suprx` needed), then drawing through the GPU's API directly where
-the new profile shows vitaGL's cost. NOTES.md has the measurements.
+The game's code is native ARM code (compiled from the decompilation); what
+had to be translated is the GameCube's graphics. The game issues GameCube
+GX commands; a render thread on the second core turns them into OpenGL
+calls with shaders generated for each GameCube material, and a drawing
+thread on the third core sends those to the GPU through vitaGL. Most of the
+work since the first playable build went into making that path cheaper
+(caches, display lists kept on the GPU, fewer state changes) and into
+keeping the sound smooth while the CPU is busy. `NOTES.md` has the details
+and measurements.
 
 ## Legal
 
@@ -147,12 +258,12 @@ Nintendo. It contains no game data, art or audio from Super Mario Sunshine:
 the game's code is the community decompilation, which `build.sh` downloads
 with the open-source PC port (the patches here change parts of both), and
 you need your own copy of the game (a disc image you made from a disc you
-own). Please do not share
-disc images or built `.vpk` files (a build contains the compiled game code).
+own). Please do not share disc images or built `.vpk` files (a build
+contains the compiled game code), and do not ask for them.
 
-This repository is under the MIT licence (`LICENSE`), with the notices of the
-projects it builds on. `build.sh` downloads its dependencies, each under its
-own licence: the PC port (MIT) and its decompilation (CC0), vitaGL (LGPL 2.1),
-vitaShaRK, SceShaccCgExt and math-neon. The system shader compiler
-(`libshacccg.suprx`) is Sony's: it is not included and is taken from your own
-console with ShaRKBR33D.
+This repository is under the MIT licence (`LICENSE`), with the notices of
+the projects it builds on. `build.sh` downloads its dependencies, each under
+its own licence: the PC port (MIT) and its decompilation (CC0), vitaGL (LGPL
+2.1), vitaShaRK, SceShaccCgExt and math-neon. The system shader compiler
+(`libshacccg.suprx`) is Sony's: it is not included and is taken from your
+own console with ShaRKBR33D.

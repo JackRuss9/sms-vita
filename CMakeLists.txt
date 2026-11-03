@@ -194,7 +194,7 @@ if(COMMAND vita_create_self)
   # The ELF comes from another directory's target: build it first.
   add_dependencies(sms-velf sms)
   # The home screen's pictures: your own in livearea/ (vita/livearea/make.py)
-  # or the default ones in vita/livearea/.
+  # or the default ones in vita/livearea/ (original pictures, no game artwork).
   if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/livearea/icon0.png")
     set(SMS_VITA_LIVEAREA "${CMAKE_CURRENT_SOURCE_DIR}/livearea")
   else()
