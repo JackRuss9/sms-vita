@@ -1431,3 +1431,6 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
 - Defaults now (user's choice): RESOLUTION AUTO, GPU BUFFERS x2, SHOW FPS
   and SHOW RESOLUTION off; the rest as they were. Saved menu choices
   (ux0:data/sms/cheats.txt) still win over them.
+- Settings version (cheats.txt "settings_version=2"): the testing menu's
+  saved choices are used only from a file of the current version, so an
+  update's new defaults reach players who saved before it (cheats kept).

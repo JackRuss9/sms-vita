@@ -192,11 +192,18 @@ volatile int g_open = -1;  // the menu shown (-1: none)
 uint32_t g_prev;
 bool g_waitRelease;  // after closing: the buttons stay away from the game until let go
 
+// The testing menu's saved choices are kept only from a file of this version
+// or later: a version with new defaults raises it, so an update's defaults
+// replace the testing choices saved before it (the cheats are always kept).
+// 2: AUTO, GPU BUFFERS x2, SHOW FPS / SHOW RESOLUTION off.
+const int kSettingsVersion = 2;
+
 void save()
 {
 	FILE* f = fopen(kFile, "w");
 	if (!f)
 		return;
+	fprintf(f, "settings_version=%d\n", kSettingsVersion);
 	for (const Menu& m : g_menus)
 		for (int i = 0; i < m.count; i++)
 			fprintf(f, "%s=%d\n", m.items[i].key, *m.items[i].value);
@@ -397,12 +404,19 @@ extern "C" void sms_vita_menu_load(void)
 	if (!f)
 		return;
 	char line[96];
+	int version = 0;  // files from before the versions: 0
 	while (fgets(line, sizeof line, f)) {
 		char* eq = strchr(line, '=');
 		if (!eq)
 			continue;
 		*eq = '\0';
-		for (const Menu& m : g_menus)
+		if (!strcmp(line, "settings_version")) {
+			version = atoi(eq + 1);
+			continue;
+		}
+		for (const Menu& m : g_menus) {
+			if (m.items == kTesting && version < kSettingsVersion)
+				continue;  // saved before this version's defaults: they win
 			for (int k = 0; k < m.count; k++) {
 				const Item& it = m.items[k];
 				if (strcmp(line, it.key))
@@ -414,8 +428,13 @@ extern "C" void sms_vita_menu_load(void)
 				if (it.changed)
 					it.changed(*it.value);
 			}
+		}
 	}
 	fclose(f);
+	if (version < kSettingsVersion) {
+		fprintf(stderr, "[vita] settings saved before version %d: the testing menu's defaults used\n", kSettingsVersion);
+		save();
+	}
 }
 
 extern "C" void GXPC_DrawVitaPanel(const uint8_t* rgba, int w, int h, int x, int y);  // sms-port gx_render.cpp
