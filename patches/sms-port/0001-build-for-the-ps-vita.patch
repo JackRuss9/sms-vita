@@ -1591,6 +1591,58 @@ index 0000000..5db3a7d
 + 	initDrawNear();
 + 	for (int i = 0; i < unk10; ++i)
 + 		unk14[i]->drawNear();
+diff --git a/decomp-patches/zzzzzzzz-vita-A2-cheat-strong-melons.patch b/decomp-patches/zzzzzzzz-vita-A2-cheat-strong-melons.patch
+new file mode 100644
+index 0000000..6bf1e9c
+--- /dev/null
++++ b/decomp-patches/zzzzzzzz-vita-A2-cheat-strong-melons.patch
+@@ -0,0 +1,46 @@
++Reason: sms-vita UNBREAKABLE WATERMELONS cheat (the Vita's cheat menu, off by default; platform/misc/port_cheats.cpp): the big watermelons (Gelato Beach's contest) no longer burst on a bounce or on landing on something; falling into the water still bursts them (a new one grows).
++diff -ru a/src/MoveBG/MapObjBall.cpp b/src/MoveBG/MapObjBall.cpp
++--- a/src/MoveBG/MapObjBall.cpp	2026-11-03 10:32:44.655407456 +0100
+++++ b/src/MoveBG/MapObjBall.cpp	2026-11-03 10:32:44.720343354 +0100
++@@ -1567,8 +1567,23 @@
++ 	TMapObjBall::touchWall(param_1, param_2);
++ }
++ 
+++#ifdef TARGET_PC
+++// sms-vita UNBREAKABLE WATERMELONS (cheat menu): the big watermelons do not
+++// burst when they bounce or land on something (falling into the water
+++// still bursts them: a new one then grows at the start, where one floating
+++// out of reach would not).
+++extern "C" int port_cheat_strong_melons;
+++static inline bool MelonStrong() { return port_cheat_strong_melons != 0; }
+++#else
+++static inline bool MelonStrong() { return false; }
+++#endif
+++
++ void TBigWatermelon::rebound(JGeometry::TVec3<f32>* param_1)
++ {
+++	if (MelonStrong()) {
+++		TMapObjBall::rebound(param_1);
+++		return;
+++	}
++ 	// A second bounce while already rotting bursts it.
++ 	if (isState(STATE_ROTTING)) {
++ 		kill();
++@@ -1595,7 +1610,7 @@
++ 		return;
++ 
++ 	// Once it is falling, touching anything at all bursts it.
++-	if (!isState(STATE_NORMAL)) {
+++	if (!isState(STATE_NORMAL) && !MelonStrong()) {
++ 		// Assigned, not copy-constructed: retail's isZero keeps its three
++ 	// fmuls apart (no fmadds), which only operator='s cast copy gives.
++ 	JGeometry::TVec3<f32> vel;
++@@ -1614,7 +1629,7 @@
++ 		// `TVec3 diff; diff.sub(mPosition, param_1->mPosition);` tested by
++ 		// diff.length() gives the exact frame and vel slots, but then fuses
++ 		// the squares into fmadds (95.9%); retail keeps three fmuls.
++-		if (mPosition.distance(param_1->mPosition) < 0.6f * mBodyRadius) {
+++		if (!MelonStrong() && mPosition.distance(param_1->mPosition) < 0.6f * mBodyRadius) {
++ 			kill();
++ 			return;
++ 		}
 diff --git a/ext/multiplayer/net/mp_socket.cpp b/ext/multiplayer/net/mp_socket.cpp
 index 92fc44f..24d98c5 100644
 --- a/ext/multiplayer/net/mp_socket.cpp
@@ -10500,10 +10552,10 @@ index c52d1de..707e55a 100644
  #define FMAS(a, c, b) fmaf(a, c, b)
  #endif
 diff --git a/platform/misc/port_cheats.cpp b/platform/misc/port_cheats.cpp
-index 00bde32..0d6d9f1 100644
+index 00bde32..e8eba3a 100644
 --- a/platform/misc/port_cheats.cpp
 +++ b/platform/misc/port_cheats.cpp
-@@ -7,4 +7,15 @@ int port_cheat_jump_height = 1;
+@@ -7,4 +7,16 @@ int port_cheat_jump_height = 1;
  int port_cheat_infinite_lives = 0;
  int port_cheat_infinite_fludd = 0;
  int port_cheat_coin_multiplier = 1;
@@ -10518,6 +10570,7 @@ index 00bde32..0d6d9f1 100644
 +int port_cheat_yoshi_juice = 0;    // Yoshi's juice never runs out
 +int port_cheat_yoshi_flutter = 0;  // Yoshi's flutter jump can be started again in the air
 +int port_cheat_invincible = 0;     // nothing hurts Mario or knocks him back (pits still count)
++int port_cheat_strong_melons = 0;  // the big watermelons do not burst (decomp-patches/zzzzzzzz-vita-A2)
  }
 diff --git a/platform/mods/modhooks.cpp b/platform/mods/modhooks.cpp
 index 2dbb913..d19c47c 100644

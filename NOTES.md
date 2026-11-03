@@ -1434,3 +1434,12 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
 - Settings version (cheats.txt "settings_version=2"): the testing menu's
   saved choices are used only from a file of the current version, so an
   update's new defaults reach players who saved before it (cheats kept).
+- Gelato Beach with the defaults (bd8d7da build, AUTO): 20-22 fps at 75,
+  87 and 100% alike (the game's thread at 98-99%: ~49 ms a frame: move
+  10, anim 7, last tick 6.6, gx list 11.4, gx post 11.6, of which J3D draw
+  9.2, particles calc 2.9 + draw 3.4 with ~140 emitters for ~255
+  particles); render thread 43 ms (87%). Resolution does not help there.
+- UNBREAKABLE WATERMELONS cheat (decomp patch zzzzzzzz-vita-A2,
+  port_cheat_strong_melons): TBigWatermelon::rebound no longer rots /
+  bursts it, touchActor no longer bursts it falling onto something or on
+  Mario; the water still bursts it (a new one grows).
