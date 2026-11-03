@@ -1510,3 +1510,7 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   shader encodes depth copies like the PC's, depth copies are made at their
   texel size, and are written back from the copy texture's memory (the
   frame before's copy, no GPU wait). AUTO gets a 62% step.
+- Bath test (f9c1d95): steam fine, no water in the tub at all (the heights
+  now read as 0?). Diagnostics: "depth copy" lines (the depth buffer's row
+  width, the depth range read per copy); a copy that read nothing (all 0)
+  is written back as the far plane, as before.
