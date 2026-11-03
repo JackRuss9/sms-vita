@@ -201,7 +201,7 @@ You need a Linux shell (Ubuntu, or WSL on Windows) with
 `cmake`, `ninja` and `python3`.
 
 ```
-git clone https://github.com/<you>/sms-vita.git && cd sms-vita
+git clone https://github.com/JackRuss9/sms-vita.git && cd sms-vita
 SMS_VITA_LTO=2 ./build.sh
 ```
 
