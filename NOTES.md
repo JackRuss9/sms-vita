@@ -1521,3 +1521,10 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   in the tub; the water running out after each stone was the particles,
   fine). The shader now takes the 24 bits a byte at a time from the
   fraction left, no number above 256.
+- Bath test (9946f39): water visible, but every depth read was 000000..ff0000:
+  only the high byte, the depth sampled as a half (11 bits), so the heights
+  moved in steps of 1/256: the duck and Bowser Jr's boat jumped, the water
+  had vertical lines. The EFB copy program is now compiled without the fast
+  maths and reads the depth with tex2D<float4> (a 32-bit float); if the
+  compiler refuses that, the old program. The log says which
+  ("EFB copy program: 32-bit / half precision depth reads").
