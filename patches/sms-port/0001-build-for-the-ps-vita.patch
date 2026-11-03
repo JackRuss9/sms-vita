@@ -1674,6 +1674,64 @@ index 0000000..f471cde
 + 	}
 + 	if (accept) {
 + #else
+diff --git a/decomp-patches/zzzzzzzz-vita-A4-cheat-boo-fruit.patch b/decomp-patches/zzzzzzzz-vita-A4-cheat-boo-fruit.patch
+new file mode 100644
+index 0000000..8e68b51
+--- /dev/null
++++ b/decomp-patches/zzzzzzzz-vita-A4-cheat-boo-fruit.patch
+@@ -0,0 +1,52 @@
++Reason: sms-vita KING BOO ALWAYS FRUIT cheat (the Vita's cheat menu, off by default; platform/misc/port_cheats.cpp): King Boo's slot machine always stops on the fruit.
++diff -ru a/src/Enemy/bosstelesa.cpp b/src/Enemy/bosstelesa.cpp
++--- a/src/Enemy/bosstelesa.cpp	2026-11-03 11:40:30.471784413 +0100
+++++ b/src/Enemy/bosstelesa.cpp	2026-11-03 11:40:30.527768305 +0100
++@@ -558,6 +558,15 @@
++ 	}
++ }
++ 
+++#ifdef TARGET_PC
+++// sms-vita KING BOO ALWAYS FRUIT (cheat menu): the slot machine's drums all
+++// stop on the fruit (result 2), so King Boo throws fruit every time.
+++extern "C" int port_cheat_boo_fruit;
+++static inline bool BooFruit() { return port_cheat_boo_fruit != 0; }
+++#else
+++static inline bool BooFruit() { return false; }
+++#endif
+++
++ void TTelesaSlot::initMapObj()
++ {
++ 	TSlotDrum::initMapObj();
++@@ -674,7 +683,7 @@
++ 							               ->getSaveParam2()
++ 							               ->mSLSlotHitCollectRate.get();
++ 							f32 roll = chance.rand();
++-							if (roll <= rate)
+++							if (roll <= rate || BooFruit())
++ 								mForceHit[j] = true;
++ 							else
++ 								mIsRolling[j] = false;
++@@ -729,6 +738,13 @@
++ 	if (!mStopRequested)
++ 		return;
++ 
+++	if (BooFruit()) {  // every drum rolls on until it will stop on the fruit
+++		mForcedResult    = 2;
+++		mForceHit[index] = true;
+++		mStopRequested   = false;
+++		return;
+++	}
+++
++ 	f32 rate = TelesaSlotGetOwner(this)->getSaveParam2()->mSLSlotFirstHitCollectRate.get();
++ 	if (SMS_GetMarioHP() == 1)
++ 		rate = 0.9f;
++@@ -772,6 +788,8 @@
++ 
++ int TTelesaSlot::getSlotResult()
++ {
+++	if (BooFruit())
+++		return 2;  // the fruit, even if a drum stopped elsewhere
++ 	int result = getDrumResult(0);
++ 
++ 	for (int i = 1; i < 3; ++i) {
 diff --git a/ext/multiplayer/net/mp_socket.cpp b/ext/multiplayer/net/mp_socket.cpp
 index 92fc44f..24d98c5 100644
 --- a/ext/multiplayer/net/mp_socket.cpp
@@ -10583,10 +10641,10 @@ index c52d1de..707e55a 100644
  #define FMAS(a, c, b) fmaf(a, c, b)
  #endif
 diff --git a/platform/misc/port_cheats.cpp b/platform/misc/port_cheats.cpp
-index 00bde32..8a41d36 100644
+index 00bde32..46b5e24 100644
 --- a/platform/misc/port_cheats.cpp
 +++ b/platform/misc/port_cheats.cpp
-@@ -7,4 +7,17 @@ int port_cheat_jump_height = 1;
+@@ -7,4 +7,18 @@ int port_cheat_jump_height = 1;
  int port_cheat_infinite_lives = 0;
  int port_cheat_infinite_fludd = 0;
  int port_cheat_coin_multiplier = 1;
@@ -10603,6 +10661,7 @@ index 00bde32..8a41d36 100644
 +int port_cheat_invincible = 0;     // nothing hurts Mario or knocks him back (pits still count)
 +int port_cheat_strong_melons = 0;  // the big watermelons do not burst (decomp-patches/zzzzzzzz-vita-A2)
 +int port_cheat_any_fruit = 0;      // any fruit hatches Yoshi (decomp-patches/zzzzzzzz-vita-A3)
++int port_cheat_boo_fruit = 0;      // King Boo's slot machine always gives fruit (decomp-patches/zzzzzzzz-vita-A4)
  }
 diff --git a/platform/mods/modhooks.cpp b/platform/mods/modhooks.cpp
 index 2dbb913..d19c47c 100644

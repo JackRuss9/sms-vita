@@ -1445,3 +1445,10 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   Mario; the water still bursts it (a new one grows).
 - ANY FRUIT HATCHES YOSHI cheat (decomp patch zzzzzzzz-vita-A3,
   port_cheat_any_fruit): TEggYoshi::touchFruit accepts any fruit.
+- KING BOO ALWAYS FRUIT cheat (decomp patch zzzzzzzz-vita-A4,
+  port_cheat_boo_fruit): TTelesaSlot::forceStopSlot forces result 2 (fruit)
+  on the stopped drum, the other drums are always forced to it, and
+  getSlotResult answers 2.
+- Defaults check (5e18af7 log): "settings saved before version 2" then
+  AUTO, GPU buffers x2, fps/resolution shown 0; the user turned SHOW FPS and
+  SHOW RESOLUTION on in the menu afterwards (saved since).

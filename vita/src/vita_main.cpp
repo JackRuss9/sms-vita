@@ -145,7 +145,7 @@ extern "C" long sms_vita_utc_offset(time_t t)
 extern "C" int port_cheat_god_mode, port_cheat_infinite_fludd, port_cheat_infinite_lives, port_cheat_moon_jump,
 	port_cheat_jump_height, port_cheat_infinite_air, port_cheat_coins_99, port_cheat_freeze_timer,
 	port_cheat_grab_durian, port_cheat_all_nozzles, port_cheat_air_fludd, port_cheat_yoshi_juice,
-	port_cheat_yoshi_flutter, port_cheat_invincible, port_cheat_strong_melons, port_cheat_any_fruit;
+	port_cheat_yoshi_flutter, port_cheat_invincible, port_cheat_strong_melons, port_cheat_any_fruit, port_cheat_boo_fruit;
 
 extern "C" int sms_vita_show_fps;          // vita_gl.cpp
 extern "C" int sms_vita_scale_pct, sms_vita_dualcore, sms_vita_glthread, sms_vita_fastshade,
@@ -328,13 +328,13 @@ static void set_cheats()
 	if (port_cheat_god_mode || port_cheat_infinite_fludd || port_cheat_infinite_lives || port_cheat_moon_jump ||
 	    port_cheat_jump_height != 1 || port_cheat_infinite_air || port_cheat_coins_99 || port_cheat_freeze_timer ||
 	    port_cheat_grab_durian || port_cheat_all_nozzles || port_cheat_air_fludd || port_cheat_yoshi_juice ||
-	    port_cheat_yoshi_flutter || port_cheat_invincible || port_cheat_strong_melons || port_cheat_any_fruit)
+	    port_cheat_yoshi_flutter || port_cheat_invincible || port_cheat_strong_melons || port_cheat_any_fruit || port_cheat_boo_fruit)
 		fprintf(stderr, "[vita] cheats: health %d, water %d, lives %d, moon jump %d, jump height x%d, air %d, 99 coins %d, freeze timers %d, "
-		        "god %d, durians %d, all nozzles %d, fludd in air %d, yoshi juice %d, yoshi flutter %d, watermelons %d, any fruit %d\n",
+		        "god %d, durians %d, all nozzles %d, fludd in air %d, yoshi juice %d, yoshi flutter %d, watermelons %d, any fruit %d, king boo fruit %d\n",
 		        port_cheat_god_mode, port_cheat_infinite_fludd, port_cheat_infinite_lives, port_cheat_moon_jump,
 		        port_cheat_jump_height, port_cheat_infinite_air, port_cheat_coins_99, port_cheat_freeze_timer,
 		        port_cheat_invincible, port_cheat_grab_durian, port_cheat_all_nozzles, port_cheat_air_fludd,
-		        port_cheat_yoshi_juice, port_cheat_yoshi_flutter, port_cheat_strong_melons, port_cheat_any_fruit);
+		        port_cheat_yoshi_juice, port_cheat_yoshi_flutter, port_cheat_strong_melons, port_cheat_any_fruit, port_cheat_boo_fruit);
 }
 
 // Before the game's constructors and main(): the log, the clocks, env.txt and
