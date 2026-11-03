@@ -1475,3 +1475,10 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   (electric(), spread()) read the goop map in memory, which the Vita never
   updates (no write-back): now through GXPC_GoopTexel (decomp patch
   zzzzzzzz-vita-A5), like isPolluted and cleaned.
+- Hotel test (086fc3c): sparks fixed. Waits for the GPU 0, for the GL
+  thread 30-40 ms a frame; 16-19 fps at 87%, 12-15 at 100% (AUTO went back
+  up: the swap was quiet). The GPU's limit shows as the GL thread's waits
+  there. AUTO now counts the waits for the GL thread too, and checks a step
+  down taken for them: unless the fps rose 5% two readings (4 s) later it
+  is undone and they are ignored for 60 s. Quiet (for a step up): swap
+  < 0.5 ms and GL waits < 2 ms.

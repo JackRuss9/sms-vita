@@ -683,6 +683,15 @@ int autores_thread(SceSize, void*)
 	uint64_t lastChange = 0, lastUp = 0, quietSince = 0, cooldown = 15000000;
 	uint64_t winSwap = 0, lastSwap = 0;
 	uint32_t winFrames = 0, lastFrames = 0;
+	// The waits for the GL thread (DRAW THREAD): the GPU's limit shows there
+	// too (Hotel Delfino: ~35 ms a frame there, none in the swap, 12-15 fps at
+	// 100% and 16-19 at 87%), but so does a GL thread busy on the CPU, where a
+	// lower resolution does nothing. A step down taken for them is checked:
+	// unless the frame rate rose, it is undone and they are not used for 60 s.
+	double winGl = 0, lastGl = GXPC_GlThreadWaitSeconds();
+	int probe = 0;           // readings left before a step down for the GL waits is checked
+	double probeFps = 0;     // the frame rate before it
+	uint64_t glBlockedUntil = 0;
 	for (;;) {
 		sceKernelDelayThread(500 * 1000);
 		const bool on = sms_vita_autores != 0;
@@ -691,14 +700,19 @@ int autores_thread(SceSize, void*)
 		// the swap's waits and the other waits for the GPU (pixel counts:
 		// Hotel Delfino's electric goop waited there, not in the swap)
 		const uint64_t swap = g_swapTotal.load(std::memory_order_relaxed) + uint64_t(GXPC_GpuWaitSeconds() * 1e6);
+		const double gl = GXPC_GlThreadWaitSeconds();
 		winSwap += swap - lastSwap;
 		winFrames += frames - lastFrames;
+		winGl += gl - lastGl;
 		lastSwap = swap;
 		lastFrames = frames;
+		lastGl = gl;
 		if (!on) {
 			was = false;
 			step = 0;
 			winSwap = winFrames = 0;
+			winGl = 0;
+			probe = 0;
 			slices = 0;
 			continue;
 		}
@@ -709,6 +723,8 @@ int autores_thread(SceSize, void*)
 			cooldown = 15000000;
 			quietSince = now;
 			winSwap = winFrames = 0;
+			winGl = 0;
+			probe = 0;
 			slices = 0;
 			continue;
 		}
@@ -717,14 +733,32 @@ int autores_thread(SceSize, void*)
 		slices = 0;
 		const uint32_t nf = winFrames;
 		const double swapMs = nf ? winSwap / 1000.0 / nf : 0;
+		const double glMs = nf ? winGl * 1000.0 / nf : 0;
+		const double fps = nf / 2.0;
 		winSwap = winFrames = 0;
+		winGl = 0;
 		if (nf < 8) {  // loading, paused: no reading
 			quietSince = now;
+			probe = 0;
 			continue;
 		}
-		if (swapMs >= 0.5)
+		if (probe && --probe == 0 && fps < probeFps * 1.05 && step > 0) {
+			// the step down for the GL thread's waits gained nothing: undone
+			step--;
+			glBlockedUntil = now + 60000000;
+			lastChange = now;
 			quietSince = now;
-		down = swapMs > 4.0 ? down + 1 : 0;
+			down = 0;
+			GXPC_SetScale(kSteps[step] / 100.0f);
+			fprintf(stderr, "[vita] auto resolution: %d%% (the step down gained nothing: %.1f -> %.1f fps)\n",
+			        kSteps[step], probeFps, fps);
+			continue;
+		}
+		const bool glCounts = now >= glBlockedUntil;
+		const double waitMs = swapMs + (glCounts ? glMs : 0);
+		if (swapMs >= 0.5 || (glCounts && glMs >= 2.0))  // quiet: (almost) no waits
+			quietSince = now;
+		down = waitMs > 4.0 ? down + 1 : 0;
 		if (lastUp && now - lastUp > 30000000) {
 			cooldown = 15000000;  // the last step up held
 			lastUp = 0;
@@ -743,13 +777,20 @@ int autores_thread(SceSize, void*)
 		}
 		if (to < step)
 			lastUp = now;
+		if (to > step && swapMs <= 4.0) {  // down for the GL thread's waits: checked two readings later
+			probe = 2;
+			probeFps = fps;
+		} else {
+			probe = 0;
+		}
 		step = to;
 		down = 0;
 		lastChange = now;
 		quietSince = now;
 		GXPC_SetScale(kSteps[step] / 100.0f);
-		fprintf(stderr, "[vita] auto resolution: %d%% (waits in the swap %.1f ms a frame; next step up after %.0f s quiet)\n",
-		        kSteps[step], swapMs, cooldown / 1e6);
+		fprintf(stderr, "[vita] auto resolution: %d%% (waits a frame: in the swap and for the GPU %.1f ms, for the GL thread %.1f ms; "
+		        "next step up after %.0f s quiet)\n",
+		        kSteps[step], swapMs, glMs, cooldown / 1e6);
 	}
 	return 0;
 }
