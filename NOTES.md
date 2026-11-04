@@ -1528,3 +1528,11 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   maths and reads the depth with tex2D<float4> (a 32-bit float); if the
   compiler refuses that, the old program. The log says which
   ("EFB copy program: 32-bit / half precision depth reads").
+- Freeze (build 1e344721, Delfino Plaza as the Gatekeeper appears, after
+  ~2300 texture uploads): no frames, sound alive; the boot thread running
+  (~94% of the time) and handing over ~440 times a second to the priority-2
+  thread, which went straight back to waiting: a loop waiting for
+  something that never came. The symbols sent were of another build, so
+  the addresses could not be read. The hang report now also lists the
+  running thread's return addresses from where it last switched out (a
+  loop that yields keeps its callers' frames there).
