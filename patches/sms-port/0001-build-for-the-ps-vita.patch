@@ -3744,10 +3744,10 @@ index 0568a7f..3935aa2 100644
  GXVerifyCallback GXSetVerifyCallback(GXVerifyCallback cb) { return cb; }
 diff --git a/platform/gx/src/gx_dualcore.cpp b/platform/gx/src/gx_dualcore.cpp
 new file mode 100644
-index 0000000..6c09d7c
+index 0000000..3fd3743
 --- /dev/null
 +++ b/platform/gx/src/gx_dualcore.cpp
-@@ -0,0 +1,387 @@
+@@ -0,0 +1,402 @@
 +// Dual core: the game's thread records GX, a render thread runs it.
 +//
 +// Without it the game's thread does everything: the game, then decoding its
@@ -3774,6 +3774,7 @@ index 0000000..6c09d7c
 +#include "gx_glthread.h"
 +#include "sms_gx/gx_pc.h"
 +
++#include <stdio.h>
 +#include <stdlib.h>
 +#include <string.h>
 +
@@ -4116,6 +4117,20 @@ index 0000000..6c09d7c
 +}  // namespace gx
 +
 +extern "C" void GXPC_Sync(void) { gx::dcSync(); }
++// The hang report (vita_perf.cpp): the render thread's queue and the GL
++// thread's state, read without locks (a stuck thread may hold them).
++extern "C" void GXPC_DumpHangState(void (*out)(const char*)) {
++#ifdef __vita__
++    char line[256];
++    snprintf(line, sizeof line, "[gx] render thread %d: %s; chunks in %llu, done %llu; frames in %llu, done %llu\n",
++             gx::s_renderTid.load(), gx::s_busy ? "running a chunk" : "idle", (unsigned long long)gx::s_chunksIn,
++             (unsigned long long)gx::s_chunksDone, (unsigned long long)gx::s_framesIn,
++             (unsigned long long)gx::s_framesDone);
++    out(line);
++#endif
++    gx::glt::dumpHangState(out);
++}
++
 +// Frame overlap (sms-vita's menu): THPPlayerDrawDone, at the end of every
 +// frame, skips its wait for the render thread (decomp-patches
 +// zzzzzzzz-vita-92), so the game computes its next frame while this one is
@@ -5527,10 +5542,13 @@ index 2f9d083..74e6282 100644
      for (int i = 0; i < 16; i++) g.arrayBigEndian[i] = s_defaultArrayBE;
      g_arrayGen++;
 diff --git a/platform/gx/src/gx_glthread.cpp b/platform/gx/src/gx_glthread.cpp
-index 393b8f9..d484dc9 100644
+index 393b8f9..52e22f0 100644
 --- a/platform/gx/src/gx_glthread.cpp
 +++ b/platform/gx/src/gx_glthread.cpp
-@@ -3,6 +3,9 @@
+@@ -1,8 +1,12 @@
+ // The GL thread and its command queue (see gx_glthread.h).
++#include <stdio.h>
+ #include "gx_glthread.h"
  #include "gx_internal.h"
  
  #include <stdlib.h>
@@ -5540,7 +5558,7 @@ index 393b8f9..d484dc9 100644
  #include <chrono>
  #include <condition_variable>
  #include <mutex>
-@@ -35,8 +38,45 @@ std::atomic<uint64_t> s_published{0};  // the commands before this are complete
+@@ -35,8 +39,45 @@ std::atomic<uint64_t> s_published{0};  // the commands before this are complete
  std::atomic<uint64_t> s_tail{0};       // consumer: bytes done (the space before is free)
  std::atomic<bool> s_running{false};
  std::atomic<bool> s_quit{false};
@@ -5586,18 +5604,22 @@ index 393b8f9..d484dc9 100644
  
  // Sleeping: the GL thread sleeps as soon as it runs out of commands, and the
  // game's thread wakes it once commands worth kWakeBytes have collected, or at
-@@ -44,8 +84,8 @@ std::thread* s_thread = nullptr;
+@@ -44,8 +85,12 @@ std::thread* s_thread = nullptr;
  // keeping it spinning. The game's thread spins for a moment before it blocks.
  const uint64_t kWakeBytes = 32u << 10;
  uint64_t s_wokenAt = 0;  // producer: s_head when the GL thread was last woken
 -std::mutex s_mtx;
 -std::condition_variable s_glCv, s_mainCv;
++// For the hang report (GXPC_DumpHangState): the command the GL thread is
++// running (0: none), and what a thread waiting for it waits for.
++std::atomic<uintptr_t> s_runningFn{0};
++std::atomic<int> s_waitKind{0}, s_waitTid{0};
 +Mutex s_mtx;
 +Cond s_glCv, s_mainCv;
  std::atomic<bool> s_glSleeping{false}, s_mainSleeping{false};
  
  inline void relax() {
-@@ -59,14 +99,14 @@ inline void relax() {
+@@ -59,14 +104,14 @@ inline void relax() {
  void wakeGl() {
      s_wokenAt = s_head;
      if (s_glSleeping.load()) {
@@ -5614,7 +5636,26 @@ index 393b8f9..d484dc9 100644
          s_mainCv.notify_all();
      }
  }
-@@ -94,14 +134,25 @@ template <class C> void mainWait(const C& cond) {
+@@ -76,8 +121,17 @@ void wakeMain() {
+ // (dispatch_sync) after the window changed size.
+ double s_waited = 0;  // seconds the game's threads waited for the GL thread
+ 
+-template <class C> void mainWait(const C& cond) {
++template <class C> void mainWait(const C& cond, int kind = 0) {
+     if (cond()) return;
++    struct Mark {
++        Mark(int k) {
++            s_waitKind.store(k, std::memory_order_relaxed);
++#ifdef __vita__
++            s_waitTid.store(sceKernelGetThreadId(), std::memory_order_relaxed);
++#endif
++        }
++        ~Mark() { s_waitKind.store(0, std::memory_order_relaxed); }
++    } mark{kind};
+     const double t0 = monoSeconds();
+     struct Timed {
+         double t0;
+@@ -94,14 +148,25 @@ template <class C> void mainWait(const C& cond) {
          return;
      }
  #endif
@@ -5641,7 +5682,7 @@ index 393b8f9..d484dc9 100644
      bind(arg);
      signalFlag(*ready);
      uint64_t tail = s_tail.load();
-@@ -115,7 +166,7 @@ void threadMain(void (*bind)(void*), void* arg, std::atomic<int>* ready) {
+@@ -115,7 +180,7 @@ void threadMain(void (*bind)(void*), void* arg, std::atomic<int>* ready) {
                  more = s_published.load(std::memory_order_acquire) != tail;
              }
              if (!more) {
@@ -5650,7 +5691,47 @@ index 393b8f9..d484dc9 100644
                  s_glSleeping.store(true);
                  while (s_published.load(std::memory_order_acquire) == tail && !s_quit.load())
                      s_glCv.wait_for(l, std::chrono::milliseconds(2));
-@@ -202,7 +253,27 @@ bool start(void (*bind)(void*), void* arg) {
+@@ -125,7 +190,11 @@ void threadMain(void (*bind)(void*), void* arg, std::atomic<int>* ready) {
+         }
+         while (tail != pub) {
+             Header* h = reinterpret_cast<Header*>(s_ring + tail % kRing);
+-            if (h->fn) h->fn(reinterpret_cast<uint8_t*>(h) + 16);
++            if (h->fn) {
++                s_runningFn.store(reinterpret_cast<uintptr_t>(h->fn), std::memory_order_relaxed);
++                h->fn(reinterpret_cast<uint8_t*>(h) + 16);
++                s_runningFn.store(0, std::memory_order_relaxed);
++            }
+             tail += h->size;
+             s_tail.store(tail, std::memory_order_release);
+         }
+@@ -158,7 +227,7 @@ void* reserve(Thunk fn, size_t bytes) {
+     if (total > kRing / 2) fatal("GL thread: a %zu-byte command does not fit its queue", bytes);
+     size_t at = size_t(s_head % kRing);
+     const size_t pad = at + total > kRing ? kRing - at : 0;  // the command does not fit before the end: wrap
+-    mainWait([&] { return s_head + pad + total - s_tail.load(std::memory_order_acquire) <= kRing; });
++    mainWait([&] { return s_head + pad + total - s_tail.load(std::memory_order_acquire) <= kRing; }, 1);
+     if (pad) {
+         Header* w = reinterpret_cast<Header*>(s_ring + at);
+         w->fn = nullptr;
+@@ -180,7 +249,7 @@ void publish() {
+ }
+ 
+ void waitFlag(const std::atomic<int>& done) {
+-    mainWait([&] { return done.load(std::memory_order_acquire) != 0; });
++    mainWait([&] { return done.load(std::memory_order_acquire) != 0; }, 2);
+ }
+ 
+ void signalFlag(std::atomic<int>& done) {
+@@ -191,7 +260,7 @@ void signalFlag(std::atomic<int>& done) {
+ void finish() {
+     if (!s_running.load() || t_onGl) return;
+     const uint64_t upto = s_head;
+-    mainWait([&] { return s_tail.load(std::memory_order_acquire) >= upto; });
++    mainWait([&] { return s_tail.load(std::memory_order_acquire) >= upto; }, 3);
+ }
+ 
+ bool start(void (*bind)(void*), void* arg) {
+@@ -202,7 +271,27 @@ bool start(void (*bind)(void*), void* arg) {
      }
      s_quit.store(false);
      std::atomic<int> ready(0);
@@ -5678,7 +5759,7 @@ index 393b8f9..d484dc9 100644
      // until the GL thread runs, this thread still counts as the GL thread (the
      // wait runs macOS's main run loop: SDL may make the GL thread's
      // MakeCurrent call into it)
-@@ -224,9 +295,14 @@ void stop() {
+@@ -224,11 +313,37 @@ void stop() {
      finish();
      s_quit.store(true);
      wakeGl();
@@ -5692,6 +5773,41 @@ index 393b8f9..d484dc9 100644
 +#endif
      s_running.store(false);
  }
+ 
++
++// The hang report (vita_perf.cpp, after 10 s without a frame): where the GL
++// thread is, and who waits for it.
++void dumpHangState(void (*out)(const char*)) {
++    static const char* const kinds[] = {"nothing", "queue space", "an answer", "the queue to empty"};
++    char line[256];
++    const int k = s_waitKind.load();
++    snprintf(line, sizeof line,
++             "[gx] GL thread %d: %s, running command %p%s; queued %llu bytes (head %llu, published %llu, done %llu); "
++             "waiting for it: thread %d, for %s\n",
++#ifdef __vita__
++             s_glThreadId.load(),
++#else
++             0,
++#endif
++             s_running.load() ? "on" : "off", (void*)s_runningFn.load(), s_glSleeping.load() ? " (asleep)" : "",
++             (unsigned long long)(s_published.load() - s_tail.load()), (unsigned long long)s_head,
++             (unsigned long long)s_published.load(), (unsigned long long)s_tail.load(), k ? s_waitTid.load() : 0,
++             kinds[k >= 0 && k < 4 ? k : 0]);
++    out(line);
++}
+ }  // namespace glt
+ }  // namespace gx
+diff --git a/platform/gx/src/gx_glthread.h b/platform/gx/src/gx_glthread.h
+index f14c136..e0f3845 100644
+--- a/platform/gx/src/gx_glthread.h
++++ b/platform/gx/src/gx_glthread.h
+@@ -104,6 +104,7 @@ template <class F> void postData(const void* data, size_t n, const F& f) {
+ // Installs the proxies over the loaded GL entry points (gl_loader.cpp).
+ void installProxies();
+ 
++void dumpHangState(void (*out)(const char*));  // the hang report
+ }  // namespace glt
+ }  // namespace gx
  
 diff --git a/platform/gx/src/gx_internal.h b/platform/gx/src/gx_internal.h
 index 2c62b5e..c99ebf2 100644

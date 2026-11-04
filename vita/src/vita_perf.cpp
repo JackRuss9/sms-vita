@@ -92,6 +92,8 @@ extern "C" float GXPC_GetScale(void);
 extern "C" void GXPC_SetScale(float scale);
 extern "C" double GXPC_GpuWaitSeconds(void);       // sms-port gx_render.cpp
 extern "C" void port_os_dump_threads(unsigned lo, unsigned hi);  // sms-port os_thread.cpp
+extern "C" void GXPC_DumpHangState(void (*out)(const char*));  // sms-port gx_dualcore.cpp
+static void hang_out(const char* s) { fputs(s, stderr); }
 extern "C" double GXPC_GlThreadWaitSeconds(void);  // the same
 extern "C" int sms_vita_autores;        // vita_menu.cpp: RESOLUTION AUTO
 extern "C" int sms_vita_gl_ready(void);  // vita_gl.cpp
@@ -229,6 +231,7 @@ int report_thread(SceSize, void*)
 				fprintf(stderr, "[vita] no frame for %d s: the game's threads (sms_vita_prof_now at 0x%08x)\n", still * 5,
 				        anchor);
 				for (int k = 0; k < 3; k++) {
+					GXPC_DumpHangState(hang_out);
 					port_os_dump_threads(lo, hi);
 					sceKernelDelayThread(100 * 1000);
 				}

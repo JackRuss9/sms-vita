@@ -1536,3 +1536,16 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   the addresses could not be read. The hang report now also lists the
   running thread's return addresses from where it last switched out (a
   loop that yields keeps its callers' frames there).
+- Freeze 2 (6a8f1a9, leaving Ricco Harbor in the closing wipe; freeze 1
+  was in a wipe too, leaving Bianco Hills). Symbols with the load offset
+  (log's sms_vita_prof_now minus the symbol file's: 0x21000 this run,
+  0x9000 the first; the Vita loads the module at different addresses):
+  the game thread is in TApplication::gameLoop -> TSMSFader::draw ->
+  Hx_UpdateWipe -> GXDrawDone -> gx::dcSync, waiting (1 ms slices,
+  yielding) for the render thread to finish its chunks; it never does.
+  The audio thread just waits for the DSP, as usual. The render thread
+  shows 0% busy, but its time is only counted when a chunk ends: it is
+  most likely stuck inside one (waiting for the GL thread, which may be
+  waiting for the GPU). The hang report now adds the render thread's
+  queue (chunks in/done, running or idle) and the GL thread's state (the
+  command it is running, queue position, who waits for it and for what).
