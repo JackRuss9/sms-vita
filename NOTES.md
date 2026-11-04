@@ -1559,3 +1559,14 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   write-back's glReadPixels, fence and query waits, vglSwapBuffers, the
   frame's prefetches) and the copy's size, and the log says once if the
   GL thread ever waits for its own queue (which can never end).
+- Freeze 4 (6ba3a6f): the GL thread was at "pixel count: wait for a
+  query" (a 640x448 copy to the screen), for good. Cause, in our vitaGL
+  patch 0008 (sms_wait_query): a query ended while no scene was open
+  (right after a swap, before anything is drawn) gets sync = fence + 1;
+  waiting for it, scene_reset() opens a scene but ends none (needs_end_
+  scene is false after a swap), so the fence never reaches sync and the
+  loop spins forever. The wipes leave the pixel count running (cleared,
+  never read): a query per copy piles up, and at 32 pixMetricPause waits
+  for them all; one from that gap froze the game. vitaGL patch 0012: if no
+  scene was ended, the query waits for the scenes already ended (its
+  samples can only be there).

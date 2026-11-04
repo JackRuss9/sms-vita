@@ -1,0 +1,29 @@
+From cbce871ce1834d6905d13307fd174365d1187de8 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 4 Nov 2026 21:47:32 +0100
+Subject: [PATCH] 0012
+
+---
+ source/buffers.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/source/buffers.c b/source/buffers.c
+index 1c817be..c7752ef 100644
+--- a/source/buffers.c
++++ b/source/buffers.c
+@@ -185,6 +185,12 @@ static void sms_wait_query(query *q) {
+ 	if (q->sync > query_fence.value) {
+ 		dirty_query = GL_TRUE;
+ 		scene_reset();
++		// No scene was open (right after a swap, before anything was drawn):
++		// none was ended, and none will be while this waits. The query ended
++		// outside any scene, so its samples are in scenes already ended: wait
++		// for those (waiting for the next one never ended: the game froze).
++		if (q->sync > query_fence.value)
++			q->sync = query_fence.value;
+ 	}
+ 	while (q->sync > *(volatile uint32_t *)query_fence.address)
+ 		sceKernelDelayThread(50);
+-- 
+2.43.0
+
