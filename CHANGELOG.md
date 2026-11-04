@@ -61,6 +61,9 @@ published: a build contains the compiled game code.
   Bowser Jr.'s boat float on it at the right height.
 - **Smoother sound**: much less music stutter (the sound now gets its turns
   during graphics calls and object updates, as on the GameCube).
+- **No more freezes when leaving a level**: the picture could stop during
+  the closing transition (with the music still playing), waiting forever
+  for a GPU pixel count.
 - **No GPU crashes** in busy places (the grass area, Noki Bay): larger GPU
   buffers by default.
 - Fixed: a crash on getting FLUDD, a crash on saving a state, a hang when
