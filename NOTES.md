@@ -1549,3 +1549,13 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   waiting for the GPU). The hang report now adds the render thread's
   queue (chunks in/done, running or idle) and the GL thread's state (the
   command it is running, queue position, who waits for it and for what).
+- Freeze 3 (1fedfab, leaving a level again): the render thread is in a
+  chunk, waiting for the GL thread "for an answer" (the frame-end flag:
+  at most one frame ahead); the GL thread is inside a queued
+  executeCopy (callThunk<executeCopy::lambda>), the same command for 15 s,
+  with 785 KiB queued behind it. So the GL thread is stuck in the copy or
+  present path. Not a resolution change (none near any freeze). The hang
+  report now names the last place reached there (copyEfb's steps, the
+  write-back's glReadPixels, fence and query waits, vglSwapBuffers, the
+  frame's prefetches) and the copy's size, and the log says once if the
+  GL thread ever waits for its own queue (which can never end).

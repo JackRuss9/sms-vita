@@ -18,6 +18,8 @@
 // SMS_VITA_NULL_GL=1 (env.txt) uses the null renderer (null_gl.cpp) instead:
 // nothing is drawn, for measuring the CPU alone.
 #include <vitaGL.h>
+#include <atomic>
+namespace gx { extern std::atomic<const char*> g_hangSpot; }  // sms-port gx_render.cpp (the hang report)
 #include <psp2/gxm.h>
 #include <psp2/io/stat.h>
 #include <psp2/kernel/processmgr.h>
@@ -684,7 +686,9 @@ extern "C" void sms_vita_gl_swap(void)
 	drawFps();
 	sms_vita_menu_draw();
 	const unsigned long long t0 = sms_vita_prof_now();
+	gx::g_hangSpot.store("present: vglSwapBuffers", std::memory_order_relaxed);
 	vglSwapBuffers(GL_FALSE);
+	gx::g_hangSpot.store("present: after the swap", std::memory_order_relaxed);
 	// the menu's DIRECT DRAW, applied between frames (on the drawing thread)
 	static int direct = -1;
 	if (direct != sms_vita_direct_draw) {
