@@ -1570,3 +1570,9 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   for them all; one from that gap froze the game. vitaGL patch 0012: if no
   scene was ended, the query waits for the scenes already ended (its
   samples can only be there).
+- Logs lost on hard freezes (the PS button cannot leave the game; the
+  Vita is switched off): sms.log is written unbuffered, but the memory
+  card records a file's size only when it is closed. The perf thread now
+  closes and reopens it (freopen) every 5 s and after each hang report,
+  and runs at priority 70 (above the game's threads) so it still reports
+  when they spin.

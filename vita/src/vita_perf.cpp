@@ -94,6 +94,20 @@ extern "C" double GXPC_GpuWaitSeconds(void);       // sms-port gx_render.cpp
 extern "C" void port_os_dump_threads(unsigned lo, unsigned hi);  // sms-port os_thread.cpp
 extern "C" void GXPC_DumpHangState(void (*out)(const char*));  // sms-port gx_dualcore.cpp
 static void hang_out(const char* s) { fputs(s, stderr); }
+// The log on the memory card: written unbuffered, but the file's new size is
+// only recorded when it is closed. If the Vita has to be switched off (a
+// freeze that the PS button cannot leave), everything since it was opened is
+// lost. So the report closes and reopens it every 5 s, and after a hang
+// report: at worst the last 5 s are lost.
+static void commit_log(void)
+{
+	fflush(stdout);
+	fflush(stderr);
+	if (freopen("ux0:data/sms/sms.log", "a", stderr))
+		setvbuf(stderr, NULL, _IONBF, 0);
+	if (freopen("ux0:data/sms/sms.log", "a", stdout))
+		setvbuf(stdout, NULL, _IONBF, 0);
+}
 extern "C" double GXPC_GlThreadWaitSeconds(void);  // the same
 extern "C" int sms_vita_autores;        // vita_menu.cpp: RESOLUTION AUTO
 extern "C" int sms_vita_gl_ready(void);  // vita_gl.cpp
@@ -233,6 +247,7 @@ int report_thread(SceSize, void*)
 				for (int k = 0; k < 3; k++) {
 					GXPC_DumpHangState(hang_out);
 					port_os_dump_threads(lo, hi);
+					commit_log();
 					sceKernelDelayThread(100 * 1000);
 				}
 			}
@@ -518,6 +533,7 @@ int report_thread(SceSize, void*)
 			}
 		}
 		last = now;
+		commit_log();
 		lastFrames = frames;
 	}
 	return 0;
@@ -817,7 +833,9 @@ int autores_thread(SceSize, void*)
 __attribute__((constructor(102))) static void start_report(void)
 {
 	register_thread(sceKernelGetThreadId(), "Main");
-	const SceUID th = sceKernelCreateThread("sms_perf", report_thread, 0x10000100, 0x4000, 0, 0, NULL);
+	// (priority 70, above the game's threads, the mixer's 65 aside: it must still
+	// run when they spin, to write the hang report)
+	const SceUID th = sceKernelCreateThread("sms_perf", report_thread, 70, 0x4000, 0, 0, NULL);
 	if (th >= 0)
 		sceKernelStartThread(th, 0, NULL);
 	const SceUID ar = sceKernelCreateThread("sms_autores", autores_thread, 0x10000100, 0x2000, 0, 0, NULL);
