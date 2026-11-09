@@ -19,7 +19,8 @@
 extern "C" int port_cheat_god_mode, port_cheat_infinite_fludd, port_cheat_infinite_lives, port_cheat_moon_jump,
 	port_cheat_jump_height, port_cheat_infinite_air, port_cheat_coins_99, port_cheat_freeze_timer,
 	port_cheat_grab_durian, port_cheat_all_nozzles, port_cheat_air_fludd, port_cheat_yoshi_juice,
-	port_cheat_yoshi_flutter, port_cheat_invincible, port_cheat_strong_melons, port_cheat_any_fruit, port_cheat_boo_fruit, port_cheat_water_seals;
+	port_cheat_yoshi_flutter, port_cheat_invincible, port_cheat_strong_melons, port_cheat_any_fruit, port_cheat_boo_fruit, port_cheat_water_seals,
+	port_cheat_coaster_laps;
 extern "C" int sms_vita_show_fps;
 extern "C" int sms_vita_show_res;  // vita_gl.cpp
 extern "C" void GXPC_SetScale(float scale);  // sms-port gx_render.cpp
@@ -79,7 +80,7 @@ namespace {
 
 const char* const kFile = "ux0:data/sms/cheats.txt";
 
-enum Shown { ON_OFF, TIMES, PERCENT, OFF_ON_HALF, ASPECT, NUMBER };
+enum Shown { ON_OFF, TIMES, PERCENT, OFF_ON_HALF, ASPECT, NUMBER, LAPS };
 struct Item {
 	const char* key;   // in cheats.txt
 	const char* label;
@@ -112,6 +113,7 @@ void leanRecChanged(int on) { GXPC_SetLeanRecords(on); }
 void sameStateChanged(int on) { GXPC_SetSameStateSkip(on); }
 const int kOnOff[] = {0, 1};
 const int kHeights[] = {1, 2, 4, 6};
+const int kLaps[] = {2, 4, 8, 0};  // COASTER LAPS: 0 no end
 const int kScales[] = {100, 87, 75, 62, 50, 0};  // 0: AUTO
 const int kFastShading[] = {1, 0, 2};  // the first of each list is the default
 const int kOnFirst[] = {1, 0};
@@ -138,6 +140,7 @@ const Item kCheats[] = {
 	{"any_fruit", "ANY FRUIT HATCHES YOSHI", &port_cheat_any_fruit, kOnOff, 2, ON_OFF, nullptr},
 	{"boo_fruit", "KING BOO ALWAYS FRUIT", &port_cheat_boo_fruit, kOnOff, 2, ON_OFF, nullptr},
 	{"water_seals", "WATER DISSOLVES SEALS", &port_cheat_water_seals, kOnOff, 2, ON_OFF, nullptr},
+	{"coaster_laps", "COASTER LAPS (PINNA)", &port_cheat_coaster_laps, kLaps, 4, LAPS, nullptr},
 	{"moon_jump", "MOON JUMP (HOLD CROSS)", &port_cheat_moon_jump, kOnOff, 2, ON_OFF, nullptr},
 	{"jump_height", "JUMP HEIGHT", &port_cheat_jump_height, kHeights, 4, TIMES, nullptr},
 };
@@ -515,7 +518,7 @@ extern "C" void sms_vita_menu_draw(void)
 			}
 			color(1.0f, 1.0f, 1.0f);
 			text(x0 + pad, y, it.label);
-			char v[8];
+			char v[12];
 			if (it.shown == ON_OFF)
 				snprintf(v, sizeof v, "%s", *it.value ? "ON" : "OFF");
 			else if (it.shown == OFF_ON_HALF)
@@ -523,6 +526,10 @@ extern "C" void sms_vita_menu_draw(void)
 			else if (it.shown == ASPECT)
 				snprintf(v, sizeof v, "%s", *it.value ? "16:9" : "4:3");
 			else if (it.shown == NUMBER)
+				snprintf(v, sizeof v, "%d", *it.value);
+			else if (it.shown == LAPS && *it.value == 0)
+				snprintf(v, sizeof v, "NO END");
+			else if (it.shown == LAPS)
 				snprintf(v, sizeof v, "%d", *it.value);
 			else if (it.shown == PERCENT && it.value == &sms_vita_scale_pct && *it.value == 0)
 				snprintf(v, sizeof v, "AUTO");

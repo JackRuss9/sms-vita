@@ -1576,3 +1576,18 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   closes and reopens it (freopen) every 5 s and after each hang report,
   and runs at priority 70 (above the game's threads) so it still reports
   when they spin.
+- Test (1370499): three GPU crashes in quiet places (Gelato, the Casino,
+  Pianta Village; 60-180k vertices a frame, so not the buffers), none of
+  them before the depth copies. Suspect: the EFB copy program (since
+  1e344721 compiled without fast maths, so its branches may be flattened)
+  reads u_depth on unit 1 in colour copies too, and on the Vita unit 1 then
+  held s_efbDepth = 0 (no depth texture), i.e. whatever was bound there
+  before: possibly a texture since freed, or the depth alias of an EFB
+  since remade. Colour copies now bind a 1x1 texture on unit 1.
+- COASTER LAPS cheat (decomp patch zzzzzzzz-vita-A7, cheat menu: 2, 4, 8,
+  NO END): Pinna Park's coaster ride ends on the stage clock
+  (CPolarSubCamera::drawJetCoasterBalloonMessage_, gpMarDirector->unk58:
+  messages at 0x3C, 0x1DB, 0x1D4C, 0x3A98; lost at 0x57E4); the frames
+  after the start's two are scaled by laps/2, or never reached.
+- Pinna Park (sms_5): 20-30 fps mostly, at 62% (AUTO's step back up waits
+  240 s after the last ones were undone).
