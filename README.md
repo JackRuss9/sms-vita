@@ -95,7 +95,7 @@ puts him there. Your memory card saves are not affected by states.
 
 ## Cheat menu (D-pad Left + Circle)
 
-All cheats are off by default and can be switched on and off at any time.
+All cheats are off by default (COASTER LAPS: 2) and can be switched on and off at any time.
 
 | Cheat | What it does |
 | --- | --- |
@@ -115,6 +115,7 @@ All cheats are off by default and can be switched on and off at any time.
 | ANY FRUIT HATCHES YOSHI | Yoshi's egg accepts any fruit, not just the one in its thought bubble. |
 | KING BOO ALWAYS FRUIT | King Boo's slot machine always lands on fruit. |
 | WATER DISSOLVES SEALS | FLUDD's plain water melts the juice seals that normally only Yoshi can dissolve. |
+| COASTER LAPS (PINNA) | Pinna Park's roller coaster ride (the balloons): 2 laps (the game's), 4, 8 or NO END. Bursting every balloon still wins. |
 | MOON JUMP (HOLD CROSS) | Hold Cross in the air to keep rising. |
 | JUMP HEIGHT | Jumps x1 (normal), x2, x4 or x6 as high. |
 

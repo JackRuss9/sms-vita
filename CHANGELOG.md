@@ -25,7 +25,7 @@ published: a build contains the compiled game code.
 - **Save states** that work everywhere: D-pad Up + R saves, Down + L loads
   the latest, and Up + R in the pause menu opens a list of every state (with
   pictures) to load any of them.
-- **Cheat menu** (D-pad Left + Circle) with 18 cheats, all working.
+- **Cheat menu** (D-pad Left + Circle) with 19 cheats, all working.
 - **Settings menu** (D-pad Right + Square) with every option in the game:
   no file has to be edited by hand. Grey shows a default, green a change,
   and RESET TO DEFAULTS puts everything back.
@@ -64,6 +64,11 @@ published: a build contains the compiled game code.
 - **No more freezes when leaving a level**: the picture could stop during
   the closing transition (with the music still playing), waiting forever
   for a GPU pixel count.
+- **No GPU crashes in quiet places** (Gelato, the Casino, Pianta Village):
+  colour screen copies no longer read a texture slot left pointing at
+  freed memory.
+- **The log survives a hard freeze**: it is saved every 5 seconds, so a
+  freeze that needs the Vita switched off can still be reported.
 - **No GPU crashes** in busy places (the grass area, Noki Bay): larger GPU
   buffers by default.
 - Fixed: a crash on getting FLUDD, a crash on saving a state, a hang when
@@ -74,7 +79,8 @@ published: a build contains the compiled game code.
 GOD MODE, INFINITE HEALTH, INFINITE WATER, INFINITE LIVES, INFINITE AIR,
 99 COINS, FREEZE TIMERS, ALL NOZZLES, FLUDD IN AIR, GRAB DURIANS, INFINITE
 YOSHI JUICE, INFINITE YOSHI FLUTTER, UNBREAKABLE WATERMELONS, ANY FRUIT
-HATCHES YOSHI, KING BOO ALWAYS FRUIT, WATER DISSOLVES SEALS, MOON JUMP and
+HATCHES YOSHI, KING BOO ALWAYS FRUIT, WATER DISSOLVES SEALS, COASTER LAPS
+(2, 4, 8 or no end), MOON JUMP and
 JUMP HEIGHT (x1, x2, x4, x6). The [README](README.md#cheat-menu-d-pad-left--circle)
 explains each one.
 
