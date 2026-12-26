@@ -95,7 +95,7 @@ puts him there. Your memory card saves are not affected by states.
 
 ## Cheat menu (D-pad Left + Circle)
 
-All cheats are off by default (COASTER LAPS: 2) and can be switched on and off at any time.
+All cheats are off by default (COASTER LAPS: 3, the game's own) and can be switched on and off at any time.
 
 | Cheat | What it does |
 | --- | --- |
@@ -115,7 +115,7 @@ All cheats are off by default (COASTER LAPS: 2) and can be switched on and off a
 | ANY FRUIT HATCHES YOSHI | Yoshi's egg accepts any fruit, not just the one in its thought bubble. |
 | KING BOO ALWAYS FRUIT | King Boo's slot machine always lands on fruit. |
 | WATER DISSOLVES SEALS | FLUDD's plain water melts the juice seals that normally only Yoshi can dissolve. |
-| COASTER LAPS (PINNA) | Pinna Park's roller coaster ride (the balloons): 2 laps (the game's), 4, 8 or NO END. Bursting every balloon still wins. |
+| COASTER LAPS (PINNA) | Pinna Park's roller coaster ride (the balloons): 3 laps (the game's), 4, 8 or NO END. Bursting every balloon still wins. |
 | MOON JUMP (HOLD CROSS) | Hold Cross in the air to keep rising. |
 | JUMP HEIGHT | Jumps x1 (normal), x2, x4 or x6 as high. |
 
@@ -126,6 +126,7 @@ Settings marked *(next start)* take effect when the game is started again; the o
 | Setting | Default | What it does, and why that default |
 | --- | --- | --- |
 | SHOW FPS | OFF | The frames per second in the top-left corner. Off to keep the screen clean. |
+| SHOW RESOLUTION | OFF | The current internal resolution next to the FPS (useful with AUTO). Off to keep the screen clean. |
 | RESOLUTION | AUTO | How many pixels the game draws: 100%, 87%, 75%, 62%, 50% of the GameCube's resolution, or AUTO. AUTO watches whether the GPU (the graphics chip) is what slows a scene down: if it is, it lowers the resolution a step (down to 62%); when the GPU has been idle for a while, it raises it again. Fewer pixels only help where the GPU is the limit, so AUTO keeps the sharpest picture that does not cost frames. |
 | SCREEN *(next start)* | 16:9 | Widescreen (the game is drawn wider, not stretched) or the original 4:3. 4:3 draws less and is ~15% faster, but the Vita's screen is 16:9. |
 | ADVANCED SETTINGS | | Opens the settings below. Circle goes back. |
@@ -166,7 +167,6 @@ order, as in the menu.
 | PACKET REPLAY *(next start)* | OFF | An experiment: model materials drawn again from a recording. It turned out slower in the final build, so it is off. |
 | PERF ZONES *(next start)* | OFF | Detailed timers in `sms.log`, for finding what is slow. They slow the game down themselves. |
 | SAME-STATE DRAWS | ON | A draw that uses exactly the same settings as the one before skips setting them up again. Faster. |
-| SHOW RESOLUTION | OFF | The current internal resolution next to the FPS (useful with AUTO). Off to keep the screen clean. |
 | SKIP EMPTY EMITTERS | ON | Particle emitters that currently have no particles are not drawn. Faster, no visible difference. |
 | SOUND CHECK GAP (US) | 0 | The shortest time between two of those checks (0 to 2000 microseconds). Larger gaps made no difference to speed and the music stuttered at 2000. |
 | SOUND CHECKS IN OBJECTS | ON | The same check also after each object is updated, so long busy frames do not starve the sound. |

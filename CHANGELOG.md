@@ -2,8 +2,11 @@
 
 ## v1.1
 
-- The settings menu has only what most players change (SHOW FPS, RESOLUTION, SCREEN). The rest is in ADVANCED SETTINGS, in
+- The settings menu has only what most players change (SHOW FPS, SHOW RESOLUTION,
+  RESOLUTION, SCREEN). The rest is in ADVANCED SETTINGS, in
   alphabetical order; so are the cheats. Your saved choices are kept.
+- COASTER LAPS: the game's ride has 3 laps, not 2, so the default is 3; and 4 and 8 are now 4 and 8 (they were 6 and 12).
+- The first start writes `cheats.txt` with every setting and cheat at its default.
 
 ## v1.0 (3 November 2026): the first release
 

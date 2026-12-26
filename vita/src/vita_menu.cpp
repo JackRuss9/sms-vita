@@ -114,7 +114,7 @@ void leanRecChanged(int on) { GXPC_SetLeanRecords(on); }
 void sameStateChanged(int on) { GXPC_SetSameStateSkip(on); }
 const int kOnOff[] = {0, 1};
 const int kHeights[] = {1, 2, 4, 6};
-const int kLaps[] = {2, 4, 8, 0};  // COASTER LAPS: 0 no end
+const int kLaps[] = {3, 4, 8, 0};  // COASTER LAPS: 3 the game's, 0 no end
 const int kScales[] = {100, 87, 75, 62, 50, 0};  // 0: AUTO
 const int kFastShading[] = {1, 0, 2};  // the first of each list is the default
 const int kOnFirst[] = {1, 0};
@@ -148,6 +148,7 @@ const Item kCheats[] = {
 const int kWide[] = {1, 0};
 const Item kSettings[] = {
 	{"show_fps", "SHOW FPS", &sms_vita_show_fps, kOnFirst, 2, ON_OFF, nullptr},
+	{"show_res", "SHOW RESOLUTION", &sms_vita_show_res, kOnFirst, 2, ON_OFF, nullptr},
 	{"resolution", "RESOLUTION", &sms_vita_scale_pct, kScales, 6, PERCENT, scaleChanged},
 	{"widescreen", "SCREEN (NEXT START)", &sms_vita_widescreen, kWide, 2, ASPECT, nullptr},
 	{"", "ADVANCED SETTINGS", &g_opens, kOnOff, 2, OPENS, nullptr},
@@ -181,7 +182,6 @@ const Item kAdvanced[] = {
 	{"pkt_replay", "PACKET REPLAY (NEXT START)", &sms_vita_pkt_replay, kOnOff, 2, ON_OFF, nullptr},
 	{"perf_zones", "PERF ZONES (NEXT START)", &sms_vita_zones, kOnOff, 2, ON_OFF, nullptr},
 	{"same_state", "SAME-STATE DRAWS", &sms_vita_same_state, kOnFirst, 2, ON_OFF, sameStateChanged},
-	{"show_res", "SHOW RESOLUTION", &sms_vita_show_res, kOnFirst, 2, ON_OFF, nullptr},
 	{"skip_empty_emitters", "SKIP EMPTY EMITTERS", &sms_vita_skip_empty_emitters, kOnFirst, 2, ON_OFF, nullptr},
 	{"preempt_gap", "SOUND CHECK GAP (US)", &sms_vita_preempt_gap, kPreemptGaps, 5, NUMBER, preemptGapChanged},
 	{"obj_irq", "SOUND CHECKS IN OBJECTS", &sms_vita_obj_irq, kOnFirst, 2, ON_OFF, nullptr},
@@ -458,8 +458,10 @@ extern "C" void sms_vita_menu_load(void)
 		for (int i = 0; m.defaults && i < m.count; i++)
 			m.defaults[i] = *m.items[i].value;
 	FILE* f = fopen(kFile, "r");
-	if (!f)
+	if (!f) {  // the first start: written with everything at its default
+		save();
 		return;
+	}
 	char line[96];
 	int version = 0;  // files from before the versions: 0
 	while (fgets(line, sizeof line, f)) {
