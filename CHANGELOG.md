@@ -1,7 +1,8 @@
 # Changelog
 
-## v1.1
+## v1.1 (December 2026)
 
+- The release has the VPK, so there is no need to build it.
 - The settings menu has only what most players change (SHOW FPS, SHOW RESOLUTION,
   RESOLUTION, SCREEN). The rest is in ADVANCED SETTINGS, in
   alphabetical order; so are the cheats. Your saved choices are kept.

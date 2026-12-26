@@ -2,10 +2,10 @@
 
 A PS Vita build of the [Super Mario Sunshine PC port](https://github.com/chasem-dev/sms-pc-port)
 (a native port of the community decompilation of the game). **No game data is
-included**: you build it yourself and it reads your own disc image (GMSE01,
-North America, Rev 0; `.iso`, `.gcm` or Dolphin `.ciso`).
+included**: it reads your own disc image (GMSE01, North America, Rev 0;
+`.iso`, `.gcm` or Dolphin `.ciso`).
 
-**Status (v1.0): playable from start to finish.** Every level, boss and
+**Status (v1.1): playable from start to finish.** Every level, boss and
 movie has been played through on a real Vita, including the final fight in
 Bowser's bath. With the default settings (RESOLUTION AUTO, 16:9) the game
 runs at **18-30 fps** almost everywhere:
@@ -36,7 +36,8 @@ running), save states, a cheat menu and a settings menu.
 1. **Shader compiler.** The Vita needs `ur0:data/libshacccg.suprx`, the
    system's shader compiler, which homebrew does not ship: install it once with
    [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D).
-2. **Build the VPK** (see [Building](#building)) and install it with VitaShell.
+2. **The VPK.** Download `sms-vita-v1.1.vpk` from the [releases](https://github.com/JackRuss9/sms-vita/releases) and install it
+   with VitaShell, or [build it](#building) yourself.
 3. **Your disc image.** Put your own dump of the game (GMSE01, North America,
    Rev 0) in `ux0:data/sms/` as `.iso`, `.gcm` or `.ciso` (Dolphin's
    compressed format saves space). Any file name works.
@@ -177,6 +178,8 @@ order, as in the menu.
 
 ## Building
 
+Only needed to change something: the [releases](https://github.com/JackRuss9/sms-vita/releases) have the VPK built.
+
 You need a Linux shell (Ubuntu, or WSL on Windows) with
 [VitaSDK](https://vitasdk.org) installed and `VITASDK` set, plus `git`,
 `cmake`, `ninja` and `python3`.
@@ -239,8 +242,8 @@ Nintendo. It contains no game data, art or audio from Super Mario Sunshine:
 the game's code is the community decompilation, which `build.sh` downloads
 with the open-source PC port (the patches here change parts of both), and
 you need your own copy of the game (a disc image you made from a disc you
-own). Please do not share disc images or built `.vpk` files (a build
-contains the compiled game code), and do not ask for them.
+own). The VPK holds the program built from this repository and none of the
+game's files. Please do not share disc images, and do not ask for them.
 
 This repository is under the MIT licence (`LICENSE`), with the notices of
 the projects it builds on. `build.sh` downloads its dependencies, each under
