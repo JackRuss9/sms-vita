@@ -201,7 +201,7 @@ if(COMMAND vita_create_self)
     set(SMS_VITA_LIVEAREA "${SMS_VITA_DIR}/livearea")
   endif()
   vita_create_vpk(sms.vpk ${SMS_VITA_TITLEID} eboot.bin
-    VERSION 01.00
+    VERSION 01.10
     NAME "Super Mario Sunshine"
     FILE ${SMS_VITA_LIVEAREA}/icon0.png sce_sys/icon0.png
          ${SMS_VITA_LIVEAREA}/bg.png sce_sys/livearea/contents/bg.png

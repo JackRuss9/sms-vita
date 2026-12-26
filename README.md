@@ -121,79 +121,59 @@ All cheats are off by default (COASTER LAPS: 2) and can be switched on and off a
 
 ## Settings menu (D-pad Right + Square)
 
-The defaults are the fastest settings found in testing on a real Vita, so
-there should be no need to change anything. **RESET TO DEFAULTS** at the
-bottom puts every setting back. Settings marked *(next start)* take effect
-when the game is started again; the others change at once.
-
-Most of these are switches added while making the game faster: each was
-tested on and off on the Vita and left at whichever played better. They are
-kept in the menu so they can be compared, or switched off if one ever
-causes a problem.
-
-### Display
+Settings marked *(next start)* take effect when the game is started again; the others change at once.
 
 | Setting | Default | What it does, and why that default |
 | --- | --- | --- |
 | SHOW FPS | OFF | The frames per second in the top-left corner. Off to keep the screen clean. |
-| SHOW RESOLUTION | OFF | The current internal resolution next to the FPS (useful with AUTO). Off to keep the screen clean. |
 | RESOLUTION | AUTO | How many pixels the game draws: 100%, 87%, 75%, 62%, 50% of the GameCube's resolution, or AUTO. AUTO watches whether the GPU (the graphics chip) is what slows a scene down: if it is, it lowers the resolution a step (down to 62%); when the GPU has been idle for a while, it raises it again. Fewer pixels only help where the GPU is the limit, so AUTO keeps the sharpest picture that does not cost frames. |
 | SCREEN *(next start)* | 16:9 | Widescreen (the game is drawn wider, not stretched) or the original 4:3. 4:3 draws less and is ~15% faster, but the Vita's screen is 16:9. |
-| FAST SHADING *(next start)* | ON | ON: simpler pixel shaders (colour maths not rounded exactly like the GameCube's; the difference is at most one step in 255 and not visible). OFF: exact. HALF: also in half precision (no faster in tests). ON is much faster than OFF. |
-| HEAT SHIMMER *(next start)* | OFF | The heat-wave distortion around the sun in some places. It costs a few fps for a subtle effect. |
+| ADVANCED SETTINGS | | Opens the settings below. Circle goes back. |
+| RESET TO DEFAULTS (X) | | Puts every setting in this menu and in the advanced settings back to its default (the cheats are not touched). |
 
-### Sound and timing
+### Advanced settings
 
-| Setting | Default | What it does, and why that default |
-| --- | --- | --- |
-| LATE FRAME: BACKGROUND | 0% | When a frame is late, the share of a frame given to the game's lower-priority threads before going on (0%, 10%, 25%). The PC port uses 25%; on the Vita every frame was late at first, so it only slowed the game. 0% is faster with no sound problems. |
-| SOUND IN DRAW WAITS | ON | Lets the game's sound code run while the game waits for the graphics, instead of in the middle of the next frame. Smoother music. |
-| SOUND PREEMPTION | ON | The graphics calls double as moments where the sound may take its turn, as on the GameCube, where the sound runs on interrupts. Without it the music stuttered a lot. |
-| SOUND CHECKS IN OBJECTS | ON | The same check also after each object is updated, so long busy frames do not starve the sound. |
-| SOUND CHECK GAP (US) | 0 | The shortest time between two of those checks (0 to 2000 microseconds). Larger gaps made no difference to speed and the music stuttered at 2000. |
-| LEAN IRQ CHECKS | ON | The sound layer waits for the mixer to say it is ready instead of asking again at every check. Less work, no sound difference. |
-| THREAD LAYOUT *(next start)* | 1 | How the game's threads are spread over the Vita's cores. 1: the sound mixer away from the game's core and above the drawing thread. 0: everything on default cores (more music stutter). 2 and 3: other arrangements that were tested and found slower or with worse sound. |
-| FAST THREAD SWITCH *(next start)* | ON | Runs the game's own threads as lightweight "fibers" on one Vita thread, as the GameCube switched between them, instead of as Vita threads. Switching becomes almost free: faster and smoother sound. |
-
-### Graphics engine
+There should be no need to change these: the defaults are the fastest found in testing on a real Vita. Most are switches added
+while making the game faster, kept so they can be compared, or switched off if one ever causes a problem. They are in alphabetical
+order, as in the menu.
 
 | Setting | Default | What it does, and why that default |
 | --- | --- | --- |
-| GOOP READBACK | ON | The goop (pollution) is drawn by the graphics chip, but the game also needs to know where it is (for sliding, cleaning, damage and the electric sparks). This copies the goop maps back where the game can read them. Off: goop is still drawn but the game forgets where it is (no sliding, sparks that stay). |
-| DIRECT DRAW | ON | Larger caches in the graphics library (vitaGL) and no scanning of index data on each draw. Faster. |
-| DL REUSE | ON | Display lists (prepared lists of drawing commands) that did not change are sent by address instead of being copied again. Faster. |
-| MAT DL REUSE | ON | The same for model materials, which the game rebuilds every frame identically: the last one is kept. Faster (needs DL REUSE). |
-| UNIFORM CACHE | ON | Shader values that are the same as last time are not uploaded again. Faster. |
-| SAME-STATE DRAWS | ON | A draw that uses exactly the same settings as the one before skips setting them up again. Faster. |
-| NEON MATRICES | ON | The game's matrix maths with the Vita CPU's vector (NEON) instructions. Faster. |
-| GX REINIT CACHE | ON | The game resets the whole graphics state many times a frame, always to the same values: the result is recorded once and reused. Faster. |
-| LEAN DRAW RECORDS | ON | With DRAW THREAD, drawing commands are written straight into the queue for the drawing thread instead of being copied. Faster. |
-| SKIP EMPTY EMITTERS | ON | Particle emitters that currently have no particles are not drawn. Faster, no visible difference. |
-| FAST GRASS | ON | The tall grass is built into ready-made display lists once when a level loads, and only its sway is updated each frame. The grass area went from ~6 to ~30 fps. |
-| PACKET REPLAY *(next start)* | OFF | An experiment: model materials drawn again from a recording. It turned out slower in the final build, so it is off. |
-
-### GPU and threads
-
-| Setting | Default | What it does, and why that default |
-| --- | --- | --- |
-| GPU BUFFERS *(next start)* | x4 | The size of the GPU's command and geometry buffers: x1, x2 or x4. Busy scenes overflowed the smaller ones (x1 crashed in the grass area, x2 crashed in Noki Bay), so x4. |
-| GPU SCENES *(next start)* | 8 | How many separate passes per frame the GPU may use for each copy target (8, 4, 1). 8, the most, avoids waits between screen copies. |
 | BILINEAR MIPS *(next start)* | OFF | Textures read from one size level instead of blending two (cheaper filtering). No measurable gain, so the original filtering is kept. |
 | CMPR AS DXT1 *(next start)* | ON | The GameCube's compressed textures are kept compressed on the Vita (its DXT1 format is the same idea) instead of being expanded. Less memory and faster. |
-| LEAN DEPTH *(next start)* | ON | Screen copies, the final screen and the post-processing passes do not keep a depth buffer between passes, since they do not need one. Less GPU memory traffic. |
-| GPU TEST *(next start)* | 0 | A diagnostic for developers: 1 flat pixels, 2 no texture reads, 3 no alpha tests, 4 no screen copies. Shows what costs GPU time; the picture is wrong when it is not 0. |
+| DIRECT DRAW | ON | Larger caches in the graphics library (vitaGL) and no scanning of index data on each draw. Faster. |
+| DL REUSE | ON | Display lists (prepared lists of drawing commands) that did not change are sent by address instead of being copied again. Faster. |
+| DRAW THREAD *(next start)* | ON | The actual drawing runs on a third core, so the Vita's three cores share the work: game, graphics translation, drawing. Faster. |
 | DUAL CORE *(next start)* | ON | The game runs on one CPU core while its graphics are translated on a second core, like Dolphin's dual-core mode. Much faster. |
+| FAST GRASS | ON | The tall grass is built into ready-made display lists once when a level loads, and only its sway is updated each frame. The grass area went from ~6 to ~30 fps. |
+| FAST SHADING *(next start)* | ON | ON: simpler pixel shaders (colour maths not rounded exactly like the GameCube's; the difference is at most one step in 255 and not visible). OFF: exact. HALF: also in half precision (no faster in tests). ON is much faster than OFF. |
+| FAST THREAD SWITCH *(next start)* | ON | Runs the game's own threads as lightweight "fibers" on one Vita thread, as the GameCube switched between them, instead of as Vita threads. Switching becomes almost free: faster and smoother sound. |
+| FRAME CAPTURE (FRONT TOUCH) | OFF | When on, a tap on the front touch screen writes everything drawn in the next frame to `ux0:data/sms/gx_trace.txt`, for debugging graphics bugs. |
 | FRAME OVERLAP | ON | With DUAL CORE: the game computes the next frame while the current one is still being drawn. Faster. |
 | GL THREAD *(next start)* | OFF | The graphics library on a thread of its own. On its own it was slightly slower; DRAW THREAD (below) uses this thread and turns it on by itself. |
-| DRAW THREAD *(next start)* | ON | The actual drawing runs on a third core, so the Vita's three cores share the work: game, graphics translation, drawing. Faster. |
-
-### Diagnostics
-
-| Setting | Default | What it does, and why that default |
-| --- | --- | --- |
+| GOOP READBACK | ON | The goop (pollution) is drawn by the graphics chip, but the game also needs to know where it is (for sliding, cleaning, damage and the electric sparks). This copies the goop maps back where the game can read them. Off: goop is still drawn but the game forgets where it is (no sliding, sparks that stay). |
+| GPU BUFFERS *(next start)* | x4 | The size of the GPU's command and geometry buffers: x1, x2 or x4. Busy scenes overflowed the smaller ones (x1 crashed in the grass area, x2 crashed in Noki Bay), so x4. |
+| GPU SCENES *(next start)* | 8 | How many separate passes per frame the GPU may use for each copy target (8, 4, 1). 8, the most, avoids waits between screen copies. |
+| GPU TEST *(next start)* | 0 | A diagnostic for developers: 1 flat pixels, 2 no texture reads, 3 no alpha tests, 4 no screen copies. Shows what costs GPU time; the picture is wrong when it is not 0. |
+| GX REINIT CACHE | ON | The game resets the whole graphics state many times a frame, always to the same values: the result is recorded once and reused. Faster. |
+| HEAT SHIMMER *(next start)* | OFF | The heat-wave distortion around the sun in some places. It costs a few fps for a subtle effect. |
+| LATE FRAME: BACKGROUND | 0% | When a frame is late, the share of a frame given to the game's lower-priority threads before going on (0%, 10%, 25%). The PC port uses 25%; on the Vita every frame was late at first, so it only slowed the game. 0% is faster with no sound problems. |
+| LEAN DEPTH *(next start)* | ON | Screen copies, the final screen and the post-processing passes do not keep a depth buffer between passes, since they do not need one. Less GPU memory traffic. |
+| LEAN DRAW RECORDS | ON | With DRAW THREAD, drawing commands are written straight into the queue for the drawing thread instead of being copied. Faster. |
+| LEAN IRQ CHECKS | ON | The sound layer waits for the mixer to say it is ready instead of asking again at every check. Less work, no sound difference. |
+| MAT DL REUSE | ON | The same for model materials, which the game rebuilds every frame identically: the last one is kept. Faster (needs DL REUSE). |
+| NEON MATRICES | ON | The game's matrix maths with the Vita CPU's vector (NEON) instructions. Faster. |
+| PACKET REPLAY *(next start)* | OFF | An experiment: model materials drawn again from a recording. It turned out slower in the final build, so it is off. |
 | PERF ZONES *(next start)* | OFF | Detailed timers in `sms.log`, for finding what is slow. They slow the game down themselves. |
-| FRAME CAPTURE (FRONT TOUCH) | OFF | When on, a tap on the front touch screen writes everything drawn in the next frame to `ux0:data/sms/gx_trace.txt`, for debugging graphics bugs. |
-| RESET TO DEFAULTS (X) | | Puts every setting in this menu back to its default (the cheats are not touched). |
+| SAME-STATE DRAWS | ON | A draw that uses exactly the same settings as the one before skips setting them up again. Faster. |
+| SHOW RESOLUTION | OFF | The current internal resolution next to the FPS (useful with AUTO). Off to keep the screen clean. |
+| SKIP EMPTY EMITTERS | ON | Particle emitters that currently have no particles are not drawn. Faster, no visible difference. |
+| SOUND CHECK GAP (US) | 0 | The shortest time between two of those checks (0 to 2000 microseconds). Larger gaps made no difference to speed and the music stuttered at 2000. |
+| SOUND CHECKS IN OBJECTS | ON | The same check also after each object is updated, so long busy frames do not starve the sound. |
+| SOUND IN DRAW WAITS | ON | Lets the game's sound code run while the game waits for the graphics, instead of in the middle of the next frame. Smoother music. |
+| SOUND PREEMPTION | ON | The graphics calls double as moments where the sound may take its turn, as on the GameCube, where the sound runs on interrupts. Without it the music stuttered a lot. |
+| THREAD LAYOUT *(next start)* | 1 | How the game's threads are spread over the Vita's cores. 1: the sound mixer away from the game's core and above the drawing thread. 0: everything on default cores (more music stutter). 2 and 3: other arrangements that were tested and found slower or with worse sound. |
+| UNIFORM CACHE | ON | Shader values that are the same as last time are not uploaded again. Faster. |
 
 ## Building
 

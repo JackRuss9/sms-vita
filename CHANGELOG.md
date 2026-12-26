@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.1
+
+- The settings menu has only what most players change (SHOW FPS, RESOLUTION, SCREEN). The rest is in ADVANCED SETTINGS, in
+  alphabetical order; so are the cheats. Your saved choices are kept.
+
 ## v1.0 (3 November 2026): the first release
 
 The first public release: Super Mario Sunshine is playable on the PS Vita

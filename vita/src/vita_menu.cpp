@@ -1,6 +1,7 @@
-// Two menus: cheats (D-pad Left + Circle) and testing options (D-pad Right +
-// Square: speed settings, some taking effect at the next start). Circle
-// closes either. Up/Down choose, Cross or Left/Right change. While one is
+// Two menus: cheats (D-pad Left + Circle) and settings (D-pad Right +
+// Square), with everything most players never need to touch in its ADVANCED
+// SETTINGS, in alphabetical order (some take effect at the next start). Circle
+// goes back, or closes. Up/Down choose, Cross or Left/Right change. While one is
 // open the game gets no input. The choices of both are kept in
 // ux0:data/sms/cheats.txt (they override env.txt's lines).
 //
@@ -80,7 +81,7 @@ namespace {
 
 const char* const kFile = "ux0:data/sms/cheats.txt";
 
-enum Shown { ON_OFF, TIMES, PERCENT, OFF_ON_HALF, ASPECT, NUMBER, LAPS };
+enum Shown { ON_OFF, TIMES, PERCENT, OFF_ON_HALF, ASPECT, NUMBER, LAPS, OPENS /* another menu */ };
 struct Item {
 	const char* key;   // in cheats.txt
 	const char* label;
@@ -90,8 +91,8 @@ struct Item {
 	Shown shown;
 	void (*changed)(int);  // applies a change now (null: read where it is used)
 };
-void resetChanged(int on);  // RESET TO DEFAULTS (below kTesting)
-int g_reset = 0;
+void resetChanged(int on);  // RESET TO DEFAULTS (below kAdvanced)
+int g_reset = 0, g_opens = 0;
 
 void scaleChanged(int pct)
 {
@@ -124,87 +125,95 @@ const int kGpuScenes[] = {8, 4, 1};
 const int kGpuTest[] = {0, 1, 2, 3, 4};
 const int kPreemptGaps[] = {0, 250, 500, 1000, 2000};
 const Item kCheats[] = {
-	{"god", "GOD MODE", &port_cheat_invincible, kOnOff, 2, ON_OFF, nullptr},
-	{"health", "INFINITE HEALTH", &port_cheat_god_mode, kOnOff, 2, ON_OFF, nullptr},
-	{"water", "INFINITE WATER", &port_cheat_infinite_fludd, kOnOff, 2, ON_OFF, nullptr},
-	{"lives", "INFINITE LIVES", &port_cheat_infinite_lives, kOnOff, 2, ON_OFF, nullptr},
-	{"air", "INFINITE AIR", &port_cheat_infinite_air, kOnOff, 2, ON_OFF, nullptr},
 	{"coins_99", "99 COINS", &port_cheat_coins_99, kOnOff, 2, ON_OFF, nullptr},
-	{"freeze_timer", "FREEZE TIMERS", &port_cheat_freeze_timer, kOnOff, 2, ON_OFF, nullptr},
 	{"all_nozzles", "ALL NOZZLES", &port_cheat_all_nozzles, kOnOff, 2, ON_OFF, nullptr},
-	{"air_fludd", "FLUDD IN AIR", &port_cheat_air_fludd, kOnOff, 2, ON_OFF, nullptr},
-	{"grab_durian", "GRAB DURIANS", &port_cheat_grab_durian, kOnOff, 2, ON_OFF, nullptr},
-	{"yoshi_juice", "INFINITE YOSHI JUICE", &port_cheat_yoshi_juice, kOnOff, 2, ON_OFF, nullptr},
-	{"yoshi_flutter", "INFINITE YOSHI FLUTTER", &port_cheat_yoshi_flutter, kOnOff, 2, ON_OFF, nullptr},
-	{"strong_melons", "UNBREAKABLE WATERMELONS", &port_cheat_strong_melons, kOnOff, 2, ON_OFF, nullptr},
 	{"any_fruit", "ANY FRUIT HATCHES YOSHI", &port_cheat_any_fruit, kOnOff, 2, ON_OFF, nullptr},
-	{"boo_fruit", "KING BOO ALWAYS FRUIT", &port_cheat_boo_fruit, kOnOff, 2, ON_OFF, nullptr},
-	{"water_seals", "WATER DISSOLVES SEALS", &port_cheat_water_seals, kOnOff, 2, ON_OFF, nullptr},
 	{"coaster_laps", "COASTER LAPS (PINNA)", &port_cheat_coaster_laps, kLaps, 4, LAPS, nullptr},
-	{"moon_jump", "MOON JUMP (HOLD CROSS)", &port_cheat_moon_jump, kOnOff, 2, ON_OFF, nullptr},
+	{"air_fludd", "FLUDD IN AIR", &port_cheat_air_fludd, kOnOff, 2, ON_OFF, nullptr},
+	{"freeze_timer", "FREEZE TIMERS", &port_cheat_freeze_timer, kOnOff, 2, ON_OFF, nullptr},
+	{"god", "GOD MODE", &port_cheat_invincible, kOnOff, 2, ON_OFF, nullptr},
+	{"grab_durian", "GRAB DURIANS", &port_cheat_grab_durian, kOnOff, 2, ON_OFF, nullptr},
+	{"air", "INFINITE AIR", &port_cheat_infinite_air, kOnOff, 2, ON_OFF, nullptr},
+	{"health", "INFINITE HEALTH", &port_cheat_god_mode, kOnOff, 2, ON_OFF, nullptr},
+	{"lives", "INFINITE LIVES", &port_cheat_infinite_lives, kOnOff, 2, ON_OFF, nullptr},
+	{"water", "INFINITE WATER", &port_cheat_infinite_fludd, kOnOff, 2, ON_OFF, nullptr},
+	{"yoshi_flutter", "INFINITE YOSHI FLUTTER", &port_cheat_yoshi_flutter, kOnOff, 2, ON_OFF, nullptr},
+	{"yoshi_juice", "INFINITE YOSHI JUICE", &port_cheat_yoshi_juice, kOnOff, 2, ON_OFF, nullptr},
 	{"jump_height", "JUMP HEIGHT", &port_cheat_jump_height, kHeights, 4, TIMES, nullptr},
+	{"boo_fruit", "KING BOO ALWAYS FRUIT", &port_cheat_boo_fruit, kOnOff, 2, ON_OFF, nullptr},
+	{"moon_jump", "MOON JUMP (HOLD CROSS)", &port_cheat_moon_jump, kOnOff, 2, ON_OFF, nullptr},
+	{"strong_melons", "UNBREAKABLE WATERMELONS", &port_cheat_strong_melons, kOnOff, 2, ON_OFF, nullptr},
+	{"water_seals", "WATER DISSOLVES SEALS", &port_cheat_water_seals, kOnOff, 2, ON_OFF, nullptr},
 };
 const int kWide[] = {1, 0};
-const Item kTesting[] = {
+const Item kSettings[] = {
 	{"show_fps", "SHOW FPS", &sms_vita_show_fps, kOnFirst, 2, ON_OFF, nullptr},
-	{"show_res", "SHOW RESOLUTION", &sms_vita_show_res, kOnFirst, 2, ON_OFF, nullptr},
 	{"resolution", "RESOLUTION", &sms_vita_scale_pct, kScales, 6, PERCENT, scaleChanged},
 	{"widescreen", "SCREEN (NEXT START)", &sms_vita_widescreen, kWide, 2, ASPECT, nullptr},
-	{"fast_shading", "FAST SHADING (NEXT START)", &sms_vita_fastshade, kFastShading, 3, OFF_ON_HALF, nullptr},
-	{"late_yield", "LATE FRAME: BACKGROUND", &sms_vita_late_yield, kLateYield, 3, PERCENT, lateYieldChanged},
-	{"sound_waits", "SOUND IN DRAW WAITS", &sms_vita_sound_waits, kOnFirst, 2, ON_OFF, soundWaitsChanged},
-	{"sound_preempt", "SOUND PREEMPTION", &sms_vita_sound_preempt, kOnFirst, 2, ON_OFF, soundPreemptChanged},
-	{"obj_irq", "SOUND CHECKS IN OBJECTS", &sms_vita_obj_irq, kOnFirst, 2, ON_OFF, nullptr},
-	{"preempt_gap", "SOUND CHECK GAP (US)", &sms_vita_preempt_gap, kPreemptGaps, 5, NUMBER, preemptGapChanged},
-	{"lean_irq", "LEAN IRQ CHECKS", &sms_vita_lean_irq, kOnFirst, 2, ON_OFF, leanIrqChanged},
-	{"thread_layout", "THREAD LAYOUT (NEXT START)", &sms_vita_thread_layout, kLayouts, 4, NUMBER, nullptr},
-	{"fast_switch", "FAST THREAD SWITCH (NEXT START)", &sms_vita_fibers, kOnFirst, 2, ON_OFF, nullptr},
-	{"goop_readback", "GOOP READBACK", &sms_vita_goop, kOnFirst, 2, ON_OFF, goopChanged},
-	{"direct_draw", "DIRECT DRAW", &sms_vita_direct_draw, kOnFirst, 2, ON_OFF, nullptr},
-	{"dl_reuse", "DL REUSE", &sms_vita_dl_reuse, kOnFirst, 2, ON_OFF, dlReuseChanged},
-	{"mat_dl_reuse", "MAT DL REUSE", &sms_vita_mat_dl, kOnFirst, 2, ON_OFF, matDlChanged},
-	{"uniform_cache", "UNIFORM CACHE", &sms_vita_uniform_cache, kOnFirst, 2, ON_OFF, uniformCacheChanged},
-	{"same_state", "SAME-STATE DRAWS", &sms_vita_same_state, kOnFirst, 2, ON_OFF, sameStateChanged},
-	{"neon_mtx", "NEON MATRICES", &sms_mtx_neon, kOnFirst, 2, ON_OFF, nullptr},
-	{"gx_memo", "GX REINIT CACHE", &sms_vita_memo, kOnFirst, 2, ON_OFF, memoChanged},
-	{"lean_rec", "LEAN DRAW RECORDS", &sms_vita_lean_rec, kOnFirst, 2, ON_OFF, leanRecChanged},
-	{"skip_empty_emitters", "SKIP EMPTY EMITTERS", &sms_vita_skip_empty_emitters, kOnFirst, 2, ON_OFF, nullptr},
-	{"fast_grass", "FAST GRASS", &sms_vita_fast_grass, kOnFirst, 2, ON_OFF, nullptr},
-	{"pkt_replay", "PACKET REPLAY (NEXT START)", &sms_vita_pkt_replay, kOnOff, 2, ON_OFF, nullptr},
-	{"gpu_buffers", "GPU BUFFERS (NEXT START)", &sms_vita_gpu_buffers, kGpuBuffers, 3, TIMES, nullptr},
-	{"gpu_scenes", "GPU SCENES (NEXT START)", &sms_vita_gpu_scenes, kGpuScenes, 3, NUMBER, nullptr},
-	{"bilinear_mips", "BILINEAR MIPS (NEXT START)", &sms_vita_bilinear_mips, kOnOff, 2, ON_OFF, nullptr},
-	{"cmpr_dxt", "CMPR AS DXT1 (NEXT START)", &sms_vita_cmpr_dxt, kOnFirst, 2, ON_OFF, nullptr},
-	{"lean_depth", "LEAN DEPTH (NEXT START)", &sms_vita_lean_depth, kOnFirst, 2, ON_OFF, nullptr},
-	{"gpu_test", "GPU TEST (NEXT START)", &sms_vita_gpu_test, kGpuTest, 5, NUMBER, nullptr},
-	{"heat_haze", "HEAT SHIMMER (NEXT START)", &sms_vita_heat_haze, kOnOff, 2, ON_OFF, nullptr},
-	{"dual_core", "DUAL CORE (NEXT START)", &sms_vita_dualcore, kOnFirst, 2, ON_OFF, nullptr},
-	{"overlap", "FRAME OVERLAP", &sms_vita_overlap, kOnFirst, 2, ON_OFF, overlapChanged},
-	{"gl_thread", "GL THREAD (NEXT START)", &sms_vita_glthread, kOnOff, 2, ON_OFF, nullptr},
-	{"draw_thread", "DRAW THREAD (NEXT START)", &sms_vita_draw_thread, kOnFirst, 2, ON_OFF, nullptr},
-	{"perf_zones", "PERF ZONES (NEXT START)", &sms_vita_zones, kOnOff, 2, ON_OFF, nullptr},
-	{"touch_capture", "FRAME CAPTURE (FRONT TOUCH)", &sms_vita_touch_capture, kOnOff, 2, ON_OFF, nullptr},
+	{"", "ADVANCED SETTINGS", &g_opens, kOnOff, 2, OPENS, nullptr},
 	{"reset_defaults", "RESET TO DEFAULTS (X)", &g_reset, kOnOff, 2, ON_OFF, resetChanged},
 };
-const int kTestingCount = int(sizeof kTesting / sizeof kTesting[0]);
-int g_testingDefaults[kTestingCount];  // the testing menu's values before the saved ones (sms_vita_menu_load)
+const Item kAdvanced[] = {
+	{"bilinear_mips", "BILINEAR MIPS (NEXT START)", &sms_vita_bilinear_mips, kOnOff, 2, ON_OFF, nullptr},
+	{"cmpr_dxt", "CMPR AS DXT1 (NEXT START)", &sms_vita_cmpr_dxt, kOnFirst, 2, ON_OFF, nullptr},
+	{"direct_draw", "DIRECT DRAW", &sms_vita_direct_draw, kOnFirst, 2, ON_OFF, nullptr},
+	{"dl_reuse", "DL REUSE", &sms_vita_dl_reuse, kOnFirst, 2, ON_OFF, dlReuseChanged},
+	{"draw_thread", "DRAW THREAD (NEXT START)", &sms_vita_draw_thread, kOnFirst, 2, ON_OFF, nullptr},
+	{"dual_core", "DUAL CORE (NEXT START)", &sms_vita_dualcore, kOnFirst, 2, ON_OFF, nullptr},
+	{"fast_grass", "FAST GRASS", &sms_vita_fast_grass, kOnFirst, 2, ON_OFF, nullptr},
+	{"fast_shading", "FAST SHADING (NEXT START)", &sms_vita_fastshade, kFastShading, 3, OFF_ON_HALF, nullptr},
+	{"fast_switch", "FAST THREAD SWITCH (NEXT START)", &sms_vita_fibers, kOnFirst, 2, ON_OFF, nullptr},
+	{"touch_capture", "FRAME CAPTURE (FRONT TOUCH)", &sms_vita_touch_capture, kOnOff, 2, ON_OFF, nullptr},
+	{"overlap", "FRAME OVERLAP", &sms_vita_overlap, kOnFirst, 2, ON_OFF, overlapChanged},
+	{"gl_thread", "GL THREAD (NEXT START)", &sms_vita_glthread, kOnOff, 2, ON_OFF, nullptr},
+	{"goop_readback", "GOOP READBACK", &sms_vita_goop, kOnFirst, 2, ON_OFF, goopChanged},
+	{"gpu_buffers", "GPU BUFFERS (NEXT START)", &sms_vita_gpu_buffers, kGpuBuffers, 3, TIMES, nullptr},
+	{"gpu_scenes", "GPU SCENES (NEXT START)", &sms_vita_gpu_scenes, kGpuScenes, 3, NUMBER, nullptr},
+	{"gpu_test", "GPU TEST (NEXT START)", &sms_vita_gpu_test, kGpuTest, 5, NUMBER, nullptr},
+	{"gx_memo", "GX REINIT CACHE", &sms_vita_memo, kOnFirst, 2, ON_OFF, memoChanged},
+	{"heat_haze", "HEAT SHIMMER (NEXT START)", &sms_vita_heat_haze, kOnOff, 2, ON_OFF, nullptr},
+	{"late_yield", "LATE FRAME: BACKGROUND", &sms_vita_late_yield, kLateYield, 3, PERCENT, lateYieldChanged},
+	{"lean_depth", "LEAN DEPTH (NEXT START)", &sms_vita_lean_depth, kOnFirst, 2, ON_OFF, nullptr},
+	{"lean_rec", "LEAN DRAW RECORDS", &sms_vita_lean_rec, kOnFirst, 2, ON_OFF, leanRecChanged},
+	{"lean_irq", "LEAN IRQ CHECKS", &sms_vita_lean_irq, kOnFirst, 2, ON_OFF, leanIrqChanged},
+	{"mat_dl_reuse", "MAT DL REUSE", &sms_vita_mat_dl, kOnFirst, 2, ON_OFF, matDlChanged},
+	{"neon_mtx", "NEON MATRICES", &sms_mtx_neon, kOnFirst, 2, ON_OFF, nullptr},
+	{"pkt_replay", "PACKET REPLAY (NEXT START)", &sms_vita_pkt_replay, kOnOff, 2, ON_OFF, nullptr},
+	{"perf_zones", "PERF ZONES (NEXT START)", &sms_vita_zones, kOnOff, 2, ON_OFF, nullptr},
+	{"same_state", "SAME-STATE DRAWS", &sms_vita_same_state, kOnFirst, 2, ON_OFF, sameStateChanged},
+	{"show_res", "SHOW RESOLUTION", &sms_vita_show_res, kOnFirst, 2, ON_OFF, nullptr},
+	{"skip_empty_emitters", "SKIP EMPTY EMITTERS", &sms_vita_skip_empty_emitters, kOnFirst, 2, ON_OFF, nullptr},
+	{"preempt_gap", "SOUND CHECK GAP (US)", &sms_vita_preempt_gap, kPreemptGaps, 5, NUMBER, preemptGapChanged},
+	{"obj_irq", "SOUND CHECKS IN OBJECTS", &sms_vita_obj_irq, kOnFirst, 2, ON_OFF, nullptr},
+	{"sound_waits", "SOUND IN DRAW WAITS", &sms_vita_sound_waits, kOnFirst, 2, ON_OFF, soundWaitsChanged},
+	{"sound_preempt", "SOUND PREEMPTION", &sms_vita_sound_preempt, kOnFirst, 2, ON_OFF, soundPreemptChanged},
+	{"thread_layout", "THREAD LAYOUT (NEXT START)", &sms_vita_thread_layout, kLayouts, 4, NUMBER, nullptr},
+	{"uniform_cache", "UNIFORM CACHE", &sms_vita_uniform_cache, kOnFirst, 2, ON_OFF, uniformCacheChanged},
+};
+const int kSettingsCount = int(sizeof kSettings / sizeof kSettings[0]), kAdvancedCount = int(sizeof kAdvanced / sizeof kAdvanced[0]);
+int g_settingsDefaults[kSettingsCount], g_advancedDefaults[kAdvancedCount];  // the values before the saved ones (sms_vita_menu_load)
 
-// RESET TO DEFAULTS: X puts every testing item back to its default (the
+// RESET TO DEFAULTS: X puts every setting, the advanced ones too, back to its default (the
 // "next start" ones take effect at the next start), then the row reads OFF again.
+void resetItems(const Item* items, const int* defaults, int count)
+{
+	for (int i = 0; i < count; i++) {
+		const Item& it = items[i];
+		if (it.value == &g_reset || it.shown == OPENS)
+			continue;
+		*it.value = defaults[i];
+		if (it.changed)
+			it.changed(*it.value);
+	}
+}
 void resetChanged(int on)
 {
 	if (!on)
 		return;
-	for (int i = 0; i < kTestingCount; i++) {
-		const Item& it = kTesting[i];
-		if (it.value == &g_reset)
-			continue;
-		*it.value = g_testingDefaults[i];
-		if (it.changed)
-			it.changed(*it.value);
-	}
+	resetItems(kSettings, g_settingsDefaults, kSettingsCount);
+	resetItems(kAdvanced, g_advancedDefaults, kAdvancedCount);
 	g_reset = 0;
-	fprintf(stderr, "[vita] testing menu reset to its defaults\n");
+	fprintf(stderr, "[vita] settings reset to their defaults\n");
 }
 struct Menu {
 	const char* title;
@@ -213,19 +222,22 @@ struct Menu {
 	int count;
 	int selected;
 	int top;  // the first row shown (the list scrolls past kRowsShown)
+	int* defaults;  // null: the cheats, whose default is their first choice
 };
-Menu g_menus[2] = {
-	{"CHEATS", "cheat menu open", kCheats, int(sizeof kCheats / sizeof kCheats[0]), 0},
-	{"TESTING", "testing menu open", kTesting, int(sizeof kTesting / sizeof kTesting[0]), 0},
+enum { CHEATS, SETTINGS, ADVANCED, MENUS };
+Menu g_menus[MENUS] = {
+	{"CHEATS", "cheat menu open", kCheats, int(sizeof kCheats / sizeof kCheats[0]), 0, 0, nullptr},
+	{"SETTINGS", "settings menu open", kSettings, kSettingsCount, 0, 0, g_settingsDefaults},
+	{"ADVANCED SETTINGS", "advanced settings open", kAdvanced, kAdvancedCount, 0, 0, g_advancedDefaults},
 };
 
 volatile int g_open = -1;  // the menu shown (-1: none)
 uint32_t g_prev;
 bool g_waitRelease;  // after closing: the buttons stay away from the game until let go
 
-// The testing menu's saved choices are kept only from a file of this version
+// The settings' saved choices are kept only from a file of this version
 // or later: a version with new defaults raises it, so an update's defaults
-// replace the testing choices saved before it (the cheats are always kept).
+// replace the choices saved before it (the cheats are always kept).
 // 2: AUTO, GPU BUFFERS x2, SHOW FPS / SHOW RESOLUTION off.
 // 3: GPU BUFFERS x4 (x2 still crashed the GPU in Noki Bay).
 const int kSettingsVersion = 3;
@@ -238,7 +250,8 @@ void save()
 	fprintf(f, "settings_version=%d\n", kSettingsVersion);
 	for (const Menu& m : g_menus)
 		for (int i = 0; i < m.count; i++)
-			fprintf(f, "%s=%d\n", m.items[i].key, *m.items[i].value);
+			if (m.items[i].shown != OPENS)
+				fprintf(f, "%s=%d\n", m.items[i].key, *m.items[i].value);
 	fclose(f);
 }
 
@@ -404,6 +417,10 @@ extern "C" bool sms_vita_menu_pad(uint32_t buttons)
 		return true;
 	}
 	Menu& m = g_menus[g_open];
+	if ((pressed & SCE_CTRL_CIRCLE) && g_open == ADVANCED) {
+		g_open = SETTINGS;
+		return true;
+	}
 	if (pressed & SCE_CTRL_CIRCLE) {
 		g_open = -1;
 		g_waitRelease = true;
@@ -422,6 +439,11 @@ extern "C" bool sms_vita_menu_pad(uint32_t buttons)
 		m.top = m.selected;
 	if (m.selected >= m.top + kRowsShown)
 		m.top = m.selected - kRowsShown + 1;
+	if (m.items[m.selected].shown == OPENS) {
+		if (pressed & (SCE_CTRL_CROSS | SCE_CTRL_RIGHT))
+			g_open = ADVANCED;
+		return true;
+	}
 	if (pressed & (SCE_CTRL_CROSS | SCE_CTRL_RIGHT))
 		step(m.items[m.selected], 1);
 	if (pressed & SCE_CTRL_LEFT)
@@ -432,8 +454,9 @@ extern "C" bool sms_vita_menu_pad(uint32_t buttons)
 // The saved choices (after env.txt's, which they override).
 extern "C" void sms_vita_menu_load(void)
 {
-	for (int i = 0; i < kTestingCount; i++)
-		g_testingDefaults[i] = *kTesting[i].value;
+	for (const Menu& m : g_menus)
+		for (int i = 0; m.defaults && i < m.count; i++)
+			m.defaults[i] = *m.items[i].value;
 	FILE* f = fopen(kFile, "r");
 	if (!f)
 		return;
@@ -449,11 +472,11 @@ extern "C" void sms_vita_menu_load(void)
 			continue;
 		}
 		for (const Menu& m : g_menus) {
-			if (m.items == kTesting && version < kSettingsVersion)
+			if (m.defaults && version < kSettingsVersion)
 				continue;  // saved before this version's defaults: they win
 			for (int k = 0; k < m.count; k++) {
 				const Item& it = m.items[k];
-				if (strcmp(line, it.key))
+				if (it.shown == OPENS || strcmp(line, it.key))
 					continue;
 				const int v = atoi(eq + 1);
 				for (int i = 0; i < it.count; i++)
@@ -466,7 +489,7 @@ extern "C" void sms_vita_menu_load(void)
 	}
 	fclose(f);
 	if (version < kSettingsVersion) {
-		fprintf(stderr, "[vita] settings saved before version %d: the testing menu's defaults used\n", kSettingsVersion);
+		fprintf(stderr, "[vita] settings saved before version %d: the defaults used\n", kSettingsVersion);
 		save();
 	}
 }
@@ -519,7 +542,9 @@ extern "C" void sms_vita_menu_draw(void)
 			color(1.0f, 1.0f, 1.0f);
 			text(x0 + pad, y, it.label);
 			char v[12];
-			if (it.shown == ON_OFF)
+			if (it.shown == OPENS)
+				snprintf(v, sizeof v, ">");
+			else if (it.shown == ON_OFF)
 				snprintf(v, sizeof v, "%s", *it.value ? "ON" : "OFF");
 			else if (it.shown == OFF_ON_HALF)
 				snprintf(v, sizeof v, "%s", *it.value == 2 ? "HALF" : *it.value ? "ON" : "OFF");
@@ -537,9 +562,9 @@ extern "C" void sms_vita_menu_draw(void)
 				snprintf(v, sizeof v, "%d%%", *it.value);
 			else
 				snprintf(v, sizeof v, "X%d", *it.value);
-			// green: changed from the default (the testing items' own defaults,
+			// green: changed from the default (the settings' own defaults,
 			// as sms_vita_menu_load found them; a cheat's is its first choice)
-			const int def = m.items == kTesting ? g_testingDefaults[i] : it.choices[0];
+			const int def = m.defaults ? m.defaults[i] : it.choices[0];
 			if (*it.value != def)
 				color(0.4f, 1.0f, 0.4f);
 			else
@@ -548,7 +573,7 @@ extern "C" void sms_vita_menu_draw(void)
 		}
 		color(0.7f, 0.7f, 0.7f);
 		text(x0 + pad, y0 + pad + (shown + 2) * kLineH,
-		     shown < m.count ? "X: CHANGE  L/R: PAGE  O: CLOSE" : "CROSS: CHANGE   CIRCLE: CLOSE");
+		     shown < m.count ? "X: CHANGE  L/R: PAGE  O: BACK" : "CROSS: CHANGE   CIRCLE: CLOSE");
 	}
 	GXPC_DrawVitaPanel(redraw ? reinterpret_cast<const uint8_t*>(g_bmp) : nullptr, w, h, x0, y0);
 }
