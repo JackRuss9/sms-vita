@@ -86,6 +86,7 @@ target_sources(sms PRIVATE
   ${SMS_VITA_DIR}/src/printf_c99.cpp
   ${SMS_VITA_DIR}/src/text_pad.c
   ${SMS_VITA_DIR}/src/vita_gl.cpp
+  ${SMS_VITA_DIR}/src/vita_log.cpp
   ${SMS_VITA_DIR}/src/vita_main.cpp
   ${SMS_VITA_DIR}/src/vita_menu.cpp
   ${SMS_VITA_DIR}/src/vita_pad.cpp

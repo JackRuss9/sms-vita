@@ -354,6 +354,7 @@ static void set_cheats()
 		        port_cheat_yoshi_juice, port_cheat_yoshi_flutter, port_cheat_strong_melons, port_cheat_any_fruit, port_cheat_boo_fruit, port_cheat_water_seals, port_cheat_coaster_laps);
 }
 
+extern "C" void log_open(void); // vita_log.cpp
 // Before the game's constructors and main(): the log, the clocks, env.txt and
 // the paths the port reads.
 __attribute__((constructor(101))) static void vita_start(void)
@@ -361,12 +362,7 @@ __attribute__((constructor(101))) static void vita_start(void)
 	sceIoMkdir(SMS_VITA_DIR, 0777); // fails harmlessly if it exists
 	// stdout and stderr both go to sms.log, written at once (no buffering), so
 	// the log survives a crash or the app being closed from the home screen.
-	if (FILE* fresh = fopen(SMS_VITA_DIR "/sms.log", "w"))
-		fclose(fresh);
-	if (freopen(SMS_VITA_DIR "/sms.log", "a", stdout))
-		setvbuf(stdout, NULL, _IONBF, 0);
-	if (freopen(SMS_VITA_DIR "/sms.log", "a", stderr))
-		setvbuf(stderr, NULL, _IONBF, 0);
+	log_open();
 	fprintf(stderr, "=== Super Mario Sunshine for PS Vita (" SMS_VITA_DIR "/sms.log) ===\n");
 	raise_clocks();
 

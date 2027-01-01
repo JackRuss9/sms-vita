@@ -100,20 +100,7 @@ extern "C" double GXPC_GpuWaitSeconds(void);       // sms-port gx_render.cpp
 extern "C" void port_os_dump_threads(unsigned lo, unsigned hi);  // sms-port os_thread.cpp
 extern "C" void GXPC_DumpHangState(void (*out)(const char*));  // sms-port gx_dualcore.cpp
 static void hang_out(const char* s) { fputs(s, stderr); }
-// The log on the memory card: written unbuffered, but the file's new size is
-// only recorded when it is closed. If the Vita has to be switched off (a
-// freeze that the PS button cannot leave), everything since it was opened is
-// lost. So the report closes and reopens it every 5 s, and after a hang
-// report: at worst the last 5 s are lost.
-static void commit_log(void)
-{
-	fflush(stdout);
-	fflush(stderr);
-	if (freopen("ux0:data/sms/sms.log", "a", stderr))
-		setvbuf(stderr, NULL, _IONBF, 0);
-	if (freopen("ux0:data/sms/sms.log", "a", stdout))
-		setvbuf(stdout, NULL, _IONBF, 0);
-}
+extern "C" void log_commit(void); // vita_log.cpp: what was logged is safe from here on
 extern "C" double GXPC_GlThreadWaitSeconds(void);  // the same
 extern "C" int sms_vita_autores;        // vita_menu.cpp: RESOLUTION AUTO
 extern "C" int sms_vita_gl_ready(void);  // vita_gl.cpp
@@ -262,7 +249,7 @@ int report_thread(SceSize, void*)
 		SceUInt wait = 5 * 1000 * 1000;
 		const bool asked = sceKernelWaitSema(g_ask, 1, &wait) >= 0;
 		if (!asked && port_tour_on && GXPC_FrameCount() != lastFrames) {
-			commit_log();
+			log_commit();
 			continue;  // (the time goes to the report the tour asks for)
 		}
 		const uint64_t now = sceKernelGetProcessTimeWide();
@@ -279,7 +266,7 @@ int report_thread(SceSize, void*)
 				for (int k = 0; k < 3; k++) {
 					GXPC_DumpHangState(hang_out);
 					port_os_dump_threads(lo, hi);
-					commit_log();
+					log_commit();
 					sceKernelDelayThread(100 * 1000);
 				}
 			}
@@ -594,7 +581,7 @@ int report_thread(SceSize, void*)
 			}
 		}
 		last = now;
-		commit_log();
+		log_commit();
 		lastFrames = frames;
 	}
 	return 0;
