@@ -1735,7 +1735,7 @@ cache misses): good for comparing, not for frame rates, and its memory is slower
 - JOIN PIECES (bakePiece, bakeVerts): Delfino's palms are 11 leaves of 36 triangles each, a list and a matrix per leaf, 154 draws in a row
   apart only by the matrix. A piece of under 5 KB, whose matrix does nothing but place it (no lit coordinates, perspective), is kept as
   pointers to its vertices (without doubles) and its matrices; the drawing thread writes them in the camera's coordinates straight into the
-  vertex buffer, and the batch is drawn with the identity. Draws: plaza 698 -> 536, last fight 482 -> 290 (the bath's depth map was 161).
+  vertex buffer, and the batch is drawn with the identity. Draws: plaza 698 -> 536, last fight 482 -> 276 (the bath's depth map was 161).
   A piece nobody joined goes the usual way until the next multiple of 64 frames. Transforming on the render thread instead cost more than
   it saved: three copies.
 - The vectors of a display list made again are freed by the drawing thread after the batches that may read them. Before, they could be
