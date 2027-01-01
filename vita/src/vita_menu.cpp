@@ -62,8 +62,8 @@ extern "C" int sms_vita_bg_shaders = 1;  // BACKGROUND SHADERS: every known prog
 extern "C" int port_tour_on;               // STUDY TOUR (sms-port port_tour.cpp)
 extern "C" int port_shadow_batch;          // BATCH SHADOWS (sms-port gx_vert.cpp; live)
 extern "C" int port_water_passes, port_sky_last;  // SKIP WATER PASSES, SKY LAST (the same)
-// live too: CLEAN FILLS, DIRECT SCREEN, SHARED VERTICES, JOIN PARTICLES, SMALL TEXTURES, COPIES ON DEMAND, TRIM PARTICLES (sms-port platform/gx)
-namespace gx { extern int s_alphaFills, s_directScreen, s_meshShare, s_joinParticles, s_smallTextures, s_lazyCopies, s_trimParticles; }
+// live too: CLEAN FILLS, DIRECT SCREEN, SHARED VERTICES, JOIN PARTICLES, SMALL TEXTURES, COPIES ON DEMAND, TRIM PARTICLES, SMALL PASSES (sms-port platform/gx)
+namespace gx { extern int s_alphaFills, s_directScreen, s_meshShare, s_joinParticles, s_smallTextures, s_lazyCopies, s_trimParticles, s_smallPasses; }
 extern "C" int sms_vita_matrix_thread = 1;  // MATRIX THREAD: models' matrices on another core (sms-port port_jobs.cpp; next start)
 extern "C" int sms_vita_cull = 1;           // SKIP OFF-SCREEN: pieces outside the view are not drawn (live)
 extern "C" void GXPC_SetCull(int on);
@@ -213,6 +213,7 @@ const Item kAdvanced[] = {
 	{"skip_same", "SKIP UNCHANGED", &sms_vita_skip_same, kOnFirst, 2, ON_OFF, skipSameChanged},
 	{"water_passes", "SKIP WATER PASSES", &port_water_passes, kOnFirst, 2, ON_OFF, nullptr},
 	{"sky_last", "SKY LAST", &port_sky_last, kOnFirst, 2, ON_OFF, nullptr},
+	{"small_passes", "SMALL PASSES", &gx::s_smallPasses, kOnFirst, 2, ON_OFF, nullptr},
 	{"small_textures", "SMALL TEXTURES (NEXT START)", &gx::s_smallTextures, kOnFirst, 2, ON_OFF, nullptr},
 	{"preempt_gap", "SOUND CHECK GAP (US)", &sms_vita_preempt_gap, kPreemptGaps, 5, NUMBER, preemptGapChanged},
 	{"obj_irq", "SOUND CHECKS IN OBJECTS", &sms_vita_obj_irq, kOnFirst, 2, ON_OFF, nullptr},
