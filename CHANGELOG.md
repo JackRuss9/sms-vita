@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.2 test 3 (1 January 2027): the same picture for less work
+## v1.2 test 4 (1 January 2027): the same picture for less work
 
 Aimed at 30 fps with RESOLUTION at 100%. Measured with the port running on a
 PC and its ARM code in an emulator, **not yet on a Vita**: the game's thread
@@ -11,6 +11,20 @@ small differences in a few pixels (under 0.2% of them).
 - SHORT SHADERS: programs with only the work the picture needs, and draws that
   the GPU can hide behind each other (most of the scenery was blended or
   alpha-tested without needing it).
+- **Much less for the GPU to fill** (new in test 4). Counted in the simulation,
+  Delfino Plaza blended about 12 whole screens a frame over its scenery, 7 of
+  them for a light round the Shine Gate that changed nothing, and now 2; Gelato
+  Beach 5 and now 1.5. SKIP WATER PASSES, SKY LAST, CLEAN FILLS.
+- Fewer passes over the whole frame buffer (new in test 4): DIRECT SCREEN,
+  SMALL PASSES, COPIES ON DEMAND.
+- SHARED VERTICES: a third less vertices for the GPU to work out in the scenery
+  (new in test 4).
+- JOIN PARTICLES and TRIM PARTICLES: 30 draws of fire or smoke become one, and
+  the empty corners of the large ones are not drawn (new in test 4).
+- SMALL TEXTURES: a quarter of the memory for grey textures (new in test 4).
+- Fixed: a model the game deforms filled the memory kept for display lists, so
+  that every minute or two all the scenery was sent again in one frame (new in
+  test 4).
 - SKIP UNCHANGED: registers that already hold a value are not written again.
 - MOVIE THREAD and FOURTH CORE: the plaza's screen (and the movies) decode on a
   thread of their own; with CapUnlocker they and the sound use the fourth core.

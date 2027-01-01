@@ -61,6 +61,9 @@ extern "C" int sms_mtx_neon;  // sms-port mtx.cpp: NEON matrix routines (live)
 extern "C" int sms_vita_bg_shaders = 1;  // BACKGROUND SHADERS: every known program compiled ahead by a thread of low priority (next start)
 extern "C" int port_tour_on;               // STUDY TOUR (sms-port port_tour.cpp)
 extern "C" int port_shadow_batch;          // BATCH SHADOWS (sms-port gx_vert.cpp; live)
+extern "C" int port_water_passes, port_sky_last;  // SKIP WATER PASSES, SKY LAST (the same)
+// live too: CLEAN FILLS, DIRECT SCREEN, SHARED VERTICES, JOIN PARTICLES, SMALL TEXTURES, COPIES ON DEMAND, TRIM PARTICLES (sms-port platform/gx)
+namespace gx { extern int s_alphaFills, s_directScreen, s_meshShare, s_joinParticles, s_smallTextures, s_lazyCopies, s_trimParticles; }
 extern "C" int sms_vita_matrix_thread = 1;  // MATRIX THREAD: models' matrices on another core (sms-port port_jobs.cpp; next start)
 extern "C" int sms_vita_cull = 1;           // SKIP OFF-SCREEN: pieces outside the view are not drawn (live)
 extern "C" void GXPC_SetCull(int on);
@@ -171,16 +174,19 @@ const Item kAdvanced[] = {
 	{"bg_shaders", "BACKGROUND SHADERS (NEXT START)", &sms_vita_bg_shaders, kOnFirst, 2, ON_OFF, nullptr},
 	{"batch_shadows", "BATCH SHADOWS", &port_shadow_batch, kOnFirst, 2, ON_OFF, nullptr},
 	{"bilinear_mips", "BILINEAR MIPS (NEXT START)", &sms_vita_bilinear_mips, kOnOff, 2, ON_OFF, nullptr},
+	{"clean_fills", "CLEAN FILLS", &gx::s_alphaFills, kOnFirst, 2, ON_OFF, nullptr},
 	{"cmpr_dxt", "CMPR AS DXT1 (NEXT START)", &sms_vita_cmpr_dxt, kOnFirst, 2, ON_OFF, nullptr},
+	{"lazy_copies", "COPIES ON DEMAND", &gx::s_lazyCopies, kOnFirst, 2, ON_OFF, nullptr},
 	{"direct_draw", "DIRECT DRAW", &sms_vita_direct_draw, kOnFirst, 2, ON_OFF, nullptr},
+	{"direct_screen", "DIRECT SCREEN", &gx::s_directScreen, kOnFirst, 2, ON_OFF, nullptr},
 	{"dl_reuse", "DL REUSE", &sms_vita_dl_reuse, kOnFirst, 2, ON_OFF, dlReuseChanged},
 	{"draw_thread", "DRAW THREAD (NEXT START)", &sms_vita_draw_thread, kOnFirst, 2, ON_OFF, nullptr},
 	{"dual_core", "DUAL CORE (NEXT START)", &sms_vita_dualcore, kOnFirst, 2, ON_OFF, nullptr},
 	{"fast_grass", "FAST GRASS", &sms_vita_fast_grass, kOnFirst, 2, ON_OFF, nullptr},
 	{"fast_shading", "FAST SHADING (NEXT START)", &sms_vita_fastshade, kFastShading, 3, OFF_ON_HALF, nullptr},
 	{"fast_switch", "FAST THREAD SWITCH (NEXT START)", &sms_vita_fibers, kOnFirst, 2, ON_OFF, nullptr},
-	{"touch_capture", "FRAME CAPTURE (FRONT TOUCH)", &sms_vita_touch_capture, kOnOff, 2, ON_OFF, nullptr},
 	{"core3", "FOURTH CORE (NEXT START)", &sms_vita_core3, kOnFirst, 2, ON_OFF, nullptr},
+	{"touch_capture", "FRAME CAPTURE (FRONT TOUCH)", &sms_vita_touch_capture, kOnOff, 2, ON_OFF, nullptr},
 	{"overlap", "FRAME OVERLAP", &sms_vita_overlap, kOnFirst, 2, ON_OFF, overlapChanged},
 	{"gl_thread", "GL THREAD (NEXT START)", &sms_vita_glthread, kOnOff, 2, ON_OFF, nullptr},
 	{"goop_readback", "GOOP READBACK", &sms_vita_goop, kOnFirst, 2, ON_OFF, goopChanged},
@@ -189,6 +195,7 @@ const Item kAdvanced[] = {
 	{"gpu_test", "GPU TEST (NEXT START)", &sms_vita_gpu_test, kGpuTest, 5, NUMBER, nullptr},
 	{"gx_memo", "GX REINIT CACHE", &sms_vita_memo, kOnFirst, 2, ON_OFF, memoChanged},
 	{"heat_haze", "HEAT SHIMMER (NEXT START)", &sms_vita_heat_haze, kOnOff, 2, ON_OFF, nullptr},
+	{"join_particles", "JOIN PARTICLES", &gx::s_joinParticles, kOnFirst, 2, ON_OFF, nullptr},
 	{"late_yield", "LATE FRAME: BACKGROUND", &sms_vita_late_yield, kLateYield, 3, PERCENT, lateYieldChanged},
 	{"lean_depth", "LEAN DEPTH (NEXT START)", &sms_vita_lean_depth, kOnFirst, 2, ON_OFF, nullptr},
 	{"lean_irq", "LEAN IRQ CHECKS", &sms_vita_lean_irq, kOnFirst, 2, ON_OFF, leanIrqChanged},
@@ -199,16 +206,21 @@ const Item kAdvanced[] = {
 	{"pkt_replay", "PACKET REPLAY (NEXT START)", &sms_vita_pkt_replay, kOnOff, 2, ON_OFF, nullptr},
 	{"perf_zones", "PERF ZONES (NEXT START)", &sms_vita_zones, kOnOff, 2, ON_OFF, nullptr},
 	{"same_state", "SAME-STATE DRAWS", &sms_vita_same_state, kOnFirst, 2, ON_OFF, sameStateChanged},
+	{"shared_vertices", "SHARED VERTICES", &gx::s_meshShare, kOnFirst, 2, ON_OFF, nullptr},
 	{"short_shaders", "SHORT SHADERS (NEXT START)", &sms_vita_short_shaders, kOnFirst, 2, ON_OFF, nullptr},
 	{"skip_empty_emitters", "SKIP EMPTY EMITTERS", &sms_vita_skip_empty_emitters, kOnFirst, 2, ON_OFF, nullptr},
 	{"cull", "SKIP OFF-SCREEN", &sms_vita_cull, kOnFirst, 2, ON_OFF, cullChanged},
 	{"skip_same", "SKIP UNCHANGED", &sms_vita_skip_same, kOnFirst, 2, ON_OFF, skipSameChanged},
+	{"water_passes", "SKIP WATER PASSES", &port_water_passes, kOnFirst, 2, ON_OFF, nullptr},
+	{"sky_last", "SKY LAST", &port_sky_last, kOnFirst, 2, ON_OFF, nullptr},
+	{"small_textures", "SMALL TEXTURES (NEXT START)", &gx::s_smallTextures, kOnFirst, 2, ON_OFF, nullptr},
 	{"preempt_gap", "SOUND CHECK GAP (US)", &sms_vita_preempt_gap, kPreemptGaps, 5, NUMBER, preemptGapChanged},
 	{"obj_irq", "SOUND CHECKS IN OBJECTS", &sms_vita_obj_irq, kOnFirst, 2, ON_OFF, nullptr},
 	{"sound_waits", "SOUND IN DRAW WAITS", &sms_vita_sound_waits, kOnFirst, 2, ON_OFF, soundWaitsChanged},
 	{"sound_preempt", "SOUND PREEMPTION", &sms_vita_sound_preempt, kOnFirst, 2, ON_OFF, soundPreemptChanged},
 	{"study_tour", "STUDY TOUR (PLAYS ITSELF)", &port_tour_on, kTours, 12, TOUR, nullptr},
 	{"thread_layout", "THREAD LAYOUT (NEXT START)", &sms_vita_thread_layout, kLayouts, 4, NUMBER, nullptr},
+	{"trim_particles", "TRIM PARTICLES", &gx::s_trimParticles, kOnFirst, 2, ON_OFF, nullptr},
 	{"uniform_cache", "UNIFORM CACHE", &sms_vita_uniform_cache, kOnFirst, 2, ON_OFF, uniformCacheChanged},
 };
 const int kSettingsCount = int(sizeof kSettings / sizeof kSettings[0]), kAdvancedCount = int(sizeof kAdvanced / sizeof kAdvanced[0]);

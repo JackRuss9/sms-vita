@@ -129,12 +129,22 @@ Settings marked *(next start)* take effect when the game is started again; the o
 
 | Setting | Default | What it does, and why that default |
 | --- | --- | --- |
-| SHOW FPS | OFF | The frames per second in the top-left corner. Off to keep the screen clean. |
-| SHOW RESOLUTION | OFF | The current internal resolution next to the FPS (useful with AUTO). Off to keep the screen clean. |
+| ADVANCED SETTINGS | | Opens the settings below. Circle goes back. |
+| CLEAN FILLS | ON | The game fills the whole frame buffer's alpha before every effect that marks pixels in it (water, silhouettes). Fills that change nothing are left out and the others cut to what changed. |
+| COPIES ON DEMAND | ON | The copy of the picture that water and heat look through is only made while something on the screen uses it. |
+| DIRECT SCREEN | ON | The finished picture is shown from where it was drawn instead of being copied first. |
+| JOIN PARTICLES | ON | Particles of the same kind are one draw even if their colours differ. |
+| RESET TO DEFAULTS (X) | | Puts every setting in this menu and in the advanced settings back to its default (the cheats are not touched). |
 | RESOLUTION | AUTO | How many pixels the game draws: 100%, 87%, 75%, 62%, 50% of the GameCube's resolution, or AUTO. AUTO watches whether the GPU (the graphics chip) is what slows a scene down: if it is, it lowers the resolution a step (down to 62%); when the GPU has been idle for a while, it raises it again. Fewer pixels only help where the GPU is the limit, so AUTO keeps the sharpest picture that does not cost frames. |
 | SCREEN *(next start)* | 16:9 | Widescreen (the game is drawn wider, not stretched) or the original 4:3. 4:3 draws less and is ~15% faster, but the Vita's screen is 16:9. |
-| ADVANCED SETTINGS | | Opens the settings below. Circle goes back. |
-| RESET TO DEFAULTS (X) | | Puts every setting in this menu and in the advanced settings back to its default (the cheats are not touched). |
+| SHARED VERTICES | ON | Models' corners that are the same are worked out once, and solid models' triangles are put in the order that suits the GPU. |
+| SHOW FPS | OFF | The frames per second in the top-left corner. Off to keep the screen clean. |
+| SHOW RESOLUTION | OFF | The current internal resolution next to the FPS (useful with AUTO). Off to keep the screen clean. |
+| SKIP WATER PASSES | ON | Water effects with no water on the screen are not drawn, and the light round the Shine Gate and the glow over Bowser's bath take fewer passes. |
+| SKY LAST | ON | The sky is drawn after the solid scenery, only where it shows. |
+| SMALL PASSES | ON | Small pictures made in a corner of the frame buffer (goop maps, shadows, signs) no longer make the GPU load and store all of it. If parts of the picture flicker or go missing, turn this off first. |
+| SMALL TEXTURES *(next start)* | ON | Grey textures (particles, shadows, letters) take one or two bytes a pixel instead of four. |
+| TRIM PARTICLES | ON | Large particles are cut to the part of their texture that is not empty. |
 
 ### Advanced settings
 
@@ -228,6 +238,7 @@ ignores), then build again.
 | `vita/data/` | `env.txt`, the optional start-up switches |
 | `vita/livearea/` | the home screen pictures, and `make.py` for your own |
 | `NOTES.md` | the development log: every change, measurement and why |
+| `PENDING.md` | what is known to be left to do for speed |
 | `CHANGELOG.md` | what each release brings |
 
 The structure and parts of `vita/` follow [sms-switch](https://github.com/chasem-dev/sms-switch)

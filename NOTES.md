@@ -1679,3 +1679,41 @@ The game's thread in the plaza, same estimate: 44 -> 39 ms (prefetches are not i
   pictures with SKIP OFF-SCREEN on and off are the same over Bianco Hills.
 - Game's thread in the plaza, same estimate: 39 -> ~37 ms with the matrices on
   their core; render thread 24 -> 22; GL thread 27 -> 25.
+
+### v1.2 test 4: the GPU
+Pixels drawn a frame, in screens (a real GL in the simulation, GL_SAMPLES_PASSED per draw). "Blended" is what the SGX cannot skip: blends, and
+writes of the alpha or the colour alone.
+
+| | Test 3: blended | Test 4: blended |
+| --- | --- | --- |
+| Delfino Plaza (20 Shines) | 9.4 and 3 fills | 1.3 and 0.8 fills |
+| Gelato Beach | 2.7 and 2 fills | 0.4 and 1 fill |
+| Bianco Hills | 2.6 and 2 fills | 0.4 and 1 fill |
+
+Pictures of both against test 3's: the same but for 2 in 255 at most (plaza), 4 pixels (Gelato) and none (Bianco, Noki Bay, the last fight).
+
+- SKIP WATER PASSES (decomp patches AK, AM). TModelWaterManager::drawShineShadowVolume: 7 screens a frame in the plaza until 60 Shines. It
+  counts in the alpha how many of five nested spheres round the Shine Gate each pixel is inside of, and darkens what is outside. With the
+  camera inside the smallest (tested against its faces), the pixels beyond a sphere are those its far side does not hide: each sphere
+  darkens only those. The boxes of water volumes, silhouettes and mirrors are not drawn when no drop marked anything. The bath's glow was
+  max(0, picture - blur) + blur: one pass with the maximum (blend mode 4, the port's own).
+- SKY LAST (AL): TPerformList holds back "DrawBuf Sky Opa/Xlu" until "DrawBuf MapOpa" is done, with the viewport's depth at the far plane.
+  Some skies (Bianco) do not test depth: applyGlState makes them, by that viewport.
+- CLEAN FILLS: the alpha's known value and dirty box (planDraw) leave out SMS_FillScreenAlpha or cut it. Boxes of what writes alpha come
+  from the vertices, or from the box of a kept display list.
+- The pixel counter: the game clears it, reads it and leaves it counting. It ran over the whole frame, and nothing could be left out then.
+  It stops at the token that reads it.
+- DIRECT SCREEN: the display copy swaps the frame buffer's texture with the one shown two frames before. The clear waits for the screen's
+  scene: before, the frame buffer's scene was begun for it, stored, and loaded again.
+- SMALL PASSES (vitaGL patch 0014, sceGxmBeginScene's valid region): goop maps, shadow pictures and the shirt's signs are drawn in the
+  frame buffer's corner and copied out with a clear, 1 to 3 a frame, and each was a pass over 854 x 528 pixels with its depth, loaded and
+  stored. The clear between frames is made corner first too (efbTouch). NOT testable in the simulation beyond the clears.
+- COPIES ON DEMAND: a copy unread for 30 frames is left out, and made at the first draw that reads it (lateCopy).
+- SHARED VERTICES (arenaUpload): the scenery is strips of 4 triangles, 1.5 vertices a triangle and no two alike for the GPU. Merging equal ones
+  and ordering solid lists (tipsify, 16 entries) leaves about 1.05. At most 5 ms a frame are spent on it; the rest waits.
+- The arena's leak: a list deformed every frame and drawn twice in it was uploaded each time (8.6 KB a frame): full after 2900 frames, then
+  everything again. A list goes to the arena once it outlives its frame.
+- JOIN PARTICLES: JParticle's quads (a position and a coordinate, no lit channel) take the TEV registers C0 and C1 in their vertices (VF_VREG,
+  SHORT_VREG). Last fight: 29 draws became 1, the same picture to the bit.
+- TRIM PARTICLES: the octagon round a texture's texels that are not see-through; quads over 2000 pixels are cut to it when a see-through texel
+  comes to an alpha of 0. Textures keep 47 to 92%.

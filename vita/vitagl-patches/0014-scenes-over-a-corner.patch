@@ -1,0 +1,73 @@
+sms-vita: scenes over a corner of a framebuffer (vglSceneRegion, vglSceneCovers).
+
+--- a/source/gxm.c	2027-01-01 15:56:54.833003875 +0100
++++ b/source/gxm.c	2027-01-01 15:56:55.286843940 +0100
+@@ -652,6 +652,25 @@
+ 		sceDisplayWaitVblankStartMulti(vsync_interval);
+ }
+ 
++// sms-vita: a framebuffer's scenes over a corner of it alone (from 0, 0): the GPU then neither loads nor stores the rest. What lies outside keeps
++// what it had.
++static framebuffer *sms_region_fb = NULL; // whose next scene
++static SceGxmValidRegion sms_region;
++static uint32_t sms_scene_w = 0, sms_scene_h = 0; // what the scene begun last covers
++static GLboolean sms_region_off = GL_FALSE;       // refused once
++
++GLboolean vglSceneCovers(GLuint target, uint32_t w, uint32_t h) {
++	return in_use_framebuffer == (framebuffer *)target && needs_end_scene && !needs_scene_reset && !dirty_framebuffer && !dirty_query && w <= sms_scene_w && h <= sms_scene_h;
++}
++
++void vglSceneRegion(GLuint target, uint32_t w, uint32_t h) {
++	sms_region_fb = sms_region_off ? NULL : (framebuffer *)target;
++	sms_region.xMax = w - 1;
++	sms_region.yMax = h - 1;
++	if (in_use_framebuffer == (framebuffer *)target)
++		dirty_framebuffer = GL_TRUE;
++}
++
+ void scene_reset(void) {
+ 	if (in_use_framebuffer != active_write_fb || needs_scene_reset || dirty_framebuffer || dirty_query) {
+ 		scene_not_flushed = GL_TRUE;
+@@ -746,6 +765,10 @@
+ 				}
+ 			}
+ #endif
++			const SceGxmValidRegion *sms_valid = sms_region_fb == active_write_fb && sms_region.xMax < active_write_fb->width && sms_region.yMax < active_write_fb->height ? &sms_region : NULL;
++			sms_scene_w = sms_valid ? sms_valid->xMax + 1 : 0xFFFFFFFF;
++			sms_scene_h = sms_valid ? sms_valid->yMax + 1 : 0xFFFFFFFF;
++			sms_region_fb = NULL;
+ 			SMS_WAIT_BEGIN();
+ #ifdef HAVE_SHARED_RENDERTARGETS
+ 			render_target *fbo_rt = (render_target *)active_write_fb->target;
+@@ -756,9 +779,18 @@
+ #else
+ 			int r = sceGxmBeginScene(gxm_context, 0, active_write_fb->target,
+ #endif
+-					NULL, NULL, NULL,
++					sms_valid, NULL, NULL,
+ 					&active_write_fb->colorbuffer,
+ 					active_write_fb->depthbuffer_ptr);
++			if (r && sms_valid) {
++				sms_region_off = GL_TRUE;
++				sms_scene_w = sms_scene_h = 0xFFFFFFFF;
++#ifdef HAVE_SHARED_RENDERTARGETS
++				r = sceGxmBeginScene(gxm_context, 0, fbo_rt->rt, NULL, NULL, NULL, &active_write_fb->colorbuffer, active_write_fb->depthbuffer_ptr);
++#else
++				r = sceGxmBeginScene(gxm_context, 0, active_write_fb->target, NULL, NULL, NULL, &active_write_fb->colorbuffer, active_write_fb->depthbuffer_ptr);
++#endif
++			}
+ 			SMS_WAIT_END(1);
+ #ifdef LOG_ERRORS
+ 			if (r)
+--- a/source/vitaGL.h	2027-01-01 15:56:54.833167491 +0100
++++ b/source/vitaGL.h	2027-01-01 15:56:55.287095291 +0100
+@@ -1323,6 +1323,9 @@
+ GLsizei vglTexImageDepthBufferFb(GLuint fb);
+ // sms-vita: a framebuffer's (0: the screen's) depth is neither loaded nor stored at scene boundaries.
+ void vglFramebufferDepthScratch(GLuint fb, GLboolean scratch);
++// sms-vita: the next scene on a framebuffer covers only its corner of w x h pixels (one open there is ended); whether the open one covers that much.
++void vglSceneRegion(GLuint fb, uint32_t w, uint32_t h);
++GLboolean vglSceneCovers(GLuint fb, uint32_t w, uint32_t h);
+ 
+ // Makes vitaGL use cached memory instead of uncached memory for its internal memory pools. Must be called before vglInit*.
+ void vglUseCachedMem(GLboolean use);

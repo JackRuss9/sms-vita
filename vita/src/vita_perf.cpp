@@ -118,6 +118,7 @@ extern "C" int sms_vita_autores;        // vita_menu.cpp: RESOLUTION AUTO
 extern "C" int sms_vita_gl_ready(void);  // vita_gl.cpp
 extern "C" void vglSmsGpuTimer(int on);
 extern "C" void GXPC_SetZones(int on);                                                   // sms-port gx_render.cpp
+extern "C" void GXPC_GetGpuSaved(unsigned o[10]);
 extern "C" void GXPC_GetCulled(unsigned* shapes, unsigned* runs, unsigned* verts);  // the same
 extern "C" unsigned sms_vita_jobs_run[2];                                                // sms-port port_jobs.cpp
 extern "C" int port_tour_on;                                                             // sms-port port_tour.cpp
@@ -285,6 +286,15 @@ int report_thread(SceSize, void*)
 			        "(%.0f vertices); matrix jobs per frame: %.0f on their core, %.0f on the game's\n",
 			        n, n35, n50, mx / 1000.0, (sh - ls) / d, (rn - lr) / d, (vt - lv) / d, (j0 - lj[0]) / d, (j1 - lj[1]) / d);
 			ls = sh, lr = rn, lv = vt, lj[0] = j0, lj[1] = j1;
+			static unsigned was[10];
+			unsigned o[10];
+			GXPC_GetGpuSaved(o);
+			fprintf(stderr,
+			        "[vita] gpu work left out per frame: %.1f fills, %.1f more cut, %.1f copies; %.0f particles in %.0f draws, %.1f cut; "
+			        "shared vertices: %u lists, %u triangles, %u vertices made %u\n",
+			        (o[0] - was[0]) / d, (o[1] - was[1]) / d, (o[2] - was[2]) / d, (o[3] - was[3]) / d, (o[4] - was[4]) / d, (o[5] - was[5]) / d,
+			        o[6], o[8], o[7], o[9]);
+			memcpy(was, o, sizeof was);
 		}
 		char line[768];
 		int used = snprintf(line, sizeof line, "[vita] perf over %.1f s: %.2f frames/s (resolution %.0f%%);", seconds,
