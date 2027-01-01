@@ -1717,3 +1717,36 @@ Pictures of both against test 3's: the same but for 2 in 255 at most (plaza), 4 
   SHORT_VREG). Last fight: 29 draws became 1, the same picture to the bit.
 - TRIM PARTICLES: the octagon round a texture's texels that are not see-through; quads over 2000 pixels are cut to it when a see-through texel
   comes to an alpha of 0. Textures keep 47 to 92%.
+
+### v1.2 test 5: what is said twice
+From a log of test 2 at 100%: with 126 draws (the file select) the GPU is what the frame waits for, 45 ms of 56; with 850 (at 75%) the
+game's thread is, 38 of 38. So both count. Times below are estimates of the simulation's ARM build in Delfino Plaza (instructions and
+cache misses): good for comparing, not for frame rates, and its memory is slower at writing what the GPU reads than the Vita's.
+
+- SHORT COMMANDS (gx_api.cpp, decomp patches AO, AQ; game thread about -4 ms of 38, render thread +1):
+  - A GX block (ReInitializeGX, J3DSys::drawInit; 55 a frame) goes as its address; the render thread compares it with the registers it holds,
+    four at a time (memoApplyOp). The game's thread only notes that they are known now.
+  - A shape's matrices (2800 a frame, 250 KB) go as the address of the model's array. J3D swaps two arrays, so the one being drawn is not
+    written for a frame: GXPC_MtxWrite is called at the swap, and if the render thread has yet to read that array, waits for that frame, as the
+    end of the frame would. One named twice in a frame is copied from then on. VSIM_BYNAME=1 sums the matrices when named and when read:
+    none differ, also with the render thread slowed down.
+  - A material's list the same way (J3DDrawPacket::beginDL).
+  - Lists sent whole because something beside them was written (the stamps are of pages): 133 a frame, 49 KB. Compared with a copy: 4 left.
+- JOIN PIECES (bakePiece, bakeVerts): Delfino's palms are 11 leaves of 36 triangles each, a list and a matrix per leaf, 154 draws in a row
+  apart only by the matrix. A piece of under 5 KB, whose matrix does nothing but place it (no lit coordinates, perspective), is kept as
+  pointers to its vertices (without doubles) and its matrices; the drawing thread writes them in the camera's coordinates straight into the
+  vertex buffer, and the batch is drawn with the identity. Draws: plaza 698 -> 536, last fight 482 -> 290 (the bath's depth map was 161).
+  A piece nobody joined goes the usual way until the next multiple of 64 frames. Transforming on the render thread instead cost more than
+  it saved: three copies.
+- The vectors of a display list made again are freed by the drawing thread after the batches that may read them. Before, they could be
+  freed under it.
+- TEXTURE ORDER (stageSend; vitaGL patch 0015, vglTexSwizzled): every level in Morton order, in one go (no glGenerateMipmap and no wait for the
+  transfer queue). Two bytes a texel (U1U5U5U5) when every texel is exactly that, or for CMPR with see-through texels (565 colours: at most 4 in
+  255 off); DXT5 for those where no such block uses the colour half way, exact. A texture uploaded more than 8 times goes line by line.
+  Pictures: at most 4 in 255 on distant walls.
+- Calls into vitaGL that have no proxy must check glt::onGlThread: the first font was uploaded before the draws moved to the drawing thread,
+  and came out white in the simulation. SMALL PASSES (test 4) had the same hole in the first frames.
+- The light round the Shine Gate from outside its spheres (AN): only the spheres the camera is outside of are counted in the alpha.
+- Shadow volumes: 0.2 of the plaza's 4.6 screens, so a stencil would save 0.1. Left.
+- STUDY TOUR compares: at the first slow view of each stop, windows of 2.5 s with everything on, without five of the options (the next five
+  at the next stop) and with everything on again. `vita/tools/study_report.py` says how many ms a frame each saves, by stage.

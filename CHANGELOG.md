@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.2 test 4 (1 January 2027): the same picture for less work
+## v1.2 test 5 (1 January 2027): the same picture for less work
 
 Aimed at 30 fps with RESOLUTION at 100%. Measured with the port running on a
 PC and its ARM code in an emulator, **not yet on a Vita**: the game's thread
@@ -19,6 +19,15 @@ small differences in a few pixels (under 0.2% of them).
   SMALL PASSES, COPIES ON DEMAND.
 - SHARED VERTICES: a third less vertices for the GPU to work out in the scenery
   (new in test 4).
+- JOIN PIECES: a palm's leaves, the shadows' volumes and the bath's depth map
+  were a draw each; now one for many. Delfino Plaza goes from 698 draws to 536
+  and the last fight from 482 to about 290 (new in test 5).
+- SHORT COMMANDS: what does not change, or stays where the game wrote it, is
+  named for the other cores instead of copied (new in test 5).
+- TEXTURE ORDER: textures in the GPU's own order, and two bytes a pixel or
+  compressed where nothing is lost by it (new in test 5).
+- The light round the Shine Gate seen from outside it, and the mirrors' sky,
+  fill less of the screen (new in test 5).
 - JOIN PARTICLES and TRIM PARTICLES: 30 draws of fire or smoke become one, and
   the empty corners of the large ones are not drawn (new in test 4).
 - SMALL TEXTURES: a quarter of the memory for grey textures (new in test 4).
@@ -36,7 +45,8 @@ small differences in a few pixels (under 0.2% of them).
 - MATRIX THREAD: the models' matrices are worked out on another core.
 - STUDY TOUR: the game visits its stages by itself, looks round at the busiest
   places of each and writes what they cost to the log
-  (`vita/tools/study_report.py` makes tables of it).
+  (`vita/tools/study_report.py` makes tables of it). At slow places it also
+  measures what some of the options are worth, one by one (new in test 5).
 - Fixed: a screen copy finished late, as a stage ended, could be written over
   the next stage's files in memory.
 - BACKGROUND SHADERS: every shader the game is known to use is compiled once by

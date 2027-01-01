@@ -130,21 +130,11 @@ Settings marked *(next start)* take effect when the game is started again; the o
 | Setting | Default | What it does, and why that default |
 | --- | --- | --- |
 | ADVANCED SETTINGS | | Opens the settings below. Circle goes back. |
-| CLEAN FILLS | ON | The game fills the whole frame buffer's alpha before every effect that marks pixels in it (water, silhouettes). Fills that change nothing are left out and the others cut to what changed. |
-| COPIES ON DEMAND | ON | The copy of the picture that water and heat look through is only made while something on the screen uses it. |
-| DIRECT SCREEN | ON | The finished picture is shown from where it was drawn instead of being copied first. |
-| JOIN PARTICLES | ON | Particles of the same kind are one draw even if their colours differ. |
 | RESET TO DEFAULTS (X) | | Puts every setting in this menu and in the advanced settings back to its default (the cheats are not touched). |
 | RESOLUTION | AUTO | How many pixels the game draws: 100%, 87%, 75%, 62%, 50% of the GameCube's resolution, or AUTO. AUTO watches whether the GPU (the graphics chip) is what slows a scene down: if it is, it lowers the resolution a step (down to 62%); when the GPU has been idle for a while, it raises it again. Fewer pixels only help where the GPU is the limit, so AUTO keeps the sharpest picture that does not cost frames. |
 | SCREEN *(next start)* | 16:9 | Widescreen (the game is drawn wider, not stretched) or the original 4:3. 4:3 draws less and is ~15% faster, but the Vita's screen is 16:9. |
-| SHARED VERTICES | ON | Models' corners that are the same are worked out once, and solid models' triangles are put in the order that suits the GPU. |
 | SHOW FPS | OFF | The frames per second in the top-left corner. Off to keep the screen clean. |
 | SHOW RESOLUTION | OFF | The current internal resolution next to the FPS (useful with AUTO). Off to keep the screen clean. |
-| SKIP WATER PASSES | ON | Water effects with no water on the screen are not drawn, and the light round the Shine Gate and the glow over Bowser's bath take fewer passes. |
-| SKY LAST | ON | The sky is drawn after the solid scenery, only where it shows. |
-| SMALL PASSES | ON | Small pictures made in a corner of the frame buffer (goop maps, shadows, signs) no longer make the GPU load and store all of it. If parts of the picture flicker or go missing, turn this off first. |
-| SMALL TEXTURES *(next start)* | ON | Grey textures (particles, shadows, letters) take one or two bytes a pixel instead of four. |
-| TRIM PARTICLES | ON | Large particles are cut to the part of their texture that is not empty. |
 
 ### Advanced settings
 
@@ -157,8 +147,11 @@ order, as in the menu.
 | BACKGROUND SHADERS *(next start)* | ON | Compiles every shader the game is known to use on a low-priority thread while you play, once; with SHOW FPS, "SH 45%" shows how far it is. |
 | BATCH SHADOWS | ON | Round shadows that do not touch each other on the screen are drawn together instead of one by one. |
 | BILINEAR MIPS *(next start)* | OFF | Textures read from one size level instead of blending two (cheaper filtering). No measurable gain, so the original filtering is kept. |
+| CLEAN FILLS | ON | The game fills the whole frame buffer's alpha before every effect that marks pixels in it (water, silhouettes). Fills that change nothing are left out and the others cut to what changed. |
 | CMPR AS DXT1 *(next start)* | ON | The GameCube's compressed textures are kept compressed on the Vita (its DXT1 format is the same idea) instead of being expanded. Less memory and faster. |
+| COPIES ON DEMAND | ON | The copy of the picture that water and heat look through is only made while something on the screen uses it. |
 | DIRECT DRAW | ON | Larger caches in the graphics library (vitaGL) and no scanning of index data on each draw. Faster. |
+| DIRECT SCREEN | ON | The finished picture is shown from where it was drawn instead of being copied first. |
 | DL REUSE | ON | Display lists (prepared lists of drawing commands) that did not change are sent by address instead of being copied again. Faster. |
 | DRAW THREAD *(next start)* | ON | The actual drawing runs on a third core, so the Vita's three cores share the work: game, graphics translation, drawing. Faster. |
 | DUAL CORE *(next start)* | ON | The game runs on one CPU core while its graphics are translated on a second core, like Dolphin's dual-core mode. Much faster. |
@@ -175,6 +168,8 @@ order, as in the menu.
 | GPU TEST *(next start)* | 0 | A diagnostic for developers: 1 flat pixels, 2 no texture reads, 3 no alpha tests, 4 no screen copies. Shows what costs GPU time; the picture is wrong when it is not 0. |
 | GX REINIT CACHE | ON | The game resets the whole graphics state many times a frame, always to the same values: the result is recorded once and reused. Faster. |
 | HEAT SHIMMER *(next start)* | OFF | The heat-wave distortion around the sun in some places. It costs a few fps for a subtle effect. |
+| JOIN PARTICLES | ON | Particles of the same kind are one draw even if their colours differ. |
+| JOIN PIECES | ON | Small pieces of scenery that differ only in where they are (palm leaves, shadows) are one draw instead of one each. |
 | LATE FRAME: BACKGROUND | 0% | When a frame is late, the share of a frame given to the game's lower-priority threads before going on (0%, 10%, 25%). The PC port uses 25%; on the Vita every frame was late at first, so it only slowed the game. 0% is faster with no sound problems. |
 | LEAN DEPTH *(next start)* | ON | Screen copies, the final screen and the post-processing passes do not keep a depth buffer between passes, since they do not need one. Less GPU memory traffic. |
 | LEAN IRQ CHECKS | ON | The sound layer waits for the mixer to say it is ready instead of asking again at every check. Less work, no sound difference. |
@@ -185,16 +180,24 @@ order, as in the menu.
 | PACKET REPLAY *(next start)* | OFF | An experiment: model materials drawn again from a recording. It turned out slower in the final build, so it is off. |
 | PERF ZONES *(next start)* | OFF | Detailed timers in `sms.log`, for finding what is slow. They slow the game down themselves. |
 | SAME-STATE DRAWS | ON | A draw that uses exactly the same settings as the one before skips setting them up again. Faster. |
+| SHARED VERTICES | ON | Models' corners that are the same are worked out once, and solid models' triangles are put in the order that suits the GPU. |
+| SHORT COMMANDS | ON | The game names what it wants drawn (matrices, blocks of settings, lists that did not change) instead of copying it for the other cores. |
 | SHORT SHADERS *(next start)* | ON | GPU programs with only the work the picture needs, and no blending or alpha test where it changes nothing. |
 | SKIP EMPTY EMITTERS | ON | Particle emitters that currently have no particles are not drawn. Faster, no visible difference. |
 | SKIP OFF-SCREEN | ON | Pieces of the scenery that are wholly outside the view are not drawn. |
 | SKIP UNCHANGED | ON | Graphics registers that already hold a value are not written again. |
+| SKIP WATER PASSES | ON | Water effects with no water on the screen are not drawn, and the light round the Shine Gate and the glow over Bowser's bath take fewer passes. |
+| SKY LAST | ON | The sky is drawn after the solid scenery, only where it shows. |
+| SMALL PASSES | ON | Small pictures made in a corner of the frame buffer (goop maps, shadows, signs) no longer make the GPU load and store all of it. If parts of the picture flicker or go missing, turn this off first. |
+| SMALL TEXTURES *(next start)* | ON | Grey textures (particles, shadows, letters) take one or two bytes a pixel instead of four. |
 | SOUND CHECK GAP (US) | 0 | The shortest time between two of those checks (0 to 2000 microseconds). Larger gaps made no difference to speed and the music stuttered at 2000. |
 | SOUND CHECKS IN OBJECTS | ON | The same check also after each object is updated, so long busy frames do not starve the sound. |
 | SOUND IN DRAW WAITS | ON | Lets the game's sound code run while the game waits for the graphics, instead of in the middle of the next frame. Smoother music. |
 | SOUND PREEMPTION | ON | The graphics calls double as moments where the sound may take its turn, as on the GameCube, where the sound runs on interrupts. Without it the music stuttered a lot. |
-| STUDY TOUR (PLAYS ITSELF) | OFF | The game visits every stage (about an hour) or those of one world by itself, turns the camera round at the busiest places and writes their frame rate and costs to `sms.log`. Do not save afterwards: start the game again. Always OFF at the start. |
+| STUDY TOUR (PLAYS ITSELF) | OFF | The game visits every stage (about an hour and a quarter) or those of one world by itself, turns the camera round at the busiest places and writes their frame rate and costs to `sms.log`. Where a stage falls short of 30 fps it also stands still for 20 seconds and switches some of the options above off, one at a time, to note what each is worth (they are all put back). Do not save afterwards: start the game again. Always OFF at the start. |
+| TEXTURE ORDER *(next start)* | ON | Textures are kept in the order the graphics chip reads them best, and those with few colours take half the memory. If a texture looks scrambled, turn this off. |
 | THREAD LAYOUT *(next start)* | 1 | How the game's threads are spread over the Vita's cores. 1: the sound mixer away from the game's core and above the drawing thread. 0: everything on default cores (more music stutter). 2 and 3: other arrangements that were tested and found slower or with worse sound. |
+| TRIM PARTICLES | ON | Large particles are cut to the part of their texture that is not empty. |
 | UNIFORM CACHE | ON | Shader values that are the same as last time are not uploaded again. Faster. |
 
 ## Building

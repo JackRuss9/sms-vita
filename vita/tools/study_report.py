@@ -38,7 +38,7 @@ def name(addr, now):
 views, cur = [], None
 num = r'([\d.]+)'
 for l in open(a.log, errors='replace'):
-    m = re.match(r'\[study\] window (\S+) stop=(\d+)/\d+ scene=(\S+) area=(\S+) view=(\d+)/\d+ at=(\S+) name=(.*)', l)
+    m = re.match(r'\[study\] window (\S+(?: without=\S+)?) stop=(\d+)/\d+ scene=(\S+) area=(\S+) view=(\d+)/\d+ at=(\S+) name=(.*)', l)
     if m:
         cur = dict(kind=m[1], stop=int(m[2]), scene=m[3], area=m[4], view=int(m[5]), at=m[6], name=m[7].strip(), threads={}, objects=[])
         views.append(cur)
@@ -87,3 +87,27 @@ for v in sorted(basev, key=lambda v: v.get('fps', 99))[:a.slow]:
         if d['kind'] == 'detail' and (d['stop'], d['view']) == (v['stop'], v['view']):
             for t, n, c in d['objects'][:10]:
                 print('      %5.1f ms x%-4.0f %s' % (t, c, n))
+
+# COMPARE: what the frame costs without an option, against the windows with all of them before and after
+runs = {}
+for v in views:
+    if v['kind'].startswith('compare'):
+        runs.setdefault(v['stop'], []).append(v)
+by = {}
+for stop, vs in runs.items():
+    with_all = [v for v in vs if v['kind'].endswith('=-') and v.get('fps')]
+    if not with_all:
+        continue
+
+    def costs(v):
+        cpu = lambda k: v['threads'].get(k, 0) * 10 / v['fps']
+        return [1000 / v['fps'], v.get('render', 0), v.get('gpu', 0), cpu('Main'), cpu('T2')]
+    base = [sum(c) / len(with_all) for c in zip(*map(costs, with_all))]
+    for v in vs:
+        if not v['kind'].endswith('=-') and v.get('fps'):
+            by.setdefault(v['kind'].split('=')[1], []).append([c - b for c, b in zip(costs(v), base)] + [v['scene']])
+if by:
+    print('\nWithout each option, ms a frame more (mean of the stops: frame, render thread, GPU, game thread, GL thread):')
+    for k, rows in sorted(by.items(), key=lambda x: -sum(r[0] for r in x[1]) / len(x[1])):
+        print('%-28s' % k, ' '.join('%+6.1f' % (sum(r[i] for r in rows) / len(rows)) for i in range(5)),
+              ' in %d: %s' % (len(rows), ' '.join('%s %+.1f' % (r[5], r[0]) for r in rows)))

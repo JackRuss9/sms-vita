@@ -10,6 +10,7 @@
 #include <atomic>
 #include <pthread.h>
 #include <stdint.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -118,7 +119,7 @@ extern "C" int sms_vita_autores;        // vita_menu.cpp: RESOLUTION AUTO
 extern "C" int sms_vita_gl_ready(void);  // vita_gl.cpp
 extern "C" void vglSmsGpuTimer(int on);
 extern "C" void GXPC_SetZones(int on);                                                   // sms-port gx_render.cpp
-extern "C" void GXPC_GetGpuSaved(unsigned o[10]);
+extern "C" void GXPC_GetGpuSaved(unsigned o[16]);
 extern "C" void GXPC_GetCulled(unsigned* shapes, unsigned* runs, unsigned* verts);  // the same
 extern "C" unsigned sms_vita_jobs_run[2];                                                // sms-port port_jobs.cpp
 extern "C" int port_tour_on;                                                             // sms-port port_tour.cpp
@@ -238,6 +239,17 @@ SceUID g_ask = -1;
 char g_label[224];
 std::atomic<uint32_t> g_fr{0}, g_fr35{0}, g_fr50{0}, g_frMax{0};  // frames, over 35 and 50 ms, the longest (us)
 
+int g_say = 2;  // how much of the report is written
+__attribute__((format(printf, 2, 3))) void say(int level, const char* fmt, ...)
+{
+	if (level > g_say)
+		return;
+	va_list v;
+	va_start(v, fmt);
+	vfprintf(stderr, fmt, v);
+	va_end(v);
+}
+
 int report_thread(SceSize, void*)
 {
 	GXPC_SetDetailedTimers(1);
@@ -272,8 +284,10 @@ int report_thread(SceSize, void*)
 				}
 			}
 		}
+		// (the tour's comparisons: a few lines each; between them: none)
+		g_say = !asked ? 2 : !strncmp(g_label, "skip", 4) ? 0 : !strncmp(g_label, "compare", 7) ? 1 : 2;
 		if (asked)
-			fprintf(stderr, "[study] window %s\n", g_label);
+			say(1, "[study] window %s\n", g_label);
 		{
 			static unsigned ls = 0, lr = 0, lv = 0, lj[2] = {0, 0};
 			unsigned sh = 0, rn = 0, vt = 0;
@@ -281,19 +295,22 @@ int report_thread(SceSize, void*)
 			const unsigned j0 = sms_vita_jobs_run[0], j1 = sms_vita_jobs_run[1];
 			const double d = frames - lastFrames ? frames - lastFrames : 1;
 			const uint32_t n = g_fr.exchange(0), n35 = g_fr35.exchange(0), n50 = g_fr50.exchange(0), mx = g_frMax.exchange(0);
-			fprintf(stderr,
+			say(1,
 			        "[vita] frames: %u, over 35 ms %u, over 50 ms %u, longest %.1f ms; off the screen per frame: %.0f shapes, %.0f runs "
 			        "(%.0f vertices); matrix jobs per frame: %.0f on their core, %.0f on the game's\n",
 			        n, n35, n50, mx / 1000.0, (sh - ls) / d, (rn - lr) / d, (vt - lv) / d, (j0 - lj[0]) / d, (j1 - lj[1]) / d);
 			ls = sh, lr = rn, lv = vt, lj[0] = j0, lj[1] = j1;
-			static unsigned was[10];
-			unsigned o[10];
+			static unsigned was[16];
+			unsigned o[16];
 			GXPC_GetGpuSaved(o);
-			fprintf(stderr,
+			say(2,
 			        "[vita] gpu work left out per frame: %.1f fills, %.1f more cut, %.1f copies; %.0f particles in %.0f draws, %.1f cut; "
 			        "shared vertices: %u lists, %u triangles, %u vertices made %u\n",
 			        (o[0] - was[0]) / d, (o[1] - was[1]) / d, (o[2] - was[2]) / d, (o[3] - was[3]) / d, (o[4] - was[4]) / d, (o[5] - was[5]) / d,
 			        o[6], o[8], o[7], o[9]);
+			say(2,
+			        "[vita] joined per frame: %.0f pieces in %.0f draws; named: %.1f waits a frame; textures in the GPU's order: %u (%u of two bytes, %u DXT5)\n",
+			        (o[10] - was[10]) / d, (o[11] - was[11]) / d, (o[12] - was[12]) / d, o[13], o[14], o[15]);
 			memcpy(was, o, sizeof was);
 		}
 		char line[768];
@@ -326,7 +343,7 @@ int report_thread(SceSize, void*)
 		if (used < (int)sizeof line)
 			snprintf(line + used, sizeof line - used, "; heap %.1f MB used; free user %.1f MB, cdram %.1f MB",
 			         mi.uordblks / 1048576.0, fm.size_user / 1048576.0, fm.size_cdram / 1048576.0);
-		fprintf(stderr, "%s\n", line);
+		say(1, "%s\n", line);
 		// Where the game thread's time went inside the graphics layer, as a
 		// share of the interval (the layer resets its switch at start-up, so
 		// it is set again each time), and the last frame's work.
@@ -344,10 +361,10 @@ int report_thread(SceSize, void*)
 		GXPC_GetLastFrameStats(&st);
 		const double wall = seconds > 0 ? seconds : 1;
 		if (!detail)
-			fprintf(stderr, "[vita] gx %.0f%%; last frame: %u draws, %u vertices, %u texture uploads, %u shader compiles\n",
+			say(1, "[vita] gx %.0f%%; last frame: %u draws, %u vertices, %u texture uploads, %u shader compiles\n",
 			        100 * (t.gx - lastT.gx) / wall, st.draws, st.vertices, st.textureUploads, st.shaderCompiles);
 		else
-		fprintf(stderr,
+		say(2,
 		        "[vita] gx %.0f%% (vertices %.0f%%, draws %.0f%%, textures %.0f%%, copies %.0f%%, peeks %.0f%%); "
 		        "last frame: %u draws, %u vertices, %u texture uploads, %u shader compiles\n",
 		        100 * (t.gx - lastT.gx) / wall, 100 * (t.vertices - lastT.vertices) / wall,
@@ -369,7 +386,7 @@ int report_thread(SceSize, void*)
 				const uint32_t nfr = frames - lastFrames ? frames - lastFrames : 1;
 				static double lastGpuWait = 0, lastGlWait = 0;
 				const double gpuWait = GXPC_GpuWaitSeconds(), glWait = GXPC_GlThreadWaitSeconds();
-				fprintf(stderr,
+				say(1,
 				        "[vita] dual core: render thread %.0f%% busy, %.1f ms/frame; game waited %.1f ms/frame; "
 				        "%.0f KiB/frame of commands; %.1f syncs/frame; waits for the GL thread %.1f, for the GPU %.1f ms/frame\n",
 				        100 * (busy - lastBusy) / wall, 1000 * (busy - lastBusy) / nfr, 1000 * (wait - lastWait) / nfr,
@@ -399,7 +416,7 @@ int report_thread(SceSize, void*)
 		}
 		if (su < (int)sizeof stages)
 			snprintf(stages + su, sizeof stages - su, "; stages %.1f of %.1f ms", sum, 1000.0 * seconds / nf);
-		fprintf(stderr, "%s\n", stages);
+		say(2, "%s\n", stages);
 		{
 			uint64_t setupUs = 0, gxmUs = 0;
 			uint32_t draws = 0;
@@ -411,7 +428,7 @@ int report_thread(SceSize, void*)
 				int broken = 0;
 				GXPC_GetMemoStats(&hits, &records, &checks, &broken);
 				if (hits != lastHits || records != lastRecords || broken)
-					fprintf(stderr, "[vita] GX reinit cache per frame: copied x%.1f, recorded x%.1f, checked x%.2f%s\n",
+					say(2, "[vita] GX reinit cache per frame: copied x%.1f, recorded x%.1f, checked x%.2f%s\n",
 					        double(hits - lastHits) / nf, double(records - lastRecords) / nf, double(checks - lastChecks) / nf,
 					        broken ? " (OFF: a check differed)" : "");
 				lastHits = hits;
@@ -422,13 +439,13 @@ int report_thread(SceSize, void*)
 				double j3dSec = 0;
 				uint64_t j3dV = 0, allV = 0;
 				GXPC_GetJ3DRender(&j3dSec, &j3dV, &allV);
-				fprintf(stderr, "[vita] J3D on the render thread: %.1f ms per frame, %.0f of %.0f vertices per frame\n",
+				say(2, "[vita] J3D on the render thread: %.1f ms per frame, %.0f of %.0f vertices per frame\n",
 				        j3dSec * 1000.0 / nf, (double)j3dV / nf, (double)allV / nf);
 			}
 			uint32_t cnt[4];
 			vglSmsDrawCounts(cnt);
 			if (draws)
-				fprintf(stderr,
+				say(1,
 				        "[vita] vitaGL per frame (direct draw %s): draw set-up %.1f ms, sceGxmDraw %.1f ms, %.0f draws; "
 				        "layout misses %.1f, vertex patches %.1f, fragment patches %.1f, index scans %.1f\n",
 				        sms_vita_direct_draw ? "on" : "off", setupUs / 1000.0 / nf, gxmUs / 1000.0 / nf,
@@ -446,7 +463,7 @@ int report_thread(SceSize, void*)
 			lastGpuBusy = busyTotal;
 			lastGpuScenes = scenesTotal;
 			if (scenes)
-				fprintf(stderr,
+				say(1,
 				        "[vita] GPU per frame: busy %.1f ms after the scenes were sent, %.1f scenes, longest "
 				        "scene %.1f ms\n",
 				        busy / 1000.0 / nf, (double)scenes / nf, longest / 1000.0);
@@ -454,7 +471,7 @@ int report_thread(SceSize, void*)
 			uint32_t wn[5];
 			vglSmsGxmWaits(wus, wn);
 			if (scenes)
-				fprintf(stderr,
+				say(2,
 				        "[vita] GXM calls per frame: begin scene (screen) %.1f ms (x%.1f), begin scene (texture) %.1f ms "
 				        "(x%.1f), end scene %.1f ms (x%.1f), display queue %.1f ms (x%.1f), swap GC hand-off %.1f ms\n",
 				        wus[0] / 1000.0 / nf, (double)wn[0] / nf, wus[1] / 1000.0 / nf, (double)wn[1] / nf,
@@ -486,7 +503,7 @@ int report_thread(SceSize, void*)
 					else if (zc[i])
 						zu += snprintf(zl + zu, sizeof zl - zu, " %s x%.0f", zn[i], (double)zc[i] / nf);
 				}
-				fprintf(stderr, "%s\n", zl);
+				say(2, "%s\n", zl);
 				// the same zones while J3D's packets were drawn (J3DDrawBuffer::draw)
 				int ju = snprintf(zl, sizeof zl, "[vita] zones per frame inside J3D:");
 				for (int i = 0; i < nz && ju < (int)sizeof zl; i++)
@@ -495,7 +512,7 @@ int report_thread(SceSize, void*)
 						               (double)zjc[i] / nf);
 					else if (zjc[i])
 						ju += snprintf(zl + ju, sizeof zl - ju, " %s x%.0f", zn[i], (double)zjc[i] / nf);
-				fprintf(stderr, "%s\n", zl);
+				say(2, "%s\n", zl);
 			}
 		}
 		{  // the game's threads (the emulated OS): who ran how long, and the hand-overs
@@ -513,7 +530,7 @@ int report_thread(SceSize, void*)
 					if (tus[i] >= 50 * nf || tn[i] >= nf)
 						tu += snprintf(tl + tu, sizeof tl - tu, " %p %.1f ms x%.0f;", tf[i], tus[i] / 1000.0 / nf,
 						               (double)tn[i] / nf);
-				fprintf(stderr, "%s\n", tl);
+				say(2, "%s\n", tl);
 			}
 		}
 		if (sms_vita_census_on()) {  // the J3D census, per frame
@@ -523,7 +540,7 @@ int report_thread(SceSize, void*)
 			             t2 = take(g_cTexGens[2]), t3 = take(g_cTexGens[3]), dl = take(g_cMatDl), dls = take(g_cMatDlSame),
 			             sh = take(g_cShapes), cpu = take(g_cCpuSkin), rg = take(g_cRigid), mg = take(g_cMulti),
 			             rb = take(g_cRigidBytes), mb = take(g_cMultiBytes);
-			fprintf(stderr,
+			say(2,
 			        "[vita] J3D census per frame: materials %.0f (TEV stages 1:%.0f 2:%.0f 3:%.0f 4+:%.0f; tex coords "
 			        "0:%.0f 1:%.0f 2:%.0f 3+:%.0f), material lists rebuilt %.0f (the same as last %.0f); shapes %.0f "
 			        "(CPU-skinned %.0f): rigid groups %.0f (%.0f KiB of lists), multi-matrix groups %.0f (%.0f KiB)\n",
@@ -533,14 +550,14 @@ int report_thread(SceSize, void*)
 		if (sms_vita_census_on()) {  // the textures cached so far, by GX format
 			char tl[600];
 			if (GXPC_TextureCensus(tl, sizeof tl) > 0)
-				fprintf(stderr, "[vita] textures by format (count, game bytes):%s\n", tl);
+				say(2, "[vita] textures by format (count, game bytes):%s\n", tl);
 		}
 		{  // the sound: gaps in the output, and the longest wait for its turn
 			void *wf = nullptr, *wa = nullptr, *wb = nullptr;
 			const unsigned long long wmax = port_os_irq_wait_max(&wf, &wa, &wb);
 			unsigned dryMs = 0, dryLongest = 0;
 			const unsigned dry = port_audio_dry_stats(&dryMs, &dryLongest);
-			fprintf(stderr,
+			say(2,
 			        "[vita] sound: ran dry x%u (%u ms in all, longest %u ms); longest wait for an interrupt %.1f ms "
 			        "(thread %p running, from %p to %p)\n",
 			        dry, dryMs, dryLongest, wmax / 1000.0, wf, wa, wb);
@@ -573,7 +590,7 @@ int report_thread(SceSize, void*)
 					ou += snprintf(ol + ou, sizeof ol - ou, " %p %.1f ms (sound %.1f) x%.0f;", snap[idx[j]].vt,
 					               snap[idx[j]].self / 1000.0 / nf, snap[idx[j]].irq / 1000.0 / nf,
 					               (double)snap[idx[j]].calls / nf);
-				fprintf(stderr, "%s\n", ol);
+				say(2, "%s\n", ol);
 			}
 		}
 		last = now;

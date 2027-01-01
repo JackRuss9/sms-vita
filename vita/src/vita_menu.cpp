@@ -62,8 +62,8 @@ extern "C" int sms_vita_bg_shaders = 1;  // BACKGROUND SHADERS: every known prog
 extern "C" int port_tour_on;               // STUDY TOUR (sms-port port_tour.cpp)
 extern "C" int port_shadow_batch;          // BATCH SHADOWS (sms-port gx_vert.cpp; live)
 extern "C" int port_water_passes, port_sky_last;  // SKIP WATER PASSES, SKY LAST (the same)
-// live too: CLEAN FILLS, DIRECT SCREEN, SHARED VERTICES, JOIN PARTICLES, SMALL TEXTURES, COPIES ON DEMAND, TRIM PARTICLES, SMALL PASSES (sms-port platform/gx)
-namespace gx { extern int s_alphaFills, s_directScreen, s_meshShare, s_joinParticles, s_smallTextures, s_lazyCopies, s_trimParticles, s_smallPasses; }
+// live too: CLEAN FILLS, DIRECT SCREEN, SHARED VERTICES, JOIN PARTICLES, SMALL TEXTURES, COPIES ON DEMAND, TRIM PARTICLES, SMALL PASSES, TEXTURE ORDER, SHORT COMMANDS, JOIN PIECES (sms-port platform/gx)
+namespace gx { extern int s_alphaFills, s_directScreen, s_meshShare, s_joinParticles, s_smallTextures, s_lazyCopies, s_trimParticles, s_smallPasses, s_texOrder, s_shortCmds, s_joinPieces; }
 extern "C" int sms_vita_matrix_thread = 1;  // MATRIX THREAD: models' matrices on another core (sms-port port_jobs.cpp; next start)
 extern "C" int sms_vita_cull = 1;           // SKIP OFF-SCREEN: pieces outside the view are not drawn (live)
 extern "C" void GXPC_SetCull(int on);
@@ -196,6 +196,7 @@ const Item kAdvanced[] = {
 	{"gx_memo", "GX REINIT CACHE", &sms_vita_memo, kOnFirst, 2, ON_OFF, memoChanged},
 	{"heat_haze", "HEAT SHIMMER (NEXT START)", &sms_vita_heat_haze, kOnOff, 2, ON_OFF, nullptr},
 	{"join_particles", "JOIN PARTICLES", &gx::s_joinParticles, kOnFirst, 2, ON_OFF, nullptr},
+	{"join_pieces", "JOIN PIECES", &gx::s_joinPieces, kOnFirst, 2, ON_OFF, nullptr},
 	{"late_yield", "LATE FRAME: BACKGROUND", &sms_vita_late_yield, kLateYield, 3, PERCENT, lateYieldChanged},
 	{"lean_depth", "LEAN DEPTH (NEXT START)", &sms_vita_lean_depth, kOnFirst, 2, ON_OFF, nullptr},
 	{"lean_irq", "LEAN IRQ CHECKS", &sms_vita_lean_irq, kOnFirst, 2, ON_OFF, leanIrqChanged},
@@ -207,6 +208,7 @@ const Item kAdvanced[] = {
 	{"perf_zones", "PERF ZONES (NEXT START)", &sms_vita_zones, kOnOff, 2, ON_OFF, nullptr},
 	{"same_state", "SAME-STATE DRAWS", &sms_vita_same_state, kOnFirst, 2, ON_OFF, sameStateChanged},
 	{"shared_vertices", "SHARED VERTICES", &gx::s_meshShare, kOnFirst, 2, ON_OFF, nullptr},
+	{"short_commands", "SHORT COMMANDS", &gx::s_shortCmds, kOnFirst, 2, ON_OFF, nullptr},
 	{"short_shaders", "SHORT SHADERS (NEXT START)", &sms_vita_short_shaders, kOnFirst, 2, ON_OFF, nullptr},
 	{"skip_empty_emitters", "SKIP EMPTY EMITTERS", &sms_vita_skip_empty_emitters, kOnFirst, 2, ON_OFF, nullptr},
 	{"cull", "SKIP OFF-SCREEN", &sms_vita_cull, kOnFirst, 2, ON_OFF, cullChanged},
@@ -220,6 +222,7 @@ const Item kAdvanced[] = {
 	{"sound_waits", "SOUND IN DRAW WAITS", &sms_vita_sound_waits, kOnFirst, 2, ON_OFF, soundWaitsChanged},
 	{"sound_preempt", "SOUND PREEMPTION", &sms_vita_sound_preempt, kOnFirst, 2, ON_OFF, soundPreemptChanged},
 	{"study_tour", "STUDY TOUR (PLAYS ITSELF)", &port_tour_on, kTours, 12, TOUR, nullptr},
+	{"texture_order", "TEXTURE ORDER (NEXT START)", &gx::s_texOrder, kOnFirst, 2, ON_OFF, nullptr},
 	{"thread_layout", "THREAD LAYOUT (NEXT START)", &sms_vita_thread_layout, kLayouts, 4, NUMBER, nullptr},
 	{"trim_particles", "TRIM PARTICLES", &gx::s_trimParticles, kOnFirst, 2, ON_OFF, nullptr},
 	{"uniform_cache", "UNIFORM CACHE", &sms_vita_uniform_cache, kOnFirst, 2, ON_OFF, uniformCacheChanged},
@@ -621,4 +624,32 @@ extern "C" void sms_vita_menu_draw(void)
 		     shown < m.count ? "X: CHANGE  L/R: PAGE  O: BACK" : "CROSS: CHANGE   CIRCLE: CLOSE");
 	}
 	GXPC_DrawVitaPanel(redraw ? reinterpret_cast<const uint8_t*>(g_bmp) : nullptr, w, h, x0, y0);
+}
+
+// STUDY TOUR's comparisons (sms-port port_tour.cpp): the option `i` of these off, or (on) the one that was off back to what it was. Its name.
+extern "C" const char* sms_vita_compare(int i, int on)
+{
+	static const char* const kKeys[] = {"join_pieces",  "short_commands", "clean_fills", "small_passes",    "direct_screen", "lazy_copies", "water_passes",
+	                                    "join_particles", "trim_particles", "sky_last",    "batch_shadows", "cull",          "skip_same"};
+	const int count = int(sizeof kKeys / sizeof kKeys[0]);
+	static const Item* off = nullptr;
+	static int was = 0;
+	i %= count;
+	const Item* it = nullptr;
+	for (int k = 0; k < kAdvancedCount; k++)
+		if (!strcmp(kAdvanced[k].key, kKeys[i]))
+			it = &kAdvanced[k];
+	if (off && (on || off != it)) {
+		*off->value = was;
+		if (off->changed)
+			off->changed(was);
+		off = nullptr;
+	}
+	if (!on && it && !off) {
+		off = it, was = *it->value;
+		*it->value = 0;
+		if (it->changed)
+			it->changed(0);
+	}
+	return it ? it->label : "";
 }
