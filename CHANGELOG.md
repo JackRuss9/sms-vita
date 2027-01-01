@@ -21,7 +21,7 @@ small differences in a few pixels (under 0.2% of them).
   (new in test 4).
 - JOIN PIECES: a palm's leaves, the shadows' volumes and the bath's depth map
   were a draw each; now one for many. Delfino Plaza goes from 698 draws to 536
-  and the last fight from 482 to about 290 (new in test 5).
+  and the last fight from 482 to 276 (new in test 5).
 - SHORT COMMANDS: what does not change, or stays where the game wrote it, is
   named for the other cores instead of copied (new in test 5).
 - TEXTURE ORDER: textures in the GPU's own order, and two bytes a pixel or
