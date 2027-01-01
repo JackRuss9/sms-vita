@@ -5,6 +5,9 @@ A PS Vita build of the [Super Mario Sunshine PC port](https://github.com/chasem-
 included**: it reads your own disc image (GMSE01, North America, Rev 0;
 `.iso`, `.gcm` or Dolphin `.ciso`).
 
+**In testing (v1.2):** the same picture for less work, aimed at 30 fps at 100%
+resolution; see the [changelog](CHANGELOG.md). The numbers below are v1.1's.
+
 **Status (v1.1): playable from start to finish.** Every level, boss and
 movie has been played through on a real Vita, including the final fight in
 Bowser's bath. With the default settings (RESOLUTION AUTO, 16:9) the game
@@ -150,6 +153,7 @@ order, as in the menu.
 | FAST GRASS | ON | The tall grass is built into ready-made display lists once when a level loads, and only its sway is updated each frame. The grass area went from ~6 to ~30 fps. |
 | FAST SHADING *(next start)* | ON | ON: simpler pixel shaders (colour maths not rounded exactly like the GameCube's; the difference is at most one step in 255 and not visible). OFF: exact. HALF: also in half precision (no faster in tests). ON is much faster than OFF. |
 | FAST THREAD SWITCH *(next start)* | ON | Runs the game's own threads as lightweight "fibers" on one Vita thread, as the GameCube switched between them, instead of as Vita threads. Switching becomes almost free: faster and smoother sound. |
+| FOURTH CORE *(next start)* | ON | The sound mixer and the movies on the fourth core, when the CapUnlocker plugin opens it; without it, on the second and third. |
 | FRAME CAPTURE (FRONT TOUCH) | OFF | When on, a tap on the front touch screen writes everything drawn in the next frame to `ux0:data/sms/gx_trace.txt`, for debugging graphics bugs. |
 | FRAME OVERLAP | ON | With DUAL CORE: the game computes the next frame while the current one is still being drawn. Faster. |
 | GL THREAD *(next start)* | OFF | The graphics library on a thread of its own. On its own it was slightly slower; DRAW THREAD (below) uses this thread and turns it on by itself. |
@@ -161,14 +165,16 @@ order, as in the menu.
 | HEAT SHIMMER *(next start)* | OFF | The heat-wave distortion around the sun in some places. It costs a few fps for a subtle effect. |
 | LATE FRAME: BACKGROUND | 0% | When a frame is late, the share of a frame given to the game's lower-priority threads before going on (0%, 10%, 25%). The PC port uses 25%; on the Vita every frame was late at first, so it only slowed the game. 0% is faster with no sound problems. |
 | LEAN DEPTH *(next start)* | ON | Screen copies, the final screen and the post-processing passes do not keep a depth buffer between passes, since they do not need one. Less GPU memory traffic. |
-| LEAN DRAW RECORDS | ON | With DRAW THREAD, drawing commands are written straight into the queue for the drawing thread instead of being copied. Faster. |
 | LEAN IRQ CHECKS | ON | The sound layer waits for the mixer to say it is ready instead of asking again at every check. Less work, no sound difference. |
 | MAT DL REUSE | ON | The same for model materials, which the game rebuilds every frame identically: the last one is kept. Faster (needs DL REUSE). |
+| MOVIE THREAD *(next start)* | ON | Movies (also the screen in Delfino Plaza) are decoded on a thread of their own, not on the game's. |
 | NEON MATRICES | ON | The game's matrix maths with the Vita CPU's vector (NEON) instructions. Faster. |
 | PACKET REPLAY *(next start)* | OFF | An experiment: model materials drawn again from a recording. It turned out slower in the final build, so it is off. |
 | PERF ZONES *(next start)* | OFF | Detailed timers in `sms.log`, for finding what is slow. They slow the game down themselves. |
 | SAME-STATE DRAWS | ON | A draw that uses exactly the same settings as the one before skips setting them up again. Faster. |
+| SHORT SHADERS *(next start)* | ON | GPU programs with only the work the picture needs, and no blending or alpha test where it changes nothing. |
 | SKIP EMPTY EMITTERS | ON | Particle emitters that currently have no particles are not drawn. Faster, no visible difference. |
+| SKIP UNCHANGED | ON | Graphics registers that already hold a value are not written again. |
 | SOUND CHECK GAP (US) | 0 | The shortest time between two of those checks (0 to 2000 microseconds). Larger gaps made no difference to speed and the music stuttered at 2000. |
 | SOUND CHECKS IN OBJECTS | ON | The same check also after each object is updated, so long busy frames do not starve the sound. |
 | SOUND IN DRAW WAITS | ON | Lets the game's sound code run while the game waits for the graphics, instead of in the middle of the next frame. Smoother music. |

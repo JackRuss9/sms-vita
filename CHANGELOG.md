@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.2 test 1 (1 January 2027): the same picture for less work
+
+Aimed at 30 fps with RESOLUTION at 100%. Measured with the port running on a
+PC and its ARM code in an emulator, **not yet on a Vita**: the game's thread
+and the other two do clearly less work a frame in Delfino Plaza (estimates in
+[NOTES](NOTES.md)), and pictures of nine places come out the same.
+
+- SHORT SHADERS: programs with only the work the picture needs, and draws that
+  the GPU can hide behind each other (most of the scenery was blended or
+  alpha-tested without needing it).
+- SKIP UNCHANGED: registers that already hold a value are not written again.
+- MOVIE THREAD and FOURTH CORE: the plaza's screen (and the movies) decode on a
+  thread of their own; with CapUnlocker they and the sound use the fourth core.
+- The first visit to each place compiles its new shaders again (once).
+
 ## v1.1 (December 2026)
 
 - The release has the VPK, so there is no need to build it.

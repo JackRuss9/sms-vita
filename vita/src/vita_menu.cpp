@@ -36,7 +36,7 @@ extern "C" void port_audio_set_lean_irq(int on);  // sms-port audio/ai.cpp
 extern "C" void GXPC_SetGoopReadback(int on);     // sms-port gx_render.cpp
 extern "C" void GXPC_SetUniformCache(int on);   // sms-port gx_render.cpp
 extern "C" void GXPC_SetMemo(int on);           // sms-port gx_api.cpp
-extern "C" void GXPC_SetLeanRecords(int on);    // sms-port gx_render.cpp
+extern "C" void GXPC_SetSkipSame(int on);       // sms-port gx_api.cpp
 extern "C" void GXPC_SetSameStateSkip(int on);  // sms-port gx_render.cpp
 // Settings the menu also changes (vita_main.cpp reads them at start-up)
 extern "C" int sms_vita_scale_pct = 0;  // internal resolution, percent (0: AUTO, the default)
@@ -59,7 +59,10 @@ extern "C" int sms_vita_uniform_cache = 1;  // uniform uploads with the same inp
 extern "C" int sms_vita_same_state = 1;     // draws with the state of the one before skip its set-up
 extern "C" int sms_mtx_neon;  // sms-port mtx.cpp: NEON matrix routines (live)
 extern "C" int sms_vita_memo = 1;  // GX REINIT CACHE: ReInitializeGX's recorded results reused (live)
-extern "C" int sms_vita_lean_rec = 1;  // LEAN DRAW RECORDS: DRAW THREAD records written straight into the queue (live)
+extern "C" int sms_vita_skip_same = 1;  // SKIP UNCHANGED: register writes of what is there already stay out of the stream (live)
+extern "C" int sms_vita_short_shaders = 1;  // SHORT SHADERS: programs cut down to what the picture needs (next start)
+extern "C" int sms_vita_movie_thread = 1;   // MOVIE THREAD: movies decoded on a thread of their own (next start)
+extern "C" int sms_vita_core3 = 1;          // FOURTH CORE: the sound mixer and the movies there, with CapUnlocker (next start)
 extern "C" int sms_vita_skip_empty_emitters = 1;  // SKIP EMPTY EMITTERS: particle emitters with none not drawn (live)
 extern "C" int sms_vita_fast_grass = 1;  // FAST GRASS: grass from display lists built once (decomp-patches/zzzzzzzz-vita-A1)
 extern "C" int sms_vita_touch_capture = 0;  // FRAME CAPTURE (FRONT TOUCH): a front tap traces the next frame (vita_pad.cpp)
@@ -110,7 +113,7 @@ void leanIrqChanged(int on) { port_audio_set_lean_irq(on); }
 void goopChanged(int on) { GXPC_SetGoopReadback(on); }
 void uniformCacheChanged(int on) { GXPC_SetUniformCache(on); }
 void memoChanged(int on) { GXPC_SetMemo(on); }
-void leanRecChanged(int on) { GXPC_SetLeanRecords(on); }
+void skipSameChanged(int on) { GXPC_SetSkipSame(on); }
 void sameStateChanged(int on) { GXPC_SetSameStateSkip(on); }
 const int kOnOff[] = {0, 1};
 const int kHeights[] = {1, 2, 4, 6};
@@ -165,6 +168,7 @@ const Item kAdvanced[] = {
 	{"fast_shading", "FAST SHADING (NEXT START)", &sms_vita_fastshade, kFastShading, 3, OFF_ON_HALF, nullptr},
 	{"fast_switch", "FAST THREAD SWITCH (NEXT START)", &sms_vita_fibers, kOnFirst, 2, ON_OFF, nullptr},
 	{"touch_capture", "FRAME CAPTURE (FRONT TOUCH)", &sms_vita_touch_capture, kOnOff, 2, ON_OFF, nullptr},
+	{"core3", "FOURTH CORE (NEXT START)", &sms_vita_core3, kOnFirst, 2, ON_OFF, nullptr},
 	{"overlap", "FRAME OVERLAP", &sms_vita_overlap, kOnFirst, 2, ON_OFF, overlapChanged},
 	{"gl_thread", "GL THREAD (NEXT START)", &sms_vita_glthread, kOnOff, 2, ON_OFF, nullptr},
 	{"goop_readback", "GOOP READBACK", &sms_vita_goop, kOnFirst, 2, ON_OFF, goopChanged},
@@ -175,14 +179,16 @@ const Item kAdvanced[] = {
 	{"heat_haze", "HEAT SHIMMER (NEXT START)", &sms_vita_heat_haze, kOnOff, 2, ON_OFF, nullptr},
 	{"late_yield", "LATE FRAME: BACKGROUND", &sms_vita_late_yield, kLateYield, 3, PERCENT, lateYieldChanged},
 	{"lean_depth", "LEAN DEPTH (NEXT START)", &sms_vita_lean_depth, kOnFirst, 2, ON_OFF, nullptr},
-	{"lean_rec", "LEAN DRAW RECORDS", &sms_vita_lean_rec, kOnFirst, 2, ON_OFF, leanRecChanged},
 	{"lean_irq", "LEAN IRQ CHECKS", &sms_vita_lean_irq, kOnFirst, 2, ON_OFF, leanIrqChanged},
 	{"mat_dl_reuse", "MAT DL REUSE", &sms_vita_mat_dl, kOnFirst, 2, ON_OFF, matDlChanged},
+	{"movie_thread", "MOVIE THREAD (NEXT START)", &sms_vita_movie_thread, kOnFirst, 2, ON_OFF, nullptr},
 	{"neon_mtx", "NEON MATRICES", &sms_mtx_neon, kOnFirst, 2, ON_OFF, nullptr},
 	{"pkt_replay", "PACKET REPLAY (NEXT START)", &sms_vita_pkt_replay, kOnOff, 2, ON_OFF, nullptr},
 	{"perf_zones", "PERF ZONES (NEXT START)", &sms_vita_zones, kOnOff, 2, ON_OFF, nullptr},
 	{"same_state", "SAME-STATE DRAWS", &sms_vita_same_state, kOnFirst, 2, ON_OFF, sameStateChanged},
+	{"short_shaders", "SHORT SHADERS (NEXT START)", &sms_vita_short_shaders, kOnFirst, 2, ON_OFF, nullptr},
 	{"skip_empty_emitters", "SKIP EMPTY EMITTERS", &sms_vita_skip_empty_emitters, kOnFirst, 2, ON_OFF, nullptr},
+	{"skip_same", "SKIP UNCHANGED", &sms_vita_skip_same, kOnFirst, 2, ON_OFF, skipSameChanged},
 	{"preempt_gap", "SOUND CHECK GAP (US)", &sms_vita_preempt_gap, kPreemptGaps, 5, NUMBER, preemptGapChanged},
 	{"obj_irq", "SOUND CHECKS IN OBJECTS", &sms_vita_obj_irq, kOnFirst, 2, ON_OFF, nullptr},
 	{"sound_waits", "SOUND IN DRAW WAITS", &sms_vita_sound_waits, kOnFirst, 2, ON_OFF, soundWaitsChanged},

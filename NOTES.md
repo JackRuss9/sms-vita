@@ -1591,3 +1591,46 @@ To change sms-port: edit in sms-port/, then regenerate the patch:
   after the start's two are scaled by laps/2, or never reached.
 - Pinna Park (sms_5): 20-30 fps mostly, at 62% (AUTO's step back up waits
   240 s after the last ones were undone).
+
+## v1.2: the same picture for less work (January 2027)
+Method: the port's Vita code runs on a PC (the sce* calls shimmed, vitaGL's
+part played by a null GL or by a real one, the Cg programs turned into GLSL):
+pictures of nine places compared pixel by pixel with v1.1's, and the same code
+built for ARM run in qemu with a plugin that counts instructions and cache
+misses per function and thread. With 1 cycle per instruction, 20 per L1 miss
+and 110 per L2 miss its estimates match the Vita's measured times (statue:
+game 54, render 47-58, GL 27 ms).
+
+Estimates at Delfino's plaza (ms a frame), v1.1 -> now: game's thread 54 (62
+with the mixer's share) -> ~40 and the movie's 5.7 on a thread of its own;
+render thread 47 -> 24; GL thread 27 -> ~24 (without vitaGL).
+
+- SHORT SHADERS (gx_shader_short.inc, gx_plan_vita.inc). Colours in 0..1, TEV
+  stages folded, dead ones dropped, no dependent texture reads (the matrices
+  hold the scale); a draw without matrix indices reads its own few rows
+  (clip, view, normal, texture matrices multiplied on the CPU). planDraw
+  follows the range of the alpha through the stages (textures' least and most
+  alpha found at upload) and drops: alpha tests that always pass, blends by an
+  alpha of 255, and, where the frame buffer's alpha is known (the game's own
+  clears), draws that leave the alpha alone write the same value instead. The
+  SGX removes hidden pixels only for draws without blend or test that write
+  all four channels: in the plaza 42000 of the 127000 triangles became such
+  (the scenery). Blends by an alpha of 0 are left out whole (TAfterEffect's
+  blur at rest, a screen's worth).
+- DRAW THREAD's records (gx_split_vita.inc): a bit per register written; the
+  GL thread learns which kinds of state moved and sets up only those; programs
+  are found by a hash of their registers kept up to date with each change.
+- SKIP UNCHANGED (gx_api.cpp, Known): the API knows what the render thread's
+  registers hold (its own writes, forgotten where a display list or a raw pipe
+  write may have set others): in the plaza 12400 of 18200 BP writes a frame
+  were of the same value. Checked in the simulation: billions of writes left
+  out over eight levels, none wrong.
+- Display lists: four places per set for the lists sent by address (with one,
+  ~90 lists a frame pushed each other out: 190 KB copied twice), one compact
+  entry per list (DlHot), state lists compiled to register tables (J3D's vertex
+  lists write 24 array registers each, 590 times a frame).
+- GX block cache: J3DSys::drawInit too (28 times a frame).
+- The moving collision's grid is cleared where it was written; the particle
+  manager skips effects nobody asked for (120 KB read a frame).
+- The movie decoder on a host thread (platform/thp/thp_worker.cpp): its DCFlush
+  calls delivered interrupts on the wrong thread at first (DCStore now).
