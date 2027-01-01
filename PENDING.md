@@ -3,6 +3,14 @@
 Work on speed that is known and not done yet, by what it would relieve. What has been done, and how it was measured, is in
 [NOTES.md](NOTES.md). The order depends on what a study tour of the console says (`vita/tools/study_report.py`).
 
+## Measured on a console with v1.2 test 6 (a part of a tour)
+
+- Gelato Beach, where one arrives, in first person: 23 fps at 100%. The game's thread is the limit (43.6 ms, 98% busy); the GPU is not waited for.
+  Of it: moving 12.0, lists of the scene 10.5, the rest of the drawing 6.7, animation 5.2, the last step 6.3.
+- Delfino Plaza, spraying: to be told apart by the whole tour.
+- File menu, the page of the options: white points in the near sea (bottom right). The simulation draws it as the reference, so it is
+  something only the console does. Suspects: TEXTURE ORDER (its two I4 textures with levels of their own) and the filter's precision.
+
 ## Waiting for a log of the console
 
 - **Nothing of v1.2 has been measured on a Vita yet.** The estimates come from a simulation: picture comparisons, pixels drawn per frame
