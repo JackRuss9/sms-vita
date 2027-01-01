@@ -569,6 +569,8 @@ unsigned char segOf(char c)
 		return kDigit[c - '0'];
 	if (c == 'F')
 		return 0x71;
+	if (c == 'H')
+		return 0x76;
 	if (c == 'P')
 		return 0x73;
 	if (c == 'S')
@@ -627,6 +629,7 @@ void drawText(int x0, int top, const char* t)
 }
 }  // namespace
 
+extern "C" volatile int GXPC_BgShadersDone, GXPC_BgShadersAll;
 static void drawFps()
 {
 	if (!sms_vita_show_fps && !sms_vita_show_res)
@@ -659,6 +662,11 @@ static void drawFps()
 		const unsigned t = shown > 9999 ? 9999 : shown;
 		snprintf(text, sizeof text, "%u.%u FPS", t / 10, t % 10);
 		drawText(6, 6, text);
+		// BACKGROUND SHADERS at work (sms-port gx_shader.cpp): how far, as it takes some of the frame rate shown
+		if (const int all = GXPC_BgShadersAll) {
+			snprintf(text, sizeof text, "SH %d%%", GXPC_BgShadersDone * 100 / all);
+			drawText(6, 30, text);
+		}
 	}
 	if (sms_vita_show_res) {
 		const int pct = (int)(GXPC_GetScale() * 100.0f + 0.5f);

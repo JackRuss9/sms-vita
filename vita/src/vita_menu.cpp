@@ -58,6 +58,7 @@ extern "C" int sms_vita_mat_dl = 1;        // J3D material lists rebuilt the sam
 extern "C" int sms_vita_uniform_cache = 1;  // uniform uploads with the same inputs skipped
 extern "C" int sms_vita_same_state = 1;     // draws with the state of the one before skip its set-up
 extern "C" int sms_mtx_neon;  // sms-port mtx.cpp: NEON matrix routines (live)
+extern "C" int sms_vita_bg_shaders = 1;  // BACKGROUND SHADERS: every known program compiled ahead by a thread of low priority (next start)
 extern "C" int sms_vita_memo = 1;  // GX REINIT CACHE: ReInitializeGX's recorded results reused (live)
 extern "C" int sms_vita_skip_same = 1;  // SKIP UNCHANGED: register writes of what is there already stay out of the stream (live)
 extern "C" int sms_vita_short_shaders = 1;  // SHORT SHADERS: programs cut down to what the picture needs (next start)
@@ -158,6 +159,7 @@ const Item kSettings[] = {
 	{"reset_defaults", "RESET TO DEFAULTS (X)", &g_reset, kOnOff, 2, ON_OFF, resetChanged},
 };
 const Item kAdvanced[] = {
+	{"bg_shaders", "BACKGROUND SHADERS (NEXT START)", &sms_vita_bg_shaders, kOnFirst, 2, ON_OFF, nullptr},
 	{"bilinear_mips", "BILINEAR MIPS (NEXT START)", &sms_vita_bilinear_mips, kOnOff, 2, ON_OFF, nullptr},
 	{"cmpr_dxt", "CMPR AS DXT1 (NEXT START)", &sms_vita_cmpr_dxt, kOnFirst, 2, ON_OFF, nullptr},
 	{"direct_draw", "DIRECT DRAW", &sms_vita_direct_draw, kOnFirst, 2, ON_OFF, nullptr},

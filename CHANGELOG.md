@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.2 test 1 (1 January 2027): the same picture for less work
+## v1.2 test 2 (1 January 2027): the same picture for less work
 
 Aimed at 30 fps with RESOLUTION at 100%. Measured with the port running on a
 PC and its ARM code in an emulator, **not yet on a Vita**: the game's thread
@@ -14,7 +14,12 @@ small differences in a few pixels (under 0.2% of them).
 - SKIP UNCHANGED: registers that already hold a value are not written again.
 - MOVIE THREAD and FOURTH CORE: the plaza's screen (and the movies) decode on a
   thread of their own; with CapUnlocker they and the sound use the fourth core.
-- The first visit to each place compiles its new shaders again (once).
+- Shapes, letters, the sea's waves, normal matrices and the checks between
+  objects are written again for the Vita (new in test 2).
+- BACKGROUND SHADERS: every shader the game is known to use is compiled once by
+  a thread of low priority while you play; "SH 45%" under the frame rate shows
+  how far it is. A place entered before its shaders are made still compiles
+  them while it loads (new in test 2).
 
 ## v1.1 (December 2026)
 

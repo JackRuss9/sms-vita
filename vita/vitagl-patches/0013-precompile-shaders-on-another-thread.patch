@@ -1,0 +1,134 @@
+diff --git a/source/custom_shaders.c b/source/custom_shaders.c
+index 49510a3..1d3311a 100644
+--- a/source/custom_shaders.c
++++ b/source/custom_shaders.c
+@@ -589,6 +589,26 @@ static inline __attribute__((always_inline)) void sms_frag_insert(program *p) {
+ static char *shark_log = NULL;
+ #endif
+ 
++// (sms-vita) The system's compiler is one for all threads: vglPrecompileShader works on one of low priority while the GL's compiles as
++// ever. Who waits lends its priority.
++static SceUID sms_compiler_mtx = 0;
++static volatile SceUID sms_precompiler = 0;
++static void sms_compiler_lock(void) {
++	if (sms_compiler_mtx <= 0)
++		sms_compiler_mtx = sceKernelCreateMutex("sms_compiler", 0x2000 /* waiting threads by priority */, 0, NULL);
++	if (sceKernelTryLockMutex(sms_compiler_mtx, 1) >= 0)
++		return;
++	const SceUID other = sms_precompiler;
++	if (other > 0)
++		sceKernelChangeThreadPriority(other, sceKernelGetThreadCurrentPriority());
++	sceKernelLockMutex(sms_compiler_mtx, 1, NULL);
++	if (other > 0)
++		sceKernelChangeThreadPriority(other, 190);
++}
++static void sms_compiler_unlock(void) {
++	sceKernelUnlockMutex(sms_compiler_mtx, 1);
++}
++
+ #ifdef STRICT_UNIFORMS_COMPLIANCE
+ static inline __attribute__((always_inline)) uniform *get_uniform_from_ptr(GLint ptr, uint32_t *offset) {
+ 	uniform_location u;
+@@ -2098,7 +2118,10 @@ void glCompileShader(GLuint handle) {
+ 	THREAD_SAFE()
+ 
+ 	// If vitaShaRK is not enabled, we try to initialize it
+-	if (!is_shark_online && !start_shader_compiler()) {
++	sms_compiler_lock();
++	const GLboolean online = is_shark_online || start_shader_compiler();
++	sms_compiler_unlock();
++	if (!online) {
+ 		SET_GL_ERROR(GL_INVALID_OPERATION)
+ 	}
+ 	
+@@ -2132,8 +2155,78 @@ void glCompileShader(GLuint handle) {
+ 	if (s->is_glsl) {
+ 		glsl_translator_process(s);
+ 	}
++	sms_compiler_lock();
+ 	vgl_compile_shader(s, GL_FALSE);
++	sms_compiler_unlock();
++}
++
++#ifdef HAVE_SHADER_CACHE
++// (sms-vita) Compiles a Cg shader into the cache on the card and nothing else, from any thread: glCompileShader finds it there later.
++// 1: made, 0: it was there already, -1: it does not compile.
++int vglPrecompileShader(GLenum type, const char *source) {
++	shader s;
++	sceClibMemset(&s, 0, sizeof(s));
++	s.type = type;
++	s.size = strlen(source); // (as glShaderSource counts it, for the same hash)
++	char fname[256], tmp[264];
++	const uint64_t hash = XXH3_64bits(source, s.size);
++	const uint8_t subdir_hash = hash >> 56;
++	const int len = sprintf(fname, "%s/%s/%02X/%016llX.gxp", vgl_shader_cache_path, type == GL_VERTEX_SHADER ? "v" : "f", subdir_hash, hash);
++	SceIoStat st;
++	if (sceIoGetstat(fname, &st) >= 0)
++		return 0;
++	sms_compiler_lock();
++	sms_precompiler = sceKernelGetThreadId();
++	int ret = -1;
++	if (is_shark_online || start_shader_compiler()) {
++		s.prog = shark_compile_shader_extended(source, &s.size, type == GL_FRAGMENT_SHADER ? SHARK_FRAGMENT_SHADER : SHARK_VERTEX_SHADER, compiler_opts, compiler_fastmath, compiler_fastprecision, compiler_fastint);
++		if (s.prog) {
++			matrix_uniform mats[32];
++			int n = 0;
++			SceShaccCgParameter param = sceShaccCgGetFirstParameter((SceShaccCgCompileOutput *)shark_get_internal_compile_output());
++			for (; param && n < 32; param = sceShaccCgGetNextParameter(param)) {
++				if (sceShaccCgGetParameterClass(param) != SCE_SHACCCG_PARAMETERCLASS_MATRIX)
++					continue;
++				mats[n].ptr = sceGxmProgramFindParameterByName(s.prog, sceShaccCgGetParameterName(param));
++				mats[n].chain = s.mat;
++				s.mat = &mats[n++];
++			}
++			size_t sz;
++			uint32_t mats_num;
++			void *buf = malloc(serialized_shader_size(&s, GL_FALSE, &mats_num));
++			if (buf) {
++				serialize_shader(buf, &sz, &s, GL_FALSE);
++				fname[len - 21] = 0;
++				sceIoMkdir(fname, 0777);
++				fname[len - 21] = '/';
++				// (whole or not at all: the GL's thread may look for it meanwhile)
++				sprintf(tmp, "%s.tmp", fname);
++				sceIoRemove(tmp);
++				SceUID f = sceIoOpen(tmp, SCE_O_CREAT | SCE_O_WRONLY | SCE_O_TRUNC, 0777);
++				if (f >= 0) {
++					const int put = sceIoWrite(f, buf, sz);
++					sceIoClose(f);
++					if (put == (int)sz && sceIoRename(tmp, fname) >= 0)
++						ret = 1;
++					else
++						sceIoRemove(tmp);
++				}
++				free(buf);
++			}
++		}
++		shark_clear_output();
++#ifdef HAVE_SHARK_LOG
++		if (shark_log) {
++			vgl_free(shark_log);
++			shark_log = NULL;
++		}
++#endif
++	}
++	sms_precompiler = 0;
++	sms_compiler_unlock();
++	return ret;
+ }
++#endif
+ 
+ void glDeleteShader(GLuint shad) {
+ 	THREAD_SAFE()
+diff --git a/source/vitaGL.h b/source/vitaGL.h
+index a4bdbe4..b00d91b 100644
+--- a/source/vitaGL.h
++++ b/source/vitaGL.h
+@@ -1204,6 +1204,7 @@ void vglLazyFree(void *addr);
+ 
+ // malloc implementation for vitaGL internal memory pools.
+ void *vglMalloc(uint32_t size);
++int vglPrecompileShader(GLenum type, const char *source); // (sms-vita) from any thread: into the shader cache only
+ 
+ // malloc_usable_size implementation for vitaGL internal memory pools.
+ size_t vglMallocUsableSize(void *ptr);

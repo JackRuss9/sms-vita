@@ -180,7 +180,7 @@ extern "C" void GXPC_SetUniformCache(int on);     // sms-port gx_render.cpp
 extern "C" void GXPC_SetMemo(int on);             // sms-port gx_api.cpp
 extern "C" int sms_vita_memo;                     // vita_menu.cpp
 extern "C" void GXPC_SetSkipSame(int on);         // sms-port gx_api.cpp
-extern "C" int sms_vita_skip_same, sms_vita_short_shaders, sms_vita_movie_thread, sms_vita_core3;  // vita_menu.cpp
+extern "C" int sms_vita_bg_shaders, sms_vita_skip_same, sms_vita_short_shaders, sms_vita_movie_thread, sms_vita_core3;  // vita_menu.cpp
 extern "C" int sms_vita_skip_empty_emitters;      // vita_menu.cpp
 extern "C" int sms_vita_show_res;                 // vita_gl.cpp
 extern "C" void GXPC_SetSameStateSkip(int on);    // sms-port gx_render.cpp
@@ -247,6 +247,7 @@ static void set_cheats()
 	sms_vita_memo = env_int("SMS_GX_MEMO", 1) != 0;
 	sms_vita_skip_same = env_int("SMS_VITA_SKIP_SAME", 1) != 0;
 	sms_vita_short_shaders = env_int("SMS_VITA_SHORT_SHADERS", 1) != 0;
+	sms_vita_bg_shaders = env_int("SMS_VITA_BG_SHADERS", 1) != 0;
 	sms_vita_movie_thread = env_int("SMS_VITA_THP_THREAD", 1) != 0;
 	sms_vita_core3 = env_int("SMS_VITA_CORE3", 1) != 0;
 	sms_vita_skip_empty_emitters = env_int("SMS_VITA_SKIP_EMPTY_EMITTERS", 1) != 0;
@@ -273,6 +274,7 @@ static void set_cheats()
 	GXPC_SetMemo(sms_vita_memo);
 	GXPC_SetSkipSame(sms_vita_skip_same);
 	setenv("SMS_VITA_SHORT_SHADERS", sms_vita_short_shaders ? "1" : "0", 1);
+	setenv("SMS_VITA_BG_SHADERS", sms_vita_bg_shaders ? "1" : "0", 1);
 	setenv("SMS_VITA_THP_THREAD", sms_vita_movie_thread ? "1" : "0", 1);
 	setenv("SMS_VITA_CORE3", sms_vita_core3 ? "1" : "0", 1);
 	GXPC_SetSameStateSkip(sms_vita_same_state);
@@ -324,14 +326,14 @@ static void set_cheats()
 	}
 	fprintf(stderr,
 	        "[vita] settings: resolution %d%% (0: auto), dual core %s, GL thread %s, draw thread %s, fast shading %s, late frame background "
-	        "%d%%, screen %s, heat shimmer %s, thread layout %d, fast thread switch %s, GPU buffers x%d, GPU scenes %d, CMPR as DXT1 %s, lean depth %s, packet replay %s, bilinear mips %s, GPU test %d, sound check gap %d us, sound checks in objects %s, direct draw %s, DL reuse %s, mat DL reuse %s, uniform cache %s, same-state draws %s, frame overlap %s, lean irq checks %s, goop readback %s, NEON matrices %s, GX reinit cache %s, skip unchanged %s, short shaders %s, movie thread %s, fourth core %s, skip empty emitters %s, resolution shown %d, perf zones %s, fps shown %d\n",
+	        "%d%%, screen %s, heat shimmer %s, thread layout %d, fast thread switch %s, GPU buffers x%d, GPU scenes %d, CMPR as DXT1 %s, lean depth %s, packet replay %s, bilinear mips %s, GPU test %d, sound check gap %d us, sound checks in objects %s, direct draw %s, DL reuse %s, mat DL reuse %s, uniform cache %s, same-state draws %s, frame overlap %s, lean irq checks %s, goop readback %s, NEON matrices %s, GX reinit cache %s, skip unchanged %s, short shaders %s, background shaders %s, movie thread %s, fourth core %s, skip empty emitters %s, resolution shown %d, perf zones %s, fps shown %d\n",
 	        sms_vita_scale_pct, sms_vita_dualcore ? "on" : "off", sms_vita_glthread ? "on" : "off", sms_vita_draw_thread ? "on" : "off",
 	        sms_vita_fastshade == 2 ? "half" : sms_vita_fastshade ? "on" : "off", sms_vita_late_yield,
 	        sms_vita_widescreen ? "16:9" : "4:3", sms_vita_heat_haze ? "on" : "off", sms_vita_thread_layout, sms_vita_fibers ? "on" : "off",
 	        sms_vita_gpu_buffers, sms_vita_gpu_scenes, sms_vita_cmpr_dxt ? "on" : "off", sms_vita_lean_depth ? "on" : "off", sms_vita_pkt_replay ? "on" : "off", sms_vita_bilinear_mips ? "on" : "off", sms_vita_gpu_test, sms_vita_preempt_gap, sms_vita_obj_irq ? "on" : "off", sms_vita_direct_draw ? "on" : "off",
 	        sms_vita_dl_reuse ? "on" : "off", sms_vita_mat_dl ? "on" : "off", sms_vita_uniform_cache ? "on" : "off", sms_vita_same_state ? "on" : "off",
 	        sms_vita_overlap ? "on" : "off", sms_vita_lean_irq ? "on" : "off",
-	        sms_vita_goop ? "on" : "off", sms_mtx_neon ? "on" : "off", sms_vita_memo ? "on" : "off", sms_vita_skip_same ? "on" : "off", sms_vita_short_shaders ? "on" : "off", sms_vita_movie_thread ? "on" : "off", sms_vita_core3 ? "on" : "off", sms_vita_skip_empty_emitters ? "on" : "off", sms_vita_show_res, sms_vita_zones ? "on" : "off", sms_vita_show_fps);
+	        sms_vita_goop ? "on" : "off", sms_mtx_neon ? "on" : "off", sms_vita_memo ? "on" : "off", sms_vita_skip_same ? "on" : "off", sms_vita_short_shaders ? "on" : "off", sms_vita_bg_shaders ? "on" : "off", sms_vita_movie_thread ? "on" : "off", sms_vita_core3 ? "on" : "off", sms_vita_skip_empty_emitters ? "on" : "off", sms_vita_show_res, sms_vita_zones ? "on" : "off", sms_vita_show_fps);
 	if (port_cheat_god_mode || port_cheat_infinite_fludd || port_cheat_infinite_lives || port_cheat_moon_jump ||
 	    port_cheat_jump_height != 1 || port_cheat_infinite_air || port_cheat_coins_99 || port_cheat_freeze_timer ||
 	    port_cheat_grab_durian || port_cheat_all_nozzles || port_cheat_air_fludd || port_cheat_yoshi_juice ||

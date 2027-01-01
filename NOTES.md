@@ -1634,3 +1634,23 @@ render thread 47 -> 24; GL thread 27 -> ~24 (without vitaGL).
   manager skips effects nobody asked for (120 KB read a frame).
 - The movie decoder on a host thread (platform/thp/thp_worker.cpp): its DCFlush
   calls delivered interrupts on the wrong thread at first (DCStore now).
+
+### v1.2 test 2
+The game's thread in the plaza, same estimate: 44 -> 39 ms (prefetches are not in the model).
+- J3DShape::draw (patch AC): a group's matrices and its list written into the
+  stream in one go (GXPC_ShapeGroup); ~2800 matrices a frame went through six
+  calls each. calcNrmMtx in one loop.
+- GX block cache: constant registers compared four at a time (Memo::Row); the
+  shadow words are written only with their register. Registers J3D writes by
+  hand (GXPC_RawCP) do not reach the shadow, so CP and XF words always are.
+- TMapObjWave::draw (AD): the height is a sum of one sine per column and one
+  per row; the plaza worked out ~2800 sines a frame for it.
+- Text (AD): a letter is one write; vertex format and font page once a line
+  (the plaza's news ticker: ~450 letters a frame).
+- Actor pairs (AE): told apart by their flags first.
+- Lists in the program's own data (shadow volumes) are compared with the last
+  call's bytes instead of sent whole.
+- BACKGROUND SHADERS: vitaGL patch 0013 (vglPrecompileShader) makes cache files
+  from any thread; the GL's own compiles wait at most for one, lending it their
+  priority.
+- Left: J3DModel::viewCalc's matrices on another core (~2-3 ms), the sequencer.

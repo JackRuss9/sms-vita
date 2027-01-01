@@ -144,6 +144,7 @@ order, as in the menu.
 
 | Setting | Default | What it does, and why that default |
 | --- | --- | --- |
+| BACKGROUND SHADERS *(next start)* | ON | Compiles every shader the game is known to use on a low-priority thread while you play, once; with SHOW FPS, "SH 45%" shows how far it is. |
 | BILINEAR MIPS *(next start)* | OFF | Textures read from one size level instead of blending two (cheaper filtering). No measurable gain, so the original filtering is kept. |
 | CMPR AS DXT1 *(next start)* | ON | The GameCube's compressed textures are kept compressed on the Vita (its DXT1 format is the same idea) instead of being expanded. Less memory and faster. |
 | DIRECT DRAW | ON | Larger caches in the graphics library (vitaGL) and no scanning of index data on each draw. Faster. |
