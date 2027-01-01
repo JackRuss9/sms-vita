@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.2 test 2 (1 January 2027): the same picture for less work
+## v1.2 test 3 (1 January 2027): the same picture for less work
 
 Aimed at 30 fps with RESOLUTION at 100%. Measured with the port running on a
 PC and its ARM code in an emulator, **not yet on a Vita**: the game's thread
@@ -16,6 +16,15 @@ small differences in a few pixels (under 0.2% of them).
   thread of their own; with CapUnlocker they and the sound use the fourth core.
 - Shapes, letters, the sea's waves, normal matrices and the checks between
   objects are written again for the Vita (new in test 2).
+- SKIP OFF-SCREEN: pieces of the scenery outside the view are not drawn (the
+  game draws whole models: a third to a half of the vertices in some views).
+- BATCH SHADOWS: round shadows that do not touch on the screen are drawn together.
+- MATRIX THREAD: the models' matrices are worked out on another core.
+- STUDY TOUR: the game visits its stages by itself, looks round at the busiest
+  places of each and writes what they cost to the log
+  (`vita/tools/study_report.py` makes tables of it).
+- Fixed: a screen copy finished late, as a stage ended, could be written over
+  the next stage's files in memory.
 - BACKGROUND SHADERS: every shader the game is known to use is compiled once by
   a thread of low priority while you play; "SH 45%" under the frame rate shows
   how far it is. A place entered before its shaders are made still compiles

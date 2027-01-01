@@ -145,6 +145,7 @@ order, as in the menu.
 | Setting | Default | What it does, and why that default |
 | --- | --- | --- |
 | BACKGROUND SHADERS *(next start)* | ON | Compiles every shader the game is known to use on a low-priority thread while you play, once; with SHOW FPS, "SH 45%" shows how far it is. |
+| BATCH SHADOWS | ON | Round shadows that do not touch each other on the screen are drawn together instead of one by one. |
 | BILINEAR MIPS *(next start)* | OFF | Textures read from one size level instead of blending two (cheaper filtering). No measurable gain, so the original filtering is kept. |
 | CMPR AS DXT1 *(next start)* | ON | The GameCube's compressed textures are kept compressed on the Vita (its DXT1 format is the same idea) instead of being expanded. Less memory and faster. |
 | DIRECT DRAW | ON | Larger caches in the graphics library (vitaGL) and no scanning of index data on each draw. Faster. |
@@ -168,6 +169,7 @@ order, as in the menu.
 | LEAN DEPTH *(next start)* | ON | Screen copies, the final screen and the post-processing passes do not keep a depth buffer between passes, since they do not need one. Less GPU memory traffic. |
 | LEAN IRQ CHECKS | ON | The sound layer waits for the mixer to say it is ready instead of asking again at every check. Less work, no sound difference. |
 | MAT DL REUSE | ON | The same for model materials, which the game rebuilds every frame identically: the last one is kept. Faster (needs DL REUSE). |
+| MATRIX THREAD *(next start)* | ON | The matrices of characters and objects are worked out on another core. |
 | MOVIE THREAD *(next start)* | ON | Movies (also the screen in Delfino Plaza) are decoded on a thread of their own, not on the game's. |
 | NEON MATRICES | ON | The game's matrix maths with the Vita CPU's vector (NEON) instructions. Faster. |
 | PACKET REPLAY *(next start)* | OFF | An experiment: model materials drawn again from a recording. It turned out slower in the final build, so it is off. |
@@ -175,11 +177,13 @@ order, as in the menu.
 | SAME-STATE DRAWS | ON | A draw that uses exactly the same settings as the one before skips setting them up again. Faster. |
 | SHORT SHADERS *(next start)* | ON | GPU programs with only the work the picture needs, and no blending or alpha test where it changes nothing. |
 | SKIP EMPTY EMITTERS | ON | Particle emitters that currently have no particles are not drawn. Faster, no visible difference. |
+| SKIP OFF-SCREEN | ON | Pieces of the scenery that are wholly outside the view are not drawn. |
 | SKIP UNCHANGED | ON | Graphics registers that already hold a value are not written again. |
 | SOUND CHECK GAP (US) | 0 | The shortest time between two of those checks (0 to 2000 microseconds). Larger gaps made no difference to speed and the music stuttered at 2000. |
 | SOUND CHECKS IN OBJECTS | ON | The same check also after each object is updated, so long busy frames do not starve the sound. |
 | SOUND IN DRAW WAITS | ON | Lets the game's sound code run while the game waits for the graphics, instead of in the middle of the next frame. Smoother music. |
 | SOUND PREEMPTION | ON | The graphics calls double as moments where the sound may take its turn, as on the GameCube, where the sound runs on interrupts. Without it the music stuttered a lot. |
+| STUDY TOUR (PLAYS ITSELF) | OFF | The game visits every stage (about an hour) or those of one world by itself, turns the camera round at the busiest places and writes their frame rate and costs to `sms.log`. Do not save afterwards: start the game again. Always OFF at the start. |
 | THREAD LAYOUT *(next start)* | 1 | How the game's threads are spread over the Vita's cores. 1: the sound mixer away from the game's core and above the drawing thread. 0: everything on default cores (more music stutter). 2 and 3: other arrangements that were tested and found slower or with worse sound. |
 | UNIFORM CACHE | ON | Shader values that are the same as last time are not uploaded again. Faster. |
 

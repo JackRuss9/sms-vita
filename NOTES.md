@@ -1654,3 +1654,28 @@ The game's thread in the plaza, same estimate: 44 -> 39 ms (prefetches are not i
   from any thread; the GL's own compiles wait at most for one, lending it their
   priority.
 - Left: J3DModel::viewCalc's matrices on another core (~2-3 ms), the sequencer.
+
+### v1.2 test 3
+- SKIP OFF-SCREEN: each display list kept decoded has the box of its
+  positions; the render thread leaves out one wholly past an edge of the
+  scissor (CullEdges: planes through the eye; widescreen's shifts allowed for)
+  before batching. J3DMatPacket::draw asks the same on the game's thread for
+  shapes of one matrix that were off last time (the others every 8th frame:
+  asking for all cost more than it saved). Plaza: 148 pieces, 17000 vertices a
+  frame; Gelato 27000. 955 -> 808 draws.
+- BATCH SHADOWS: a shadow is four draws (clear the alpha in its box, mark the
+  volume's front, shade and clear at its back, clear the box). Groups apart on
+  the screen cannot see each other's alpha: a level of such groups shares each
+  pass; the last clear is once for all. Those off the screen are left out.
+  Writing the volumes' vertices out to draw a pass in one call was slower (122
+  to 294 vertices a volume).
+- MATRIX THREAD (port_jobs): a ring of jobs, one worker on core 3 (else 1-2);
+  whoever waits runs what nobody has begun. J3DModel's accessors wait for that
+  model; the shapes' drawing, the frame's end and the stage's end for all.
+- The stage's end waits for the drawing threads (GXPC_FinishAll): found by the
+  tour in the simulation (a copy's write-back landed in back_nozzle_item.bmd).
+- STUDY TOUR: port_tour.cpp over the warp menu's list. All 58 stops pass in
+  the simulation with 20 and with 110 shines, no register skipped wrongly;
+  pictures with SKIP OFF-SCREEN on and off are the same over Bianco Hills.
+- Game's thread in the plaza, same estimate: 39 -> ~37 ms with the matrices on
+  their core; render thread 24 -> 22; GL thread 27 -> 25.

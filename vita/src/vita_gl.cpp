@@ -569,6 +569,8 @@ unsigned char segOf(char c)
 		return kDigit[c - '0'];
 	if (c == 'F')
 		return 0x71;
+	if (c == '-')
+		return 0x40;
 	if (c == 'H')
 		return 0x76;
 	if (c == 'P')
@@ -629,10 +631,11 @@ void drawText(int x0, int top, const char* t)
 }
 }  // namespace
 
+extern "C" int port_tour_stop, port_tour_stops;  // sms-port port_tour.cpp
 extern "C" volatile int GXPC_BgShadersDone, GXPC_BgShadersAll;
 static void drawFps()
 {
-	if (!sms_vita_show_fps && !sms_vita_show_res)
+	if (!sms_vita_show_fps && !sms_vita_show_res && !port_tour_stops)
 		return;
 	static unsigned long long since = 0;
 	static unsigned frames = 0, shown = 0;
@@ -668,6 +671,10 @@ static void drawFps()
 			drawText(6, 30, text);
 		}
 	}
+	if (port_tour_stops) {  // STUDY TOUR: the stop it is at, of how many
+		snprintf(text, sizeof text, "S %d-%d", port_tour_stop, port_tour_stops);
+		drawText(960 - 6 - textW(text), 30, text);
+	}
 	if (sms_vita_show_res) {
 		const int pct = (int)(GXPC_GetScale() * 100.0f + 0.5f);
 		snprintf(text, sizeof text, "%d%%", pct);
@@ -685,12 +692,14 @@ static void drawFps()
 extern "C" unsigned long long sms_vita_prof_now(void);           // vita_perf.cpp
 extern "C" void sms_vita_prof_add(int stage, unsigned long long since);
 
+extern "C" void sms_vita_frame_mark(void);                      // vita_perf.cpp
 extern "C" void sms_vita_gl_swap(void)
 {
 	if (!g_ready)
 		return;
 	if (sms_vita_gx_debug > 0)
 		drawDebugMark(sms_vita_gx_debug);
+	sms_vita_frame_mark();
 	drawFps();
 	sms_vita_menu_draw();
 	const unsigned long long t0 = sms_vita_prof_now();

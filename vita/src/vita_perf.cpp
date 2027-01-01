@@ -28,14 +28,19 @@ namespace {
 std::atomic<uint32_t> g_cMat{0}, g_cStages[5], g_cTexGens[4], g_cMatDl{0}, g_cMatDlSame{0};
 std::atomic<uint32_t> g_cShapes{0}, g_cCpuSkin{0}, g_cRigid{0}, g_cMulti{0}, g_cRigidBytes{0}, g_cMultiBytes{0};
 }
+// The detailed timers (objects, zones, census): with SMS_GX_ZONES=1, or for a while (STUDY TOUR).
+static int g_detail = -1;
+static int detailOn()
+{
+	if (g_detail < 0) {
+		const char* e = getenv("SMS_GX_ZONES");
+		g_detail = e && e[0] == '1';
+	}
+	return g_detail;
+}
 extern "C" int sms_vita_census_on(void)
 {
-	static int on = -1;
-	if (on < 0) {
-		const char* e = getenv("SMS_GX_ZONES");
-		on = e && e[0] == '1';
-	}
-	return on;
+	return detailOn();
 }
 extern "C" void sms_vita_census_mat(int tevStages, int texGens)
 {
@@ -112,6 +117,10 @@ extern "C" double GXPC_GlThreadWaitSeconds(void);  // the same
 extern "C" int sms_vita_autores;        // vita_menu.cpp: RESOLUTION AUTO
 extern "C" int sms_vita_gl_ready(void);  // vita_gl.cpp
 extern "C" void vglSmsGpuTimer(int on);
+extern "C" void GXPC_SetZones(int on);                                                   // sms-port gx_render.cpp
+extern "C" void GXPC_GetCulled(unsigned* shapes, unsigned* runs, unsigned* verts);  // the same
+extern "C" unsigned sms_vita_jobs_run[2];                                                // sms-port port_jobs.cpp
+extern "C" int port_tour_on;                                                             // sms-port port_tour.cpp
 
 namespace {
 
@@ -223,6 +232,11 @@ void* trampoline(void* p)
 
 std::atomic<int> g_started{0};
 
+// STUDY TOUR (sms-port platform/misc/port_tour.cpp): a report when it asks for one, with its name.
+SceUID g_ask = -1;
+char g_label[224];
+std::atomic<uint32_t> g_fr{0}, g_fr35{0}, g_fr50{0}, g_frMax{0};  // frames, over 35 and 50 ms, the longest (us)
+
 int report_thread(SceSize, void*)
 {
 	GXPC_SetDetailedTimers(1);
@@ -232,7 +246,12 @@ int report_thread(SceSize, void*)
 	GXPC_GetTimes(&lastT);
 
 	for (;;) {
-		sceKernelDelayThread(5 * 1000 * 1000);
+		SceUInt wait = 5 * 1000 * 1000;
+		const bool asked = sceKernelWaitSema(g_ask, 1, &wait) >= 0;
+		if (!asked && port_tour_on && GXPC_FrameCount() != lastFrames) {
+			commit_log();
+			continue;  // (the time goes to the report the tour asks for)
+		}
 		const uint64_t now = sceKernelGetProcessTimeWide();
 		const uint32_t frames = GXPC_FrameCount();
 		const double seconds = (now - last) / 1e6;
@@ -251,6 +270,21 @@ int report_thread(SceSize, void*)
 					sceKernelDelayThread(100 * 1000);
 				}
 			}
+		}
+		if (asked)
+			fprintf(stderr, "[study] window %s\n", g_label);
+		{
+			static unsigned ls = 0, lr = 0, lv = 0, lj[2] = {0, 0};
+			unsigned sh = 0, rn = 0, vt = 0;
+			GXPC_GetCulled(&sh, &rn, &vt);
+			const unsigned j0 = sms_vita_jobs_run[0], j1 = sms_vita_jobs_run[1];
+			const double d = frames - lastFrames ? frames - lastFrames : 1;
+			const uint32_t n = g_fr.exchange(0), n35 = g_fr35.exchange(0), n50 = g_fr50.exchange(0), mx = g_frMax.exchange(0);
+			fprintf(stderr,
+			        "[vita] frames: %u, over 35 ms %u, over 50 ms %u, longest %.1f ms; off the screen per frame: %.0f shapes, %.0f runs "
+			        "(%.0f vertices); matrix jobs per frame: %.0f on their core, %.0f on the game's\n",
+			        n, n35, n50, mx / 1000.0, (sh - ls) / d, (rn - lr) / d, (vt - lv) / d, (j0 - lj[0]) / d, (j1 - lj[1]) / d);
+			ls = sh, lr = rn, lv = vt, lj[0] = j0, lj[1] = j1;
 		}
 		char line[768];
 		int used = snprintf(line, sizeof line, "[vita] perf over %.1f s: %.2f frames/s (resolution %.0f%%);", seconds,
@@ -543,6 +577,41 @@ int report_thread(SceSize, void*)
 
 extern "C" unsigned long long sms_vita_prof_now(void) { return sceKernelGetProcessTimeWide(); }
 // A count only (a stage with no time): calls += n.
+// (each picture shown: vita_gl.cpp)
+extern "C" void sms_vita_frame_mark(void)
+{
+	static uint64_t last = 0;
+	const uint64_t now = sceKernelGetProcessTimeWide();
+	const uint32_t d = last ? uint32_t(now - last) : 0;
+	last = now;
+	g_fr.fetch_add(1, std::memory_order_relaxed);
+	if (d > 35000)
+		g_fr35.fetch_add(1, std::memory_order_relaxed);
+	if (d > 50000)
+		g_fr50.fetch_add(1, std::memory_order_relaxed);
+	if (d > g_frMax.load(std::memory_order_relaxed))
+		g_frMax.store(d, std::memory_order_relaxed);
+}
+extern "C" float sms_vita_study_report(const char* label, int detail)
+{
+	static uint64_t since = 0;
+	static uint32_t from = 0;
+	const uint64_t now = sceKernelGetProcessTimeWide();
+	const uint32_t f = GXPC_FrameCount();
+	const float fps = since && now > since ? float((f - from) * 1e6 / double(now - since)) : 0.0f;
+	since = now;
+	from = f;
+	snprintf(g_label, sizeof g_label, "%s", label);
+	sceKernelSignalSema(g_ask, 1);
+	static const int always = detailOn();
+	vglSmsGpuTimer(1);
+	if (!always) {
+		g_detail = detail ? 1 : 0;
+		GXPC_SetZones(g_detail);
+	}
+	return fps;
+}
+extern "C" void sms_vita_stay_awake(void) { sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT); }
 extern "C" void sms_vita_prof_count(int stage, unsigned n)
 {
 	if (stage >= 0 && stage < kStageCount)
@@ -586,12 +655,7 @@ uint32_t objThreadKey()
 }
 int objOn()
 {
-	static int on = -1;
-	if (on < 0) {
-		const char* e = getenv("SMS_GX_ZONES");
-		on = e && e[0] == '1';
-	}
-	return on;
+	return detailOn();
 }
 uint32_t g_objKey = 0;
 ObjFrame g_objStack[64];
@@ -835,6 +899,7 @@ __attribute__((constructor(102))) static void start_report(void)
 	register_thread(sceKernelGetThreadId(), "Main");
 	// (priority 70, above the game's threads, the mixer's 65 aside: it must still
 	// run when they spin, to write the hang report)
+	g_ask = sceKernelCreateSema("sms_study", 0, 0, 8, NULL);
 	const SceUID th = sceKernelCreateThread("sms_perf", report_thread, 70, 0x4000, 0, 0, NULL);
 	if (th >= 0)
 		sceKernelStartThread(th, 0, NULL);

@@ -59,6 +59,11 @@ extern "C" int sms_vita_uniform_cache = 1;  // uniform uploads with the same inp
 extern "C" int sms_vita_same_state = 1;     // draws with the state of the one before skip its set-up
 extern "C" int sms_mtx_neon;  // sms-port mtx.cpp: NEON matrix routines (live)
 extern "C" int sms_vita_bg_shaders = 1;  // BACKGROUND SHADERS: every known program compiled ahead by a thread of low priority (next start)
+extern "C" int port_tour_on;               // STUDY TOUR (sms-port port_tour.cpp)
+extern "C" int port_shadow_batch;          // BATCH SHADOWS (sms-port gx_vert.cpp; live)
+extern "C" int sms_vita_matrix_thread = 1;  // MATRIX THREAD: models' matrices on another core (sms-port port_jobs.cpp; next start)
+extern "C" int sms_vita_cull = 1;           // SKIP OFF-SCREEN: pieces outside the view are not drawn (live)
+extern "C" void GXPC_SetCull(int on);
 extern "C" int sms_vita_memo = 1;  // GX REINIT CACHE: ReInitializeGX's recorded results reused (live)
 extern "C" int sms_vita_skip_same = 1;  // SKIP UNCHANGED: register writes of what is there already stay out of the stream (live)
 extern "C" int sms_vita_short_shaders = 1;  // SHORT SHADERS: programs cut down to what the picture needs (next start)
@@ -85,7 +90,7 @@ namespace {
 
 const char* const kFile = "ux0:data/sms/cheats.txt";
 
-enum Shown { ON_OFF, TIMES, PERCENT, OFF_ON_HALF, ASPECT, NUMBER, LAPS, OPENS /* another menu */ };
+enum Shown { ON_OFF, TIMES, PERCENT, OFF_ON_HALF, ASPECT, NUMBER, LAPS, TOUR, OPENS /* another menu */ };
 struct Item {
 	const char* key;   // in cheats.txt
 	const char* label;
@@ -95,6 +100,9 @@ struct Item {
 	Shown shown;
 	void (*changed)(int);  // applies a change now (null: read where it is used)
 };
+// STUDY TOUR (sms-port port_tour.cpp), by world: not kept between starts
+const int kTours[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+const char* const kTourNames[] = {"OFF", "ALL, 1 HOUR", "DELFINO PLAZA", "BIANCO HILLS", "RICCO HARBOR", "GELATO BEACH", "PINNA PARK", "SIRENA BEACH", "NOKI BAY", "PIANTA VILLAGE", "CORONA MOUNTAIN", "LAST FIGHT"};
 void resetChanged(int on);  // RESET TO DEFAULTS (below kAdvanced)
 int g_reset = 0, g_opens = 0;
 
@@ -103,6 +111,7 @@ void scaleChanged(int pct)
 	sms_vita_autores = pct == 0;  // AUTO starts at 100% (vita_perf.cpp's controller moves it)
 	GXPC_SetScale(pct ? float(pct) / 100.0f : 1.0f);
 }
+void cullChanged(int on) { GXPC_SetCull(on); }
 void overlapChanged(int on) { GXPC_SetFrameOverlap(on); }
 void lateYieldChanged(int pct) { port_vi_set_late_yield(pct / 100.0); }
 void soundWaitsChanged(int on) { GXPC_SetYieldInWaits(on); }
@@ -160,6 +169,7 @@ const Item kSettings[] = {
 };
 const Item kAdvanced[] = {
 	{"bg_shaders", "BACKGROUND SHADERS (NEXT START)", &sms_vita_bg_shaders, kOnFirst, 2, ON_OFF, nullptr},
+	{"batch_shadows", "BATCH SHADOWS", &port_shadow_batch, kOnFirst, 2, ON_OFF, nullptr},
 	{"bilinear_mips", "BILINEAR MIPS (NEXT START)", &sms_vita_bilinear_mips, kOnOff, 2, ON_OFF, nullptr},
 	{"cmpr_dxt", "CMPR AS DXT1 (NEXT START)", &sms_vita_cmpr_dxt, kOnFirst, 2, ON_OFF, nullptr},
 	{"direct_draw", "DIRECT DRAW", &sms_vita_direct_draw, kOnFirst, 2, ON_OFF, nullptr},
@@ -183,6 +193,7 @@ const Item kAdvanced[] = {
 	{"lean_depth", "LEAN DEPTH (NEXT START)", &sms_vita_lean_depth, kOnFirst, 2, ON_OFF, nullptr},
 	{"lean_irq", "LEAN IRQ CHECKS", &sms_vita_lean_irq, kOnFirst, 2, ON_OFF, leanIrqChanged},
 	{"mat_dl_reuse", "MAT DL REUSE", &sms_vita_mat_dl, kOnFirst, 2, ON_OFF, matDlChanged},
+	{"matrix_thread", "MATRIX THREAD (NEXT START)", &sms_vita_matrix_thread, kOnFirst, 2, ON_OFF, nullptr},
 	{"movie_thread", "MOVIE THREAD (NEXT START)", &sms_vita_movie_thread, kOnFirst, 2, ON_OFF, nullptr},
 	{"neon_mtx", "NEON MATRICES", &sms_mtx_neon, kOnFirst, 2, ON_OFF, nullptr},
 	{"pkt_replay", "PACKET REPLAY (NEXT START)", &sms_vita_pkt_replay, kOnOff, 2, ON_OFF, nullptr},
@@ -190,11 +201,13 @@ const Item kAdvanced[] = {
 	{"same_state", "SAME-STATE DRAWS", &sms_vita_same_state, kOnFirst, 2, ON_OFF, sameStateChanged},
 	{"short_shaders", "SHORT SHADERS (NEXT START)", &sms_vita_short_shaders, kOnFirst, 2, ON_OFF, nullptr},
 	{"skip_empty_emitters", "SKIP EMPTY EMITTERS", &sms_vita_skip_empty_emitters, kOnFirst, 2, ON_OFF, nullptr},
+	{"cull", "SKIP OFF-SCREEN", &sms_vita_cull, kOnFirst, 2, ON_OFF, cullChanged},
 	{"skip_same", "SKIP UNCHANGED", &sms_vita_skip_same, kOnFirst, 2, ON_OFF, skipSameChanged},
 	{"preempt_gap", "SOUND CHECK GAP (US)", &sms_vita_preempt_gap, kPreemptGaps, 5, NUMBER, preemptGapChanged},
 	{"obj_irq", "SOUND CHECKS IN OBJECTS", &sms_vita_obj_irq, kOnFirst, 2, ON_OFF, nullptr},
 	{"sound_waits", "SOUND IN DRAW WAITS", &sms_vita_sound_waits, kOnFirst, 2, ON_OFF, soundWaitsChanged},
 	{"sound_preempt", "SOUND PREEMPTION", &sms_vita_sound_preempt, kOnFirst, 2, ON_OFF, soundPreemptChanged},
+	{"study_tour", "STUDY TOUR (PLAYS ITSELF)", &port_tour_on, kTours, 12, TOUR, nullptr},
 	{"thread_layout", "THREAD LAYOUT (NEXT START)", &sms_vita_thread_layout, kLayouts, 4, NUMBER, nullptr},
 	{"uniform_cache", "UNIFORM CACHE", &sms_vita_uniform_cache, kOnFirst, 2, ON_OFF, uniformCacheChanged},
 };
@@ -354,7 +367,7 @@ const int kRowsShown = 18;  // rows on the screen at once (544 pixels high)
 // renderer puts on the screen as one textured quad (GXPC_DrawVitaPanel): as
 // a few thousand scissored clears it cost the render thread ~100 ms a frame.
 const int kBmpMax = 512;
-uint32_t g_bmp[kBmpMax * kBmpMax];
+uint32_t g_bmp[640 * kBmpMax];
 int g_bmpW, g_bmpH, g_orgX, g_orgY;  // its size, and its top left on the screen
 uint32_t g_color = 0xFFFFFFFF;
 
@@ -466,6 +479,7 @@ extern "C" void sms_vita_menu_load(void)
 		for (int i = 0; m.defaults && i < m.count; i++)
 			m.defaults[i] = *m.items[i].value;
 	FILE* f = fopen(kFile, "r");
+	struct Off { ~Off() { port_tour_on = 0; } } off;
 	if (!f) {  // the first start: written with everything at its default
 		save();
 		return;
@@ -513,9 +527,15 @@ extern "C" void sms_vita_menu_draw(void)
 	if (open < 0)
 		return;
 	const Menu& m = g_menus[open];
-	const int x0 = 24, y0 = 56, pad = 12, valueCol = 26 * kCellW;
+	size_t cells = 24;  // the longest label's
+	bool wide = false;  // names as values
+	for (int i = 0; i < m.count; i++) {
+		cells = strlen(m.items[i].label) > cells ? strlen(m.items[i].label) : cells;
+		wide = wide || m.items[i].shown == TOUR;
+	}
+	const int x0 = 24, y0 = 56, pad = 12, valueCol = int(cells + 2) * kCellW;
 	const int shown = m.count < kRowsShown ? m.count : kRowsShown;
-	const int w = valueCol + 4 * kCellW + 2 * pad, h = (shown + 3) * kLineH + 2 * pad;
+	const int w = valueCol + (wide ? 15 : 4) * kCellW + 2 * pad, h = (shown + 3) * kLineH + 2 * pad;
 	// what the bitmap shows: redrawn only when this changes
 	static uint32_t lastKey = 0;
 	uint32_t key = 2166136261u;
@@ -551,7 +571,7 @@ extern "C" void sms_vita_menu_draw(void)
 			}
 			color(1.0f, 1.0f, 1.0f);
 			text(x0 + pad, y, it.label);
-			char v[12];
+			char v[20];
 			if (it.shown == OPENS)
 				snprintf(v, sizeof v, ">");
 			else if (it.shown == ON_OFF)
@@ -562,6 +582,8 @@ extern "C" void sms_vita_menu_draw(void)
 				snprintf(v, sizeof v, "%s", *it.value ? "16:9" : "4:3");
 			else if (it.shown == NUMBER)
 				snprintf(v, sizeof v, "%d", *it.value);
+			else if (it.shown == TOUR)
+				snprintf(v, sizeof v, "%s", kTourNames[*it.value]);
 			else if (it.shown == LAPS && *it.value == 0)
 				snprintf(v, sizeof v, "NO END");
 			else if (it.shown == LAPS)
