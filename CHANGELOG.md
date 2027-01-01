@@ -5,7 +5,8 @@
 Aimed at 30 fps with RESOLUTION at 100%. Measured with the port running on a
 PC and its ARM code in an emulator, **not yet on a Vita**: the game's thread
 and the other two do clearly less work a frame in Delfino Plaza (estimates in
-[NOTES](NOTES.md)), and pictures of nine places come out the same.
+[NOTES](NOTES.md)), and pictures of nine places come out the same but for
+small differences in a few pixels (under 0.2% of them).
 
 - SHORT SHADERS: programs with only the work the picture needs, and draws that
   the GPU can hide behind each other (most of the scenery was blended or
